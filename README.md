@@ -1,1 +1,340 @@
-"# Siu-language" 
+# Siu
+
+A small compiled language for Windows. One `.siu` file in, one standalone `.exe` out. Nothing to install on the target machine, nothing to ship alongside the binary.
+
+Version 0.1.0 — SuiYe_TR
+
+---
+
+## Read this first
+
+**Siu is experimental.** It is a test build, and it is being published as one.
+
+Everything here is real: the compiler compiles, the executables run, the test suite compares output byte for byte. But the surface of the language — keyword set, standard library names, error codes, calling conventions — is still moving. Treat 0.1.0 as a preview of a direction, not as a contract.
+
+Practical advice: write small tools with it. Things you can rewrite in an afternoon if the next release changes something. Don't build anything on Siu that you can't afford to redo.
+
+---
+
+## What it is
+
+Siu is deliberately small. The whole language is 19 keywords and 24 statement/expression forms. The standard library is 146 functions across 17 modules. You can read the grammar in one sitting and keep it in your head afterwards.
+
+That's the point. Plenty of languages are large; this one isn't. It's aimed at the kind of work where you want a real executable at the end of it and you don't want to think about a toolchain, a package manager, or a runtime version.
+
+Dynamic types, no declarations to fight with:
+
+```siu
+let a = 2
+let b = 3
+let ratio = a / b
+println("ratio = " .. str(ratio))
+println("1 == 1.0 -> " .. str(1 == 1.0))
+```
+
+`..` concatenates. Numbers compare across int and float. Nothing surprising.
+
+---
+
+## Two backends
+
+This is the part worth understanding before anything else, because it's what Siu actually is.
+
+**Bytecode.** `siu build --emit=siuc` produces a `.siuc` file, which is a compact bytecode image plus a constant pool. `siu run file.siuc` executes it on the VM. This path is portable in principle and is what the `run` command always uses.
+
+**Native PE.** `siu build --emit=native` produces a Windows PE32+ executable directly. No linker is involved. No C runtime. `src/nativegen.c` emits x86-64 opcodes for each operation, then assembles the DOS header, PE headers, `.text`/`.rdata`/`.idata` sections, and the import table by hand. The import table names a short list of kernel32 functions and nothing else.
+
+Generated binaries land between 9 and 15 KB. The acceptance gate rejects any native output over 32 KB, as a guard against accidentally falling back to something bigger.
+
+gcc is used for exactly one thing: compiling the compiler itself.
+
+There is also `--emit=exe`, which wraps the program in a self-contained image that includes a runtime. Those files are around 350 KB. It exists so that anything the native backend hasn't learned yet still has somewhere to run. It is not the interesting path, and it is not what the test suite measures.
+
+---
+
+## Quick start
+
+Windows x64. Put `siu.exe` somewhere on `PATH` (or in `bin\`).
+
+```bat
+siu build examples\hello.siu -o hello --emit=native
+hello.exe
+```
+
+```
+hello, Siu
+```
+
+That's it. `hello.exe` is about 12 KB and depends on nothing but kernel32.
+
+Run something straight from source, without building:
+
+```bat
+siu run examples\listmap.siu
+```
+
+Check a file without producing output:
+
+```bat
+siu check examples\vars.siu
+```
+
+---
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `siu run <file.siu>` | Compile and execute through the VM |
+| `siu run --bc <file.siuc>` | Execute an existing bytecode image |
+| `siu build <file.siu>` | Produce an executable or bytecode image |
+| `siu check <file.siu>` | Parse and type-check, report diagnostics, build nothing |
+| `siu tokens <file.siu> [--json]` | Dump the token stream |
+| `siu stdlib list [--json] [--verify]` | List every stdlib function with its signature |
+| `siu explain <code>` | Explain an error code; `--list` prints all of them |
+| `siu version` | Print the version |
+| `siu help` | Print usage |
+
+Build flags: `-o <base>` sets the output basename, `--emit=native|siuc|exe|both` picks the target. On Windows the default is `both`, which writes `<base>.exe` and `<base>.siuc` together.
+
+Flags that apply everywhere: `--json` (diagnostics as JSONL on stderr), `--no-warn`, `--max-errors=N`, `--max-steps=N`, `--trace`, `--color=auto|always|never`, `--source-root=DIR`.
+
+Note: `siu --version` is not a thing. The subcommand is `siu version`. It'll tell you so if you try the other one.
+
+---
+
+## Language
+
+Nineteen keywords:
+
+```
+let fn if else while for in return break continue
+import export as true false nil and or not
+```
+
+### Functions
+
+```siu
+fn add(a, b) {
+    return a + b
+}
+
+println(str(add(2, 3)))
+```
+
+### Closures
+
+Functions capture by reference, so a counter works the way you'd expect:
+
+```siu
+fn counter() {
+    let n = 0
+    return fn () {
+        n = n + 1
+        return n
+    }
+}
+
+let c = counter()
+println(str(c()))
+println(str(c()))
+```
+
+### Control flow
+
+```siu
+let score = 82
+if score >= 90 {
+    println("A")
+} else if score >= 80 {
+    println("B")
+} else {
+    println("C")
+}
+```
+
+`for ... in` walks lists, strings, and maps:
+
+```siu
+for x in [10, 20, 30] {
+    println("x = " .. str(x))
+}
+
+for ch in "abc" {
+    println("ch = " .. ch)
+}
+
+let m = {a: 1, b: 2}
+for k in m {
+    println("k = " .. k .. " v = " .. str(m[k]))
+}
+```
+
+### Lists and maps
+
+```siu
+import list
+
+let xs = [3, 1, 2, 1]
+println(str(list.sort(xs)))     // [1, 1, 2, 3]
+println(str(list.unique(xs)))   // [3, 1, 2]  -- order preserved
+println(str(list.map(xs, fn (v) { return v * 2 })))
+```
+
+Map literals are written with bare keys and evaluate right to left, which is why `map.keys` on `{name: "siu", ver: 1}` prints `ver` before `name`.
+
+```siu
+let m = {name: "siu", ver: 1}
+println(str(map.keys(m)))
+println(str(map.merge(m, {ver: 2, ok: true})))
+```
+
+### Modules
+
+```siu
+import os
+import str as s
+
+let r = os.run("cmd /c echo hi")
+println("ok=" .. str(r.ok))
+println("stdout=" .. s.trim(r.stdout))
+```
+
+`os.run` returns a status object with `ok`, `code`, `stdout`, and `stderr`. It does not throw on a non-zero exit.
+
+### JSON
+
+```siu
+import json
+import fs
+
+let data = {name: "siu", nums: [1, 2, 3], nested: {ok: true}}
+let text = json.stringify(data)
+println(text)
+println(json.pretty(data))
+```
+
+`json.pretty` sorts keys, indents by two spaces, and breaks brackets onto their own lines. The output is deterministic on purpose.
+
+---
+
+## Standard library
+
+146 functions, 17 modules, 12 globals.
+
+| Module | Functions | What's in it |
+| --- | --- | --- |
+| `str` | 20 | upper, lower, trim, split, join, replace, find, rfind, starts_with, ends_with, contains, substring, chars, lines, repeat, pad_start, pad_end, parse_int, ord, chr |
+| `list` | 20 | push, pop, insert, remove_at, clear, index_of, contains, slice, concat, reverse, sort, sort_by, map, filter, reduce, each, any, all, unique, flatten |
+| `math` | 20 | abs, min, max, floor, ceil, round, trunc, sqrt, pow, exp, ln, log10, log2, sin, cos, tan, atan2, hypot, clamp, sign |
+| `fs` | 11 | read_text, write_text, append_text, write_bytes, exists, is_file, is_dir, list_dir, mkdir, remove, rename |
+| `map` | 10 | keys, values, entries, has, get, set, remove, merge, clear, from_entries |
+| `path` | 7 | join, basename, dirname, ext, stem, absolute, normalize |
+| `hash` | 6 | md5, sha1, sha256, base64_encode, base64_decode, hex |
+| `rand` | 5 | int(lo, hi), float, choice, shuffle, seed |
+| `os` | 5 | exit, pid, platform, arch, run |
+| `time` | 5 | now_ms, now_us, sleep_ms, iso, monotonic |
+| `fmt` | 5 | format, hex, bin, oct, fixed |
+| `io` | 4 | write, writeln, read_line, read_all |
+| `re` | 4 | match, find_all, replace, test |
+| `env` | 4 | get, has, args, cwd |
+| `json` | 3 | parse, stringify, pretty |
+| `test` | 3 | assert_eq, assert_true, fail |
+| `diag` | 2 | warn, info |
+
+Run `siu stdlib list` for the full list with signatures, or `siu stdlib list --json` for machine-readable output.
+
+---
+
+## Diagnostics
+
+Errors are codes, not prose without structure. Every diagnostic carries a code, a file, a line, a column, and a hint.
+
+```
+error[SIU-E0405]: unsupported module function
+   = help: ...
+```
+
+Codes are grouped by area: `E01xx` lexer, `E02xx` parser, `E03xx` name resolution, `E04xx` modules and calls, `E05xx` types, `E06xx` codegen, `E07xx` CLI and I/O. `siu explain SIU-E0405` prints the full entry for any of them, and `siu explain --list` prints the whole table.
+
+Exit codes are stable: `65` for compile errors, `70` for runtime errors, `0` on success.
+
+---
+
+## The acceptance suite
+
+`build/nativecore/v7/gate.ps1` runs 23 examples from `examples\`. For each one it builds with `--emit=native`, rejects any binary over 32 KB, runs the result, and compares stdout byte for byte against a captured reference in `build/nativecore/v7/ctr\`. It prints a single `PASS=x FAIL=y` line at the end.
+
+All 23 pass.
+
+This is the check that matters. A number that comes from anywhere other than a fresh run of that script is worth nothing — earlier status documents in this repo drifted out of sync with reality more than once, and the gate is the only thing that settles it.
+
+---
+
+## Project layout
+
+```
+src\            41 .c files — lexer, parser, checker, bytecode compiler, VM, nativegen, mod_*
+include\siu\    public headers, version constants, hard limits
+examples\       23 .siu files, also the acceptance inputs
+docs\           22 specification documents
+build\          compiler binary, gate script, captured reference output
+runtime\        image used by --emit=exe
+vscode-siu\     editor extension source
+tests\          test scaffolding
+tools\          assorted scripts
+bin\            launcher shims
+assets\, logo\  icons and branding
+```
+
+Worth reading in `docs\` if you want the reasoning rather than the behavior: `02-语言规范` (language spec), `03-诊断规范` (diagnostics), `04-标准库规范` (stdlib), `05-字节码与虚拟机` (bytecode and VM), `09-原生EXE产物设计` (native EXE design), `17-原生EXE代码生成设计与风险` (native codegen design and risks).
+
+---
+
+## Building from source
+
+Requires mingw64 gcc on `PATH`.
+
+```bat
+set PATH=D:\mingw64\bin;%PATH%
+build.bat
+```
+
+Roughly one to two minutes, single-threaded. Produces `build\siu.exe`.
+
+---
+
+## Editor support
+
+`vscode-siu\` is a VS Code extension, published as `suiye-tr.siu-language` 0.1.2. Syntax highlighting, bracket matching, and file icons for light and dark themes. Install from the `.vsix` in that folder, or from the marketplace once it's up.
+
+---
+
+## Limits
+
+Windows x64 only. There is a platform layer for POSIX but it is not a supported target in 0.1.0 and I would not rely on it.
+
+No generics, no threads, no async, no package manager. There is no module registry and no dependency resolution — `import` reaches into the compiler's own modules and stops there.
+
+Hard limits are fixed and documented, not tuned per run: 1000 call depth, 65535 locals per frame, 64 MB source, 200 levels of JSON nesting.
+
+Numbers are dynamic. `1 == 1.0` is true, `a / b` produces a float when it doesn't divide evenly. If you want strict numeric behavior, this isn't that language.
+
+---
+
+## License
+
+GNU Lesser General Public License, version 3 only. `LGPL-3.0-only`.
+
+- `LICENSE` — full LGPL-3.0 text
+- `COPYING` — GNU GPL version 3
+- `COPYING.LESSER` — LGPL-3.0 additional permissions
+- `COPYING.RUNTIME` — runtime library exception for compiler output
+
+Read `COPYING.RUNTIME` if you're planning to ship binaries built with Siu. The short version: programs you compile with Siu are yours, under whatever license you like. The runtime library itself stays LGPL.
+
+Source files carry `SPDX-License-Identifier: LGPL-3.0-only` in their headers.
+
+---
+
+SuiYe_TR
