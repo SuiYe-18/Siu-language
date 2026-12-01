@@ -23,7 +23,7 @@ This page is about operating the thing: which command to run, which backend to p
 `build` flags:
 
 - `-o <base>` — output basename. Defaults to the source name.
-- `--emit=native` — standalone PE32+ executable, no linker, no CRT.
+- `--emit=native` — standalone PE32+ executable, no linker, no SDK. Links against `msvcrt.dll` and `kernel32.dll`, both part of Windows.
 - `--emit=siuc` — bytecode image.
 - `--emit=exe` — self-contained image with an embedded runtime, about 350 KB.
 - `--emit=both` — the Windows default: writes `<base>.exe` and `<base>.siuc` together.
