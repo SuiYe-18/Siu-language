@@ -1,0 +1,199 @@
+# 04 — Using Siu
+
+> **Siu is experimental.** This is a test build. The commands below work in 0.1.0; the flags and defaults are not frozen.
+
+This page is about operating the thing: which command to run, which backend to pick, how to read a failure, and how to get a program onto a machine that has nothing installed.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `siu run <file.siu>` | Compile and execute through the VM |
+| `siu run --bc <file.siuc>` | Execute an existing bytecode image |
+| `siu build <file.siu>` | Produce an executable or a bytecode image |
+| `siu check <file.siu>` | Parse and check, report diagnostics, produce nothing |
+| `siu tokens <file.siu> [--json]` | Dump the token stream |
+| `siu stdlib list [--json] [--verify]` | List every library function with a signature |
+| `siu explain <code>` | Explain one diagnostic code; `--list` prints all of them |
+| `siu version` | Print the version |
+| `siu help` | Print usage |
+
+`siu --version` is not a command. The subcommand is `siu version`, and the CLI says so if you try the other form.
+
+`build` flags:
+
+- `-o <base>` — output basename. Defaults to the source name.
+- `--emit=native` — standalone PE32+ executable, no linker, no CRT.
+- `--emit=siuc` — bytecode image.
+- `--emit=exe` — self-contained image with an embedded runtime, about 350 KB.
+- `--emit=both` — the Windows default: writes `<base>.exe` and `<base>.siuc` together.
+
+Flags accepted anywhere: `--json` (diagnostics as JSON lines on stderr), `--no-warn`, `--max-errors=N`, `--max-steps=N`, `--trace`, `--color=auto|always|never`, `--source-root=DIR`.
+
+## The three ways out
+
+Choosing a backend is the first real decision, so make it deliberately.
+
+**`--emit=native`** is the point of the project. The compiler emits x86-64 instructions per operation and then writes the DOS header, PE headers, `.text`/`.rdata`/`.idata` sections, and the import table by hand. Output is 9–15 KB and imports a short list of kernel32 functions. gcc is not involved in producing the binary; it only builds the compiler itself.
+
+**`--emit=siuc`** writes a self-contained bytecode image — entry point plus every imported module bundled in — which the VM executes. It is compact and portable in principle, and `siu run` uses this path internally every time.
+
+**`--emit=exe`** wraps the program together with an embedded runtime. It exists as an escape hatch for code the native backend has not learned yet. Do not treat a 350 KB artifact as the normal output: if you get one because you asked for it, fine; if you get one when you asked for native, something is wrong.
+
+Practical rule: build native, and fall back to `siu run` for the parts native cannot do yet.
+
+## What the native backend supports
+
+The native backend wires the globals and most of the standard library. As of the 0.1.0 test build:
+
+| State | Coverage |
+| --- | --- |
+| Supported | the 12 globals; `str`, `list`, `map`, `math`, `os`, `json`, `fs`, `fmt` — all but the entries below |
+| Not supported | whole modules: `time`, `rand`, `hash`, `re`, `env`, `path` |
+| Not supported | individual functions: `list.push`, `map.from_entries`, `str.lines`, `fs.list_dir` |
+| Not supported | empty map literals: `let m = {}` |
+
+Calling any of those with `--emit=native` fails at **build time** with `SIU-E0405`. It does not silently produce a binary that crashes later. That failure mode is deliberate: a build error you can read beats a runtime surprise you have to debug.
+
+The workaround is `siu run` or `--emit=siuc`, and it is not always a whole-file choice — split the part that needs `time` or `path` into its own module and let the rest build native.
+
+The boundary shrinks with each release. `examples\README.md` carries the current per-file list, and the acceptance gate in `build/nativecore/v7/gate.ps1` is the thing that settles arguments about it.
+
+## Reading a failure
+
+Failures come as a code, a location, and a help line.
+
+```
+error[SIU-E0501]: type mismatch in operator
+  --> examples\bad_type.siu:2:17
+   |
+ 2 | let total = count + " items"
+   |             ^^^^^   ^^^^^^^
+   = help: str(count) .. " items"
+```
+
+Three things to do with it:
+
+1. `siu explain SIU-E0501` — the full entry, including what triggers it and what does not.
+2. The help line — in this codebase a help line is required to be *executable advice*, not a restatement of the problem.
+3. The exit code — `65` compile, `70` runtime. Scripts can branch on that.
+
+Runtime reports carry the stack, so a failure inside a closure tells you which call chain produced it.
+
+## Working with the standard library
+
+Do not guess function names. Ask the binary:
+
+```bat
+siu stdlib list
+siu stdlib list --json
+siu stdlib list --verify
+```
+
+146 functions across 17 modules, plus 12 globals. `--json` is for tooling; `--verify` cross-checks the listed signatures against the implementations.
+
+A few call patterns that come up constantly:
+
+```siu
+import os
+import str
+
+let r = os.run("cmd /c dir /b")
+if r.ok {
+    for line in str.split(str.trim(r.stdout), "\r\n") {
+        if str.len(line) > 0 {
+            println(line)
+        }
+    }
+} else {
+    eprintln("failed: " .. str(r.code) .. " " .. r.stderr)
+}
+```
+
+`os.run` returns `ok`/`code`/`stdout`/`stderr` and never throws on a non-zero exit. That is the general shape of anything fallible in this library: you get an object to inspect, not an exception to catch.
+
+```siu
+import json
+import fs
+import fmt
+
+let cfg = json.parse(fs.read_text("config.json"))
+println(json.pretty(cfg))              // keys sorted, 2-space indent, deterministic
+
+let pi = 3.14159
+println(fmt.fixed(pi, 2))              // 3.14
+```
+
+Use `fmt.fixed` when a float needs to look like a number. Converting a float with `str()` can produce scientific notation — `290.0` renders as `2.9e+02` — which is correct but rarely what you want in output meant for people.
+
+## Writing tests
+
+There is a `test` module and no test runner. The pattern is the ordinary one: a script that calls `test.assert_eq`, prints on mismatch, and exits non-zero.
+
+```siu
+import test
+
+fn add(a, b) { return a + b }
+
+test.assert_eq(add(2, 3), 5, "add")
+test.assert_true(add(1, 1) == 2, "double")
+println("ok")
+```
+
+`test.assert_eq` raises on mismatch, so the process exits `70` and your shell sees the failure. If you need a softer check, compare and print yourself.
+
+## Packaging
+
+A native build is one file. That is the whole packaging story.
+
+```bat
+siu build tool.siu -o tool --emit=native
+```
+
+Copy `tool.exe` anywhere. It needs Windows x64 and kernel32 and nothing else — no VC++ redistributable, no .NET, no runtime installer, no sidecar files. This is the reason someone might choose Siu over a language with better tooling.
+
+For a program with data files, ship the directory:
+
+```
+tool.exe
+config.json
+assets\
+```
+
+## Building the compiler
+
+Requires mingw64 gcc on `PATH`.
+
+```bat
+set PATH=D:\mingw64\bin;%PATH%
+build.bat
+```
+
+One to two minutes, single-threaded, produces `build\siu.exe`. The build is a plain batch script over 41 `.c` files; there is no makefile, no CMake, no generated code step to forget.
+
+## Acceptance
+
+`build/nativecore/v7\gate.ps1` is the check that settles what works. For each of 23 examples it builds with `--emit=native`, rejects any output over 32 KB, runs the binary, and compares stdout byte for byte against a captured reference in `ctr\`. It prints `PASS=x FAIL=y`.
+
+The 32 KB ceiling is not decoration: it exists to catch a build that quietly fell back to something fatter.
+
+If you are working on this repo, the rule is that a number from anywhere other than a fresh run of that script is worth nothing. Earlier status documents drifted out of sync more than once; the gate is what ends the argument.
+
+## Editor
+
+`vscode-siu\` is a VS Code extension (`suiye-tr.siu-language` 0.1.2): syntax highlighting, bracket matching, file icons. Install from the `.vsix` in that folder.
+
+## Limits to plan around
+
+| Limit | Value |
+| --- | --- |
+| Call depth | 1000 |
+| Locals per frame | 65535 |
+| Source size | 64 MB |
+| JSON nesting | 200 |
+
+Platform: Windows x64 only. A POSIX platform layer exists in the source tree, but it is not a supported target in 0.1.0 and should not be relied on.
+
+Not present, and not coming soon: generics, threads, async, a package manager, a module registry, dependency resolution. `import` reaches built-in modules and local files, and stops there.
+
+Back to [01-introduction.md](01-introduction.md) or [README](README.md).
