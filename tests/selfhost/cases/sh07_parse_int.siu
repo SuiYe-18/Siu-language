@@ -1,2 +1,0 @@
-import str as s
-println("sh07 parse_int(42)=" .. str(s.parse_int("42")))

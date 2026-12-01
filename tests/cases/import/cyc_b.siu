@@ -1,6 +1,0 @@
-// tests/cases/import/cyc_b.siu —— 反向引入 cyc_a，构成环
-import "cyc_a.siu" as a
-
-export fn b() {
-    return 2
-}

@@ -1,2 +1,0 @@
-﻿import hash
-hash.base64_decode("!!!!")

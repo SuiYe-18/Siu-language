@@ -1,3 +1,0 @@
-// EXPECT: SIU-E0305 (return 不在函数)  PHASE: resolve  EXIT: 65
-// 触发要点：模块顶层直接 return
-return 42

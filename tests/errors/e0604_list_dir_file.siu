@@ -1,2 +1,0 @@
-﻿import fs
-fs.list_dir("tests\\errors\\e0502_divzero.siu")

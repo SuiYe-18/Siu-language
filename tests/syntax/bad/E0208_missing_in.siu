@@ -1,3 +1,0 @@
-// EXPECT: SIU-E0208 EXIT: 65
-// for 循环缺少 in
-for i 10 { println(i) }

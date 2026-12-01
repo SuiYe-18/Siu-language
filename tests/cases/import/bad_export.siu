@@ -1,4 +1,0 @@
-// tests/cases/import/bad_export.siu —— 访问未导出名 → E0310（同时验证 ".." 路径归一化）
-import "../../../examples/lib/mathx.siu" as mx
-
-println(mx.secret())

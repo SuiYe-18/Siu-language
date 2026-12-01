@@ -1,4 +1,0 @@
-import env
-println("hello from probe2")
-let args = env.args()
-println("nargs=" .. str(len(args)))

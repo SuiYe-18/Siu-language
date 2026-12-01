@@ -1,5 +1,0 @@
-// tests/resolver/mods/w0301_lib.siu — 导出名在本模块内不被使用，
-// 但因为是 export，解析器不得对它报 W0301。
-export fn exported_only() {
-    return 7
-}

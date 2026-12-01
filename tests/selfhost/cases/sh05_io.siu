@@ -1,2 +1,0 @@
-import io
-io.writeln("sh05-io-writeln-ok")

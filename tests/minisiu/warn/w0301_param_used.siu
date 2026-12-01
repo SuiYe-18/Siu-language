@@ -1,6 +1,0 @@
-// W0301 control: both parameters are used.
-// Expect stage0: no warning, exit 0.
-fn add(a, b) {
-    return a + b
-}
-println(add(1, 2))

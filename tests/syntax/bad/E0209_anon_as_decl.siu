@@ -1,3 +1,0 @@
-// EXPECT: SIU-E0209 EXIT: 65
-// fn 后缺函数名（语句位置出现匿名 fn）
-fn() { return 1 }

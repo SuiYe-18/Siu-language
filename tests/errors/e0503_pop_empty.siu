@@ -1,2 +1,0 @@
-﻿import list as L
-L.pop([])

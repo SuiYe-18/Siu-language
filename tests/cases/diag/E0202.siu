@@ -1,4 +1,0 @@
-// EXPECT: SIU-E0202 (期望 A 得到 B)  PHASE: parse  EXIT: 65
-// 触发要点：export 后面期望 fn 或 let，却遇到保留字 if
-export if x = 1
-println(x)

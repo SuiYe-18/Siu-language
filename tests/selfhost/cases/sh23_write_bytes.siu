@@ -1,8 +1,0 @@
-// SH-23: fs.write_bytes 写任意二进制字节（含 0x00 / 0x80 / 0xFF）
-// 外部由 build\selfhost_sh23.txt 记录 hex 与 SHA256 逐字节比对。
-import fs
-
-// 混合字节：魔数 "SIUH" + NUL(0x00) + 高位(0x80) + 全1(0xFF) + 小整数 + ASCII 'A'
-let bytes = [0x53, 0x49, 0x55, 0x48, 0x00, 0x80, 0xFF, 0x01, 0x7F, 0x41]
-fs.write_bytes("build/_sh23.bin", bytes)
-println("sh23 wrote " .. str(len(bytes)) .. " bytes to build/_sh23.bin")

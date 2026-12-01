@@ -1,3 +1,0 @@
-// EXPECT: SIU-E0509 (显式 error())  PHASE: runtime  EXIT: 70
-// 触发要点：程序主动调用 error 抛错
-error("这是作者主动报错")

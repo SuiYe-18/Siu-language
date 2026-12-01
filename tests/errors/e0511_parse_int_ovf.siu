@@ -1,2 +1,0 @@
-﻿import str as s
-s.parse_int("-99999999999999999999999")

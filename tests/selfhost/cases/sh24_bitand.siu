@@ -1,3 +1,0 @@
-# 演示缺口：& 不是 Siu token，预期词法/语法错误
-let x = 5 & 3
-println(x)

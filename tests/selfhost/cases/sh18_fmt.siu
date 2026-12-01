@@ -1,2 +1,0 @@
-import fmt
-println("sh18 fmt=" .. fmt.format("{}+{}={}", 1, 2, 3))

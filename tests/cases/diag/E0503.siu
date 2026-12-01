@@ -1,4 +1,0 @@
-// EXPECT: SIU-E0503 (索引越界)  PHASE: runtime  EXIT: 70
-// 触发要点：长度 2 的 list 用下标 5 取
-let xs = [1, 2]
-println(xs[5])

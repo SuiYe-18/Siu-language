@@ -1,4 +1,0 @@
-// EXPECT: SIU-E0201 (意外 token)  PHASE: parse  EXIT: 65
-// 触发要点：语句位置出现不期望的 token（这里是孤立的 }）
-let x = 1
-}

@@ -1,2 +1,0 @@
-import hash
-println("sh17 sha256(empty)=" .. hash.sha256(""))

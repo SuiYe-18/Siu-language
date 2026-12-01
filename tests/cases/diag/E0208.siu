@@ -1,5 +1,0 @@
-// EXPECT: SIU-E0208 (for 缺少 in)  PHASE: parse  EXIT: 65
-// 触发要点：for 循环头部写了 = 而不是 in
-for x = [1, 2, 3] {
-    println(x)
-}

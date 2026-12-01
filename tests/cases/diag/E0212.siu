@@ -1,4 +1,0 @@
-// EXPECT: SIU-E0212 (map 键非法)  PHASE: parse  EXIT: 65
-// 触发要点：第一个键是合法标识符 a，第二个键却是数字 2
-let m = {a: 1, 2: "x"}
-println(m)

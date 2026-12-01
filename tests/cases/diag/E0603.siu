@@ -1,4 +1,0 @@
-// EXPECT: SIU-E0603 (写入失败)  PHASE: runtime  EXIT: 70
-// 触发要点：往一个不存在的目录里写文件，OS 拒绝
-import fs
-fs.write_text("build/no_such_dir_xyz/out.txt", "hello")

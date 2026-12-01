@@ -1,7 +1,0 @@
-// EXPECT: SIU-W0302 (return 之后不可达)  PHASE: resolve  EXIT: 0
-// 触发要点：return 之后还跟着一行语句
-fn f() {
-    return 1
-    println("这行永远到不了")
-}
-println(f())

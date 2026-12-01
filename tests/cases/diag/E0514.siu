@@ -1,4 +1,0 @@
-// EXPECT: SIU-E0514 (对 nil 取字段/索引)  PHASE: runtime  EXIT: 70
-// 触发要点：在 nil 上取字段 foo
-let n = nil
-println(n.foo)

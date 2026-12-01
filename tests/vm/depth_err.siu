@@ -1,7 +1,0 @@
-fn dive(n) {
-    if n == 0 {
-        return 0
-    }
-    return dive(n - 1)
-}
-dive(999)

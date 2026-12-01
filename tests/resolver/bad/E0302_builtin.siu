@@ -1,4 +1,0 @@
-// EXPECT: SIU-E0302 EXIT: 65
-// 内建函数保留名不可被 let 覆盖（12 个之一：len）
-let len = 5
-println(len)

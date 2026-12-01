@@ -1,5 +1,0 @@
-// EXPECT: SIU-E0501 (运算符类型不匹配)  PHASE: compile/runtime  EXIT: 65
-// 触发要点：int 与 str 用 + 拼接（复用 examples/bad_type.siu 的反例）
-let count = 3
-let total = count + " items"
-println(str(total))

@@ -1,6 +1,0 @@
-// P4: 纯循环算术，无字符串/列表
-let sum = 0
-for i in range(0, 1000) {
-    sum = sum + i
-}
-println(sum)

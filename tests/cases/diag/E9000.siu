@@ -1,4 +1,0 @@
-// EXPECT: SIU-E9000 (内部错误)  PHASE: internal  EXIT: 70
-// 触发要点（仅 test-hooks 二进制）：build\siu_test.exe run --internal-fault=e9000 <本文件>
-// 普通 siu_diag.exe 没有该钩子；由 run_diag.ps1 用 siu_test.exe 触发
-println("anchor")

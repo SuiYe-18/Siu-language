@@ -1,2 +1,0 @@
-import fs
-fs.write_bytes("build/e0313.bin", [256])

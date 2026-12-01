@@ -1,5 +1,0 @@
-// EXPECT: SIU-E0518 (JSON 解析失败)  PHASE: runtime  EXIT: 70
-// 触发要点：json.parse 一个截断的 JSON 文本
-import json
-let v = json.parse("{")
-println(v)

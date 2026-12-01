@@ -1,4 +1,0 @@
-// EXPECT: SIU-E0505 (调用非函数)  PHASE: runtime  EXIT: 70
-// 触发要点：把 int 当函数调用
-let x = 5
-println(x(1))

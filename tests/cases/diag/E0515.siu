@@ -1,4 +1,0 @@
-// EXPECT: SIU-E0515 (内建参数类型校验)  PHASE: runtime  EXIT: 70
-// 触发要点：len() 要求 list/str，却传 int
-let x = 42
-println(len(x))

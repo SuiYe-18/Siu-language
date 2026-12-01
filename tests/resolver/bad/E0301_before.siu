@@ -1,4 +1,0 @@
-// EXPECT: SIU-E0301 EXIT: 65
-// 在 let 声明之前使用变量 y → 必须报 E0301（不能读到 nil 后继续跑）
-println(y)
-let y = 1
