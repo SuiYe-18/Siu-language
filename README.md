@@ -278,7 +278,6 @@ src\            41 .c files — lexer, parser, checker, bytecode compiler, VM, n
 include\siu\    public headers, version constants, hard limits
 examples\       23 acceptance inputs plus 8 runnable examples
 docs\           language documentation: introduction, syntax, grammar rules, usage
-docs\internal\  Chinese engineering records — specs, audits, round reports
 build\          compiler binary, gate script, captured reference output
 runtime\        image used by --emit=exe
 vscode-siu\     editor extension source
@@ -296,8 +295,6 @@ Documentation in `docs\`:
 | `02-syntax` | Every construct with examples — variables, strings, lists, maps, loops, functions, closures, modules |
 | `03-grammar-rules` | The rules the compiler enforces — grammar, precedence, types, scoping, evaluation order |
 | `04-usage` | Commands, the three output formats, native coverage, failure handling, packaging |
-
-`docs\internal\` holds the Chinese engineering records: the spec contracts the implementation was written against, acceptance reports, audits, and the native codegen design. Dated, occasionally out of date, kept as evidence.
 
 ---
 
