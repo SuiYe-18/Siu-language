@@ -15,10 +15,6 @@ Start with `01` if you want to write something. Start with `03` if you want to k
 
 The project overview and installation are in the repository [README](../README.md).
 
-## Also in this directory
-
-`internal/` holds the engineering records the language was built against: specification contracts, acceptance reports, audits, and design documents. They are written in Chinese, they are dated, and several describe states of the project that have since moved on. They are kept because they are the evidence trail, not because they are current reading. Nothing in `internal/` overrides the four documents above.
-
 ## Version
 
 Siu `0.1.0`, author `SuiYe_TR`, bytecode version `1`. Windows x64 is the only supported target.
