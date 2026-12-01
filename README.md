@@ -280,9 +280,10 @@ examples\       23 acceptance inputs plus 8 runnable examples
 docs\           language documentation: introduction, syntax, grammar rules, usage
 build\          compiler binary, gate script, captured reference output
 runtime\        image used by --emit=exe
+pure-native\    plan for a native backend with no CRT dependency (not implemented)
 vscode-siu\     editor extension source
 tests\          test scaffolding — not published in this repository
-tools\          assorted scripts
+tools\          assorted scripts; pe_audit.py validates a generated PE with no dependencies
 bin\            launcher shims
 assets\, logo\  icons and branding
 ```
