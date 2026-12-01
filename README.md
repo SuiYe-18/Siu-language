@@ -276,18 +276,28 @@ This is the check that matters. A number that comes from anywhere other than a f
 ```
 src\            41 .c files — lexer, parser, checker, bytecode compiler, VM, nativegen, mod_*
 include\siu\    public headers, version constants, hard limits
-examples\       23 .siu files, also the acceptance inputs
-docs\           22 specification documents
+examples\       23 acceptance inputs plus 8 runnable examples
+docs\           language documentation: introduction, syntax, grammar rules, usage
+docs\internal\  Chinese engineering records — specs, audits, round reports
 build\          compiler binary, gate script, captured reference output
 runtime\        image used by --emit=exe
 vscode-siu\     editor extension source
-tests\          test scaffolding
+tests\          test scaffolding — not published in this repository
 tools\          assorted scripts
 bin\            launcher shims
 assets\, logo\  icons and branding
 ```
 
-Worth reading in `docs\` if you want the reasoning rather than the behavior: `02-语言规范` (language spec), `03-诊断规范` (diagnostics), `04-标准库规范` (stdlib), `05-字节码与虚拟机` (bytecode and VM), `09-原生EXE产物设计` (native EXE design), `17-原生EXE代码生成设计与风险` (native codegen design and risks).
+Documentation in `docs\`:
+
+| Document | Covers |
+| --- | --- |
+| `01-introduction` | What the language is, first program, what to expect from a test build |
+| `02-syntax` | Every construct with examples — variables, strings, lists, maps, loops, functions, closures, modules |
+| `03-grammar-rules` | The rules the compiler enforces — grammar, precedence, types, scoping, evaluation order |
+| `04-usage` | Commands, the three output formats, native coverage, failure handling, packaging |
+
+`docs\internal\` holds the Chinese engineering records: the spec contracts the implementation was written against, acceptance reports, audits, and the native codegen design. Dated, occasionally out of date, kept as evidence.
 
 ---
 
