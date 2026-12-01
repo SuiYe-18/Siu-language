@@ -1,4 +1,0 @@
-import str as s
-# 演示缺口：str.ord 不存在，预期 E0310
-let c = s.ord("中")
-println("sh22 ord=" .. str(c))

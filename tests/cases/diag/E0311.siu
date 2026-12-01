@@ -1,9 +1,0 @@
-// EXPECT: SIU-E0311 (export 不在顶层)  PHASE: resolve  EXIT: 65
-// 触发要点：把 export 写在函数体里面
-fn outer() {
-    export fn inner() {
-        return 1
-    }
-    return inner()
-}
-println(outer())

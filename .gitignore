@@ -1,5 +1,6 @@
 # Build output and artifacts
 /build/
+/_ab/
 build/*.exe
 *.exe
 *.siuc
@@ -9,6 +10,9 @@ build/*.exe
 *.pdb
 *.ilk
 *.raw
+
+# Kept locally, not published
+/tests/
 
 # Backups and step snapshots
 *.bak

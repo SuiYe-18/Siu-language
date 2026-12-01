@@ -1,6 +1,0 @@
-// tests/cases/import/once_right.siu —— 另一条引入路径
-import "once_mod.siu" as m
-
-export fn right() {
-    return m.val()
-}

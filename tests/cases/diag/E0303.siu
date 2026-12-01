@@ -1,3 +1,0 @@
-// EXPECT: SIU-E0303 (break 不在循环)  PHASE: resolve  EXIT: 65
-// 触发要点：模块顶层（不在任何循环里）直接写 break
-break

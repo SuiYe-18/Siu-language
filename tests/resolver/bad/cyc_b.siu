@@ -1,6 +1,0 @@
-// bad/cyc_b.siu — E0307 的另一半：反向引入 E0307_cycle.siu 构成环
-import "E0307_cycle.siu" as a
-
-export fn from_b() {
-    return 2
-}

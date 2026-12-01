@@ -1,6 +1,0 @@
-// tests/cases/import/once_left.siu —— 与 once_right 各自引入同一个模块
-import "once_mod.siu" as m
-
-export fn left() {
-    return m.val()
-}

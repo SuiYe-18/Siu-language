@@ -1,4 +1,0 @@
-// EXPECT: SIU-E0703 (参数冲突)  PHASE: cli  EXIT: 64
-// 触发要点（CLI，非本文件）：siu_diag run --bc a.sioc b.siu（--bc 与源文件同时给）
-// 本文件仅作锚点
-println("anchor")

@@ -1,4 +1,0 @@
-// EXPECT: SIU-E0207 (保留字当标识符)  PHASE: parse  EXIT: 65
-// 触发要点：用保留字 if 当变量名
-let if = 1
-println(if)

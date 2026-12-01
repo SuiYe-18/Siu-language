@@ -1,2 +1,0 @@
-import str as s
-println(s.chr(0xD800))

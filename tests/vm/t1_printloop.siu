@@ -1,5 +1,0 @@
-// 对照：1000 次运行时拼接字符串并 println（原生调用参数是否泄漏）
-for i in range(0, 1000) {
-    let s = "item-" .. str(i)
-    println(s)
-}

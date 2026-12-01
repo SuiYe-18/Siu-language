@@ -1,3 +1,0 @@
-fn a() { return b() }
-fn b() { return 42 }
-println(str(a()))

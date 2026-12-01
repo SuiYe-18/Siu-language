@@ -1,2 +1,0 @@
-import path
-println("sh14 normalize=" .. path.normalize("a/b/../c/./d"))

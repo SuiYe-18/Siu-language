@@ -1,4 +1,0 @@
-import fs
-# 演示缺口：fs.read_bytes 不存在，预期 E0310
-let b = fs.read_bytes("build/siu.exe")
-println(len(b))

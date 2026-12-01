@@ -1,4 +1,0 @@
-// W0301 control: top-level let that IS read.
-// Expect stage0: no warning, exit 0.
-let greeting = "hi"
-println(greeting)

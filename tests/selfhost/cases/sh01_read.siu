@@ -1,3 +1,0 @@
-import fs
-let s = fs.read_text("tests/suite/global.siu")
-println("sh01 len=" .. str(len(s)))

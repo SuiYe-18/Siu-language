@@ -1,6 +1,0 @@
-// tests/resolver/mods/lib_base.siu — 被多个入口以不同相对写法引入的基础模块
-export fn tag() {
-    return "base"
-}
-
-export let version = 1

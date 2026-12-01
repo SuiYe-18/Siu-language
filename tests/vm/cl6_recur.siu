@@ -1,8 +1,0 @@
-// CL6: 递归闭包（命名函数自调用）
-fn fib(n) {
-    if n < 2 {
-        return n
-    }
-    return fib(n - 1) + fib(n - 2)
-}
-println(fib(10))

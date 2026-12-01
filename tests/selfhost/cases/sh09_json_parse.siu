@@ -1,3 +1,0 @@
-import json
-let o = json.parse("{\"a\":42}")
-println("sh09 parse.a=" .. str(o.a))

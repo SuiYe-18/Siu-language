@@ -1,5 +1,0 @@
-// EXPECT: SIU-E0302 (同作用域重复声明)  PHASE: resolve  EXIT: 65
-// 触发要点：同一个顶层作用域里 let x 写了两次
-let x = 1
-let x = 2
-println(x)

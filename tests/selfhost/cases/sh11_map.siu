@@ -1,4 +1,0 @@
-import map
-let m = {}
-map.set(m, "k", 42)
-println("sh11 map.get=" .. str(map.get(m, "k")) .. " has=" .. str(map.has(m, "k")))

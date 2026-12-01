@@ -1,4 +1,0 @@
-let a = 0xFFFFFFFF
-let b = 0xEDB88320
-let c = (a ^ b) & 0xFFFFFFFF
-println("a=" .. str(a) .. " c=" .. str(c))

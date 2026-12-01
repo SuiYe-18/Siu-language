@@ -1,3 +1,0 @@
-import env
-let p = env.get("PATH")
-println("sh13 env.PATH present=" .. str(p != nil))

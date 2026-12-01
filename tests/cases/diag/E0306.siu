@@ -1,4 +1,0 @@
-// EXPECT: SIU-E0306 (模块找不到)  PHASE: resolve  EXIT: 65
-// 触发要点：引入一个根本不存在的模块路径（复用 tests/cases/import/missing.siu 的夹具）
-import "lib/nope.siu" as np
-println("unreachable")

@@ -1,4 +1,0 @@
-// EXPECT: SIU-E0601 (文件不存在/不可读)  PHASE: runtime  EXIT: 70
-// 触发要点：fs.remove 一个不存在的文件（Windows 实现下此处抛 E0601）
-import fs
-fs.remove("build/definitely_missing_file_xyz.txt")

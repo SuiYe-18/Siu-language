@@ -1,6 +1,0 @@
-// EXPECT: SIU-E0310 EXIT: 65
-// 访问模块未导出的名字 not_exported → E0310（note 列出真实导出 alpha beta）
-import "exp_lib.siu" as L
-
-println(L.alpha())
-println(L.not_exported())

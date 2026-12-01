@@ -1,4 +1,0 @@
-﻿import "lib_util.siu" as lib
-println(str(lib.add(3, 4)))
-println(lib.greet("Siu"))
-println(str(lib.version))

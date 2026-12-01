@@ -1,2 +1,0 @@
-﻿import str as s
-s.replace("hi", "", "x")

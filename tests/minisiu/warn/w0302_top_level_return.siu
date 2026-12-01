@@ -1,5 +1,0 @@
-// W0302 edge: return at module top level.
-// stage0 reports this as an ERROR (SIU-E0305: return only inside a fn),
-// not as W0302. Exit code is non-zero.
-// Expect stage0: SIU-E0305 (error), exit != 0.
-return 1

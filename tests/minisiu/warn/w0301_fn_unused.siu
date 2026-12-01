@@ -1,8 +1,0 @@
-// W0301: top-level fn declared but never called.
-// stage0 treats fn names as top-level slots too, so an uncalled fn gets
-// W0301 (this is a known quirk of stage0).
-// Expect stage0: SIU-W0301 on the orphan fn name.
-fn orphan() {
-    return 42
-}
-println("still here")

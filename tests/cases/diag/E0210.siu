@@ -1,4 +1,0 @@
-// EXPECT: SIU-E0210 (语句以二元运算符开头)  PHASE: parse  EXIT: 65
-// 触发要点：新一行以 + 开头
-let x = 1
-+ 2

@@ -1,7 +1,0 @@
-// W0301: unused function parameter.
-// Params live in the function's base scope (which survives), so stage0 warns.
-// Expect stage0: SIU-W0301 on the unused param "b".
-fn add_one(a, b) {
-    return a + 1
-}
-println(add_one(1, 2))

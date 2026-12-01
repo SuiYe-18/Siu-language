@@ -1,5 +1,0 @@
-// EXPECT: SIU-E0604 (目录/路径非法)  PHASE: runtime  EXIT: 70
-// 触发要点：fs.list_dir 给一个不存在的路径
-import fs
-let items = fs.list_dir("build/no_such_dir_xyz")
-println(items)

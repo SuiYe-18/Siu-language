@@ -1,9 +1,0 @@
-// top-level while with a let in the body
-let i = 0
-let sum = 0
-while i < 3 {
-    let step = i * 10
-    sum = sum + step
-    i = i + 1
-}
-println(sum)

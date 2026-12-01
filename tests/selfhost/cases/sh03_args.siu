@@ -1,2 +1,0 @@
-import env
-println("sh03 argc=" .. str(len(env.args())))

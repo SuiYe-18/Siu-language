@@ -1,6 +1,0 @@
-// tests/resolver/mods/once_a.siu — 第一条路径引入 once_mod
-import "once_mod.siu" as M
-
-export fn aval() {
-    return M.val() + 1
-}

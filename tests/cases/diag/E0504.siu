@@ -1,4 +1,0 @@
-// EXPECT: SIU-E0504 (键不存在)  PHASE: runtime  EXIT: 70
-// 触发要点：访问 map 里不存在的键 b
-let m = {a: 1}
-println(m.b)

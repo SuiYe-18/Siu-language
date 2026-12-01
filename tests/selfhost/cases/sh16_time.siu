@@ -1,2 +1,0 @@
-import time
-println("sh16 iso=" .. time.iso())

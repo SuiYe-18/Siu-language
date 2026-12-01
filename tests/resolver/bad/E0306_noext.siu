@@ -1,3 +1,0 @@
-// EXPECT: SIU-E0306 EXIT: 65
-// 文件模块路径必须以 .siu 结尾
-import "lib_without_ext"

@@ -1,5 +1,0 @@
-// EXPECT: SIU-W0901 (程序内 diag.warn)  PHASE: runtime  EXIT: 0
-// 触发要点：调用内建 diag.warn 主动发一条警告
-import diag
-diag.warn("这是一条来自程序的警告")
-println("done")

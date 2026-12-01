@@ -1,4 +1,0 @@
-// EXPECT: SIU-E0314 (chr 非法码点：代理区)  PHASE: runtime  EXIT: 70
-// 触发要点：chr(0xD800) 落在 Unicode 代理区 U+D800..U+DFFF
-import str as s
-println(s.chr(0xD800))

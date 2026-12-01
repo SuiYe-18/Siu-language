@@ -1,4 +1,0 @@
-// EXPECT: SIU-E0704 (未知子命令)  PHASE: cli  EXIT: 64
-// 触发要点（CLI，非本文件）：siu_diag frobnicate
-// 本文件仅作锚点
-println("anchor")
