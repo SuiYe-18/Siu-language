@@ -42,9 +42,9 @@ This is the part worth understanding before anything else, because it's what Siu
 
 **Bytecode.** `siu build --emit=siuc` produces a `.siuc` file, which is a compact bytecode image plus a constant pool. `siu run file.siuc` executes it on the VM. This path is portable in principle and is what the `run` command always uses.
 
-**Native PE.** `siu build --emit=native` produces a Windows PE32+ executable directly. No linker is involved. No C runtime. `src/nativegen.c` emits x86-64 opcodes for each operation, then assembles the DOS header, PE headers, `.text`/`.rdata`/`.idata` sections, and the import table by hand. The import table names a short list of kernel32 functions and nothing else.
+**Native PE.** `siu build --emit=native` produces a Windows PE32+ executable directly. No linker is involved and no SDK is needed. `src/nativegen.c` emits x86-64 opcodes for each operation, then assembles the DOS header, PE headers, `.text`/`.data`/`.idata` sections, and the import table by hand. The import table names 20 functions from `msvcrt.dll` and 6 from `kernel32.dll`. Both ship with every Windows installation, so nothing has to be installed, copied, or redistributed alongside the binary.
 
-Generated binaries land between 9 and 15 KB. The acceptance gate rejects any native output over 32 KB, as a guard against accidentally falling back to something bigger.
+Generated binaries land between 17 and 19 KB. Most of that is fixed cost: the compiler emits roughly 14.8 KB of runtime support into every executable before your own code is counted.
 
 gcc is used for exactly one thing: compiling the compiler itself.
 
@@ -65,7 +65,7 @@ hello.exe
 hello, Siu
 ```
 
-That's it. `hello.exe` is about 12 KB and depends on nothing but kernel32.
+That's it. `hello.exe` is about 17 KB. It links against `msvcrt.dll` and `kernel32.dll`, both already present on any Windows machine, and imports nothing else. The acceptance gate rejects any native output over 32 KB, as a guard against accidentally falling back to something bigger.
 
 Run something straight from source, without building:
 

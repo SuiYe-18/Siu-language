@@ -32,7 +32,7 @@ hello.exe
 hello, Siu
 ```
 
-`hello.exe` is about 12 KB. It imports a short list of kernel32 functions and nothing else. No CRT, no runtime DLL, no installer.
+`hello.exe` is about 17 KB. It imports 20 functions from `msvcrt.dll` and 6 from `kernel32.dll`, and nothing else. Both DLLs are part of Windows itself, so there is no runtime to install and no sidecar file to ship.
 
 ## A second program
 
@@ -92,7 +92,7 @@ println(str(c()))   // 2
 
 Siu has two backends, and which one you use matters.
 
-**Native PE.** `--emit=native` writes a Windows PE32+ executable directly. No linker, no C library. The compiler emits x86-64 machine code for each operation and assembles the headers, sections, and import table itself. Output lands between 9 and 15 KB. This is the path the project is built around, and the path the acceptance suite measures.
+**Native PE.** `--emit=native` writes a Windows PE32+ executable directly. No linker, no SDK. The compiler emits x86-64 machine code for each operation and assembles the headers, sections, and import table itself. Output lands between 17 and 19 KB, and about 14.8 KB of that is the runtime the compiler emits into every binary. This is the path the project is built around, and the path the acceptance suite measures.
 
 **Bytecode.** `--emit=siuc` writes a compact bytecode image that `siu run --bc` executes on the VM. `siu run something.siu` compiles to bytecode and executes immediately, which is the fast way to try an idea.
 
