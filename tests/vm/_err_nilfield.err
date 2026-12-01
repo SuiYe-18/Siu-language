@@ -1,0 +1,15 @@
+﻿siu.exe : error[SIU-E0514]: nil 上没有字段 "foo"
+所在位置 行:1 字符: 226
++ ... in $cases){ & $exe run "tests\vm\$f.siu" 1>"tests\vm\_$f.out" 2>"test ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (error[SIU-E0514]: nil 上没有字段 "foo":String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  --> tests\vm\err_nilfield.siu:2:9
+  | 
+ 2 | println(n.foo)
+  |         ^^^^^ 
+  | 
+   = stack trace:
+       at main (?:0:0)
+siu: 运行失败（退出码 70）

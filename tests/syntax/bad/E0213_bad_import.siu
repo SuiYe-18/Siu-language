@@ -1,0 +1,3 @@
+// EXPECT: SIU-E0213 EXIT: 65
+// import 后只能是字符串路径或内置模块名
+import 123

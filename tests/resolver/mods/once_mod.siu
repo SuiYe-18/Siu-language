@@ -1,0 +1,6 @@
+// tests/resolver/mods/once_mod.siu — 模块体只在首次引入时执行一次
+println("ONCE_MOD_INIT_MARKER")
+
+export fn val() {
+    return 123
+}

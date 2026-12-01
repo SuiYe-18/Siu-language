@@ -1,0 +1,204 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Siu: 检查当前文件",
+      "type": "shell",
+      "command": "${workspaceFolder}/build/siu",
+      "windows": {
+        "command": "${workspaceFolder}\\build\\siu.exe"
+      },
+      "args": [
+        "check",
+        "${file}"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": {
+        "owner": "siu",
+        "fileLocation": "absolute",
+        "pattern": [
+          {
+            "regexp": "^(error|warning)\\[(SIU-[EW]\\d{4})\\]:\\s+(.+)$",
+            "severity": 1,
+            "code": 2,
+            "message": 3
+          },
+          {
+            "regexp": "^\\s*-->\\s+(.+):(\\d+):(\\d+)$",
+            "file": 1,
+            "line": 2,
+            "column": 3
+          }
+        ]
+      },
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      }
+    },
+    {
+      "label": "Siu: 运行当前文件",
+      "type": "shell",
+      "command": "${workspaceFolder}/build/siu",
+      "windows": {
+        "command": "${workspaceFolder}\\build\\siu.exe"
+      },
+      "args": [
+        "run",
+        "${file}"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": {
+        "owner": "siu",
+        "fileLocation": "absolute",
+        "pattern": [
+          {
+            "regexp": "^(error|warning)\\[(SIU-[EW]\\d{4})\\]:\\s+(.+)$",
+            "severity": 1,
+            "code": 2,
+            "message": 3
+          },
+          {
+            "regexp": "^\\s*-->\\s+(.+):(\\d+):(\\d+)$",
+            "file": 1,
+            "line": 2,
+            "column": 3
+          }
+        ]
+      },
+      "group": "test",
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      }
+    },
+    {
+      "label": "Siu: 编译当前文件（exe + siuc）",
+      "type": "shell",
+      "command": "${workspaceFolder}/build/siu",
+      "windows": {
+        "command": "${workspaceFolder}\\build\\siu.exe"
+      },
+      "args": [
+        "build",
+        "--emit=both",
+        "${file}"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": {
+        "owner": "siu",
+        "fileLocation": "absolute",
+        "pattern": [
+          {
+            "regexp": "^(error|warning)\\[(SIU-[EW]\\d{4})\\]:\\s+(.+)$",
+            "severity": 1,
+            "code": 2,
+            "message": 3
+          },
+          {
+            "regexp": "^\\s*-->\\s+(.+):(\\d+):(\\d+)$",
+            "file": 1,
+            "line": 2,
+            "column": 3
+          }
+        ]
+      },
+      "group": "build",
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      }
+    },
+    {
+      "label": "Siu: 运行字节码文件",
+      "type": "shell",
+      "command": "${workspaceFolder}/build/siu",
+      "windows": {
+        "command": "${workspaceFolder}\\build\\siu.exe"
+      },
+      "args": [
+        "run",
+        "--bc",
+        "${file}"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": {
+        "owner": "siu",
+        "fileLocation": "absolute",
+        "pattern": [
+          {
+            "regexp": "^(error|warning)\\[(SIU-[EW]\\d{4})\\]:\\s+(.+)$",
+            "severity": 1,
+            "code": 2,
+            "message": 3
+          },
+          {
+            "regexp": "^\\s*-->\\s+(.+):(\\d+):(\\d+)$",
+            "file": 1,
+            "line": 2,
+            "column": 3
+          }
+        ]
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      }
+    },
+    {
+      "label": "Siu: 查看当前文件 token",
+      "type": "shell",
+      "command": "${workspaceFolder}/build/siu",
+      "windows": {
+        "command": "${workspaceFolder}\\build\\siu.exe"
+      },
+      "args": [
+        "tokens",
+        "${file}"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      }
+    },
+    {
+      "label": "Siu: 版本",
+      "type": "shell",
+      "command": "${workspaceFolder}/build/siu",
+      "windows": {
+        "command": "${workspaceFolder}\\build\\siu.exe"
+      },
+      "args": [
+        "version"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      }
+    }
+  ]
+}

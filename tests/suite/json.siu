@@ -1,0 +1,28 @@
+// tests/suite/json.siu
+// 覆盖 doc_row 102..104 —— json 模块 3 个函数
+import json
+
+// --- doc_row 102 parse ---
+let v = json.parse("{\"a\":1,\"b\":[true,null,1.5],\"s\":\"hi\"}")
+assert(v.a == 1, "parse int field")
+assert(v.b[0] == true, "parse bool")
+assert(v.b[1] == nil, "parse null -> nil")
+assert(v.b[2] == 1.5, "parse float")
+assert(v.s == "hi", "parse str")
+
+// 数组顶层
+let arr = json.parse("[1,2,3]")
+assert(len(arr) == 3, "parse top array len")
+assert(arr[1] == 2, "parse array[1]")
+
+// --- doc_row 103 stringify（紧凑；注意：map 字面量当前按反序存储，故字段顺序为 b,a）---
+assert(json.stringify({a: 1, b: "x"}) == "{\"b\":\"x\",\"a\":1}", "stringify object")
+assert(json.stringify({a: 1}) == "{\"a\":1}", "stringify single field")
+assert(json.stringify([1, 2, 3]) == "[1,2,3]", "stringify array")
+assert(json.stringify(nil) == "null", "stringify nil")
+
+// --- doc_row 104 pretty（缩进 2）---
+let p = json.pretty({a: 1})
+assert(len(p) > 0, "pretty non-empty")
+// 形状：包含换行与缩进
+assert(len(p) > 5, "pretty multi-line, got=" .. p)

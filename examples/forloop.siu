@@ -1,0 +1,15 @@
+// examples/forloop.siu —— for 遍历 list / str / map
+let xs = [10, 20, 30]
+for x in xs {
+    println("x = " .. str(x))
+}
+
+let s = "abc"
+for ch in s {
+    println("ch = " .. ch)
+}
+
+let m = {a: 1, b: 2}
+for k in m {
+    println("k = " .. k .. " v = " .. str(m[k]))
+}

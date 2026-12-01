@@ -1,0 +1,3 @@
+// EXPECT: SIU-E0306 EXIT: 65
+// 无引号标识符 import 只匹配内置白名单；notamod 不在白名单
+import notamod

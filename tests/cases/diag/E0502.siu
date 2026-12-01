@@ -1,0 +1,6 @@
+// EXPECT: SIU-E0502 (除零)  PHASE: runtime  EXIT: 70
+// 触发要点：运行期除数为 0
+fn div(a, b) {
+    return a / b
+}
+println(div(3, 0))

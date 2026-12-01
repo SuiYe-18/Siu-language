@@ -1,0 +1,18 @@
+// CL4: 按引用可见修改（bump 与 get 共享同一上值单元格）
+fn make() {
+    let count = 0
+    fn bump() {
+        count = count + 10
+        return count
+    }
+    fn get() {
+        return count
+    }
+    return [bump, get]
+}
+let pair = make()
+let bump = pair[0]
+let get = pair[1]
+bump()
+bump()
+println(get())

@@ -1,0 +1,4 @@
+// EXPECT: SIU-E0103 (非法转义)  PHASE: lex  EXIT: 65
+// 触发要点：字符串里出现词法器不认识的转义序列 \q
+let s = "非法转义:\q"
+println(s)

@@ -1,0 +1,6 @@
+import list
+let l = []
+list.push(l, 1)
+list.push(l, 2)
+list.push(l, 3)
+println("sh10 list.len=" .. str(len(l)) .. " sum=" .. str(l[0]+l[1]+l[2]))

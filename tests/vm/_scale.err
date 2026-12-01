@@ -1,0 +1,13 @@
+﻿siu.exe : warning[SIU-W0301]: 变量 “s” 声明后从未使用
+所在位置 行:1 字符: 222
++ ... oding UTF8; & $exe run tests\vm\_scale.siu 1>$null 2>tests\vm\_scale. ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning[SIU-W0301]: 变量 “s” 声明后从未使用:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  --> tests\vm\_scale.siu:2:3
+  | 
+ 2 |   let s = "v" .. str(i)
+  |   ^^^^^^^^^^^^^^^^^^^^^
+  | 
+SIU_MEM_STATS: allocs=60123 frees=60116 live=7 live_bytes=1702407

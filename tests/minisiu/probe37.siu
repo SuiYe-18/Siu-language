@@ -1,0 +1,5 @@
+fn b() { return 42 }
+fn a() { return b() }
+println(str(a()))
+fn c() { return d() }
+fn d() { return c() }

@@ -1,0 +1,27 @@
+// 闭包计数 + 循环变量捕获（期望每行打印 0 1 2）
+import list
+fn makeCounter() {
+  let count = 0
+  fn inc() {
+    count = count + 1
+    return count
+  }
+  return inc
+}
+let c = makeCounter()
+println(c())
+println(c())
+println(c())
+
+// 循环变量每轮独立捕获
+let fs = []
+let i = 0
+while i < 3 {
+  let j = i
+  let f = fn() { return j }
+  list.push(fs, f)
+  i = i + 1
+}
+println(fs[0]())
+println(fs[1]())
+println(fs[2]())

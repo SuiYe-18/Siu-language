@@ -1,0 +1,2 @@
+﻿import list as L
+L.filter([1,2,3], fn(x){ return x })

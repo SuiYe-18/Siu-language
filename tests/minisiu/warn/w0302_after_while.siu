@@ -1,0 +1,10 @@
+// W0302 control: return is the last statement in a while body, then a
+// statement after the while. The while body's "seen return" does not leak.
+// Expect stage0: NO W0302, exit 0.
+fn f(a) {
+    while a > 0 {
+        return 1
+    }
+    println("after while, reachable")
+}
+println(f(1))

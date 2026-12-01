@@ -1,0 +1,12 @@
+// 对照：1000 次 list.push 一个运行时字符串，最后打印列表长度
+import list
+fn build() {
+    let xs = []
+    for i in range(0, 1000) {
+        let s = "v" .. str(i)
+        list.push(xs, s)
+    }
+    return xs
+}
+let r = build()
+println(len(r))

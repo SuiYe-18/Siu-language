@@ -1,0 +1,4 @@
+// EXPECT: SIU-E0507 (字段不存在)  PHASE: runtime  EXIT: 70
+// 触发要点：在 int 上访问字段 foo
+let n = 42
+println(n.foo)

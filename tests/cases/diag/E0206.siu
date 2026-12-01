@@ -1,0 +1,6 @@
+// EXPECT: SIU-E0206 (参数重名)  PHASE: parse  EXIT: 65
+// 触发要点：函数形参列表里两个同名参数
+fn f(a, a) {
+    return a
+}
+println(f(1, 2))

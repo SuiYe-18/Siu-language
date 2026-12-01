@@ -1,0 +1,61 @@
+// SH-22: str.ord / str.chr 码点互转自举探针
+// 证明：ASCII / 中文 / emoji / 组合字符 往返一致；chr(0x4E2D) 可用于实现 \u{4E2D} 转义解析。
+import str as s
+
+// --- ASCII ---
+assert(s.ord("A") == 65,    "ord(A)==65")
+assert(s.ord("A", 0) == 65, "ord(A,0)==65")
+assert(s.chr(65) == "A",    "chr(65)==A")
+assert(s.chr(0x30) == "0",  "chr(0x30)==0")
+
+// --- 中文（BMP）---
+assert(s.ord("中") == 0x4E2D, "ord(中)==0x4E2D")
+assert(s.ord("中文", 1) == 0x6587, "ord(中文,1)==0x6587")
+assert(s.chr(0x4E2D) == "中", "chr(0x4E2D)==中")
+assert(s.chr(0x6587) == "文", "chr(0x6587)==文")
+
+// --- emoji（补充平面，U+1F600）---
+assert(s.ord("😀") == 0x1F600, "ord(😀)==0x1F600")
+assert(s.chr(0x1F600) == "😀", "chr(0x1F600)==😀")
+
+// --- 组合字符：é = U+0065 + U+0301（两个码点）---
+// "e" + 组合尖音符 é；按码点索引取第二个码点应为 U+0301
+let acc = s.chr(0x65) .. s.chr(0x301)
+assert(len(acc) == 2, "组合串码点长度==2")
+assert(s.ord(acc, 0) == 0x0065, "ord(acc,0)==U+0065")
+assert(s.ord(acc, 1) == 0x0301, "ord(acc,1)==U+0301")
+
+// --- 往返闭环：对一串字符逐个 ord->chr 还原 ---
+let demo = "A中😀"
+assert(s.ord(demo, 0) == 65,    "demo[0]==A")
+assert(s.ord(demo, 1) == 0x4E2D, "demo[1]==中")
+assert(s.ord(demo, 2) == 0x1F600,"demo[2]==😀")
+assert(s.chr(s.ord(demo,1)) == "中", "chr(ord(demo,1)) 往返")
+
+// --- 证明可用于实现 \u{4E2D} 转义解析 ---
+// 设想：词法扫描器读到 \u{ 后收集十六进制数字直到 }，
+// 在 Siu 内把它们乘 16 累加得到 n，再用 s.chr(n) 拼进字符串。
+// 这里直接模拟：从字符串 "4E2D" 手工按 16 进制累加（十进制字面量+位运算），再 chr。
+let hex = "4E2D"
+let n = 0
+let i = 0
+while i < len(hex) {
+    let c = s.ord(hex, i)
+    // 0-9 : 0x30..0x39 ; A-F : 0x41..0x46 ; a-f : 0x61..0x66
+    let d = 0
+    if (c >= 0x30) and (c <= 0x39) {
+        d = c - 0x30
+    } else {
+        if (c >= 0x41) and (c <= 0x46) {
+            d = c - 0x41 + 10
+        } else {
+            d = c - 0x61 + 10
+        }
+    }
+    n = n * 16 + d
+    i = i + 1
+}
+assert(n == 0x4E2D, "手写 16 进制解析 '4E2D' == 0x4E2D")
+assert(s.chr(n) == "中", "chr(0x4E2D)==中  => \\u{4E2D} 可在 Siu 内实现")
+
+println("sh22 ord/chr OK: ASCII/中文/emoji/组合字符 往返；\\u{4E2D} 可自实现")

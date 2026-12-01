@@ -1,0 +1,22 @@
+// tests/suite/io.siu
+// 覆盖 doc_row 81..84 —— io 模块 4 个函数
+// 注意：本文件通过 stdin 接受固定输入（runner 会 pipe "ABC\nDEF\n"）。
+import io
+import str as s
+
+// --- doc_row 81 write（写到 stdout，无换行）---
+io.write("io-write-")
+io.write("ok")
+
+// --- doc_row 82 writeln ---
+io.writeln("")
+io.writeln("io-writeln-ok")
+
+// --- doc_row 83 read_line（读到第一行；EOF 时返回 nil）---
+let line = io.read_line()
+assert(line == "ABC", "read_line first line, got=" .. str(line))
+
+// --- doc_row 84 read_all（读剩余 stdin）---
+let rest = io.read_all()
+assert(len(rest) > 0, "read_all non-empty")
+assert(s.contains(rest, "DEF"), "read_all contains DEF, got=" .. rest)

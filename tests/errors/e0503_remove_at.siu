@@ -1,0 +1,2 @@
+﻿import list as L
+L.remove_at([1,2,3], 99)

@@ -1,0 +1,6 @@
+// 夹具：被 E0307.siu 引入，反过来引入 E0307.siu，构成循环引入
+import "E0307.siu" as a
+
+export fn b() {
+    return 2
+}

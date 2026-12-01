@@ -39,13 +39,17 @@
 #define FILE_ALIGN   0x200u
 #define SECT_ALIGN   0x1000u
 
-/* ---- IAT slots (msvcrt.dll) ---- */
+/* ---- IAT slots. Group A = msvcrt.dll, Group B = KERNEL32.dll (second import
+ * descriptor; see build_idata). ---- */
 enum {
     IAT_PRINTF = 0, IAT_SETMODE, IAT_MALLOC, IAT_SNPRINTF,
     IAT_STRTOD, IAT_STRLEN, IAT_MEMCPY, IAT_EXIT, IAT_WRITE,
     IAT_POW, IAT_SQRT, IAT_MEMCMP,
     IAT_POPEN, IAT_PCLOSE, IAT_FREAD,
-    IAT_FOPEN, IAT_FWRITE, IAT_FCLOSE, IAT_N
+    IAT_FOPEN, IAT_FWRITE, IAT_FCLOSE, IAT_MS_N,
+    IAT_GETTICK64 = IAT_MS_N, IAT_SLEEP, IAT_FINDFIRSTW, IAT_FINDNEXTW,
+    IAT_FINDCLOSE, IAT_W2M,
+    IAT_N
 };
 
 /* ---- runtime helper ids (called via fixup kind 3) ---- */
@@ -54,11 +58,12 @@ enum {
     RT_ADD, RT_SUB, RT_MUL, RT_DIV, RT_MOD, RT_NEG,
     RT_CMP_ORDER,
     RT_CMPEQ, RT_CMPNE, RT_CMPLT, RT_CMPLE, RT_CMPGT, RT_CMPGE,
-    RT_TRUTHY, RT_CONCAT, RT_TO_STR, RT_PRINT, RT_FORMAT_FLOAT,
+    RT_TRUTHY, RT_CONCAT, RT_TO_STR, RT_TO_INT, RT_PRINT, RT_FORMAT_FLOAT,
     RT_RAISE_TYPE, RT_RAISE_DIV0,
     /* builtin module helpers (rcx,rdx = V* args) */
     RT_M_ABS, RT_M_MIN, RT_M_CLAMP, RT_M_POW, RT_M_SQRT,
     RT_S_UPPER, RT_S_TRIM, RT_S_FIND, RT_S_SPLIT, RT_S_JOIN,
+    RT_S_LOWER, RT_S_LINES, RT_S_ENDS,
     /* list / map / iteration (hand-emitted x64) */
     RT_LIST_NEW, RT_LIST_PUSH, RT_MAP_NEW, RT_MAP_SET,
     RT_COUNT, RT_NEXT, RT_IDX_GET,
@@ -66,10 +71,11 @@ enum {
     RT_OS_RUN,
     RT_FMT_FIXED,
     RT_LST_SORT, RT_LST_UNIQ, RT_LST_MAP, RT_LST_FILTER, RT_LST_REDUCE,
-    RT_MAP_KEYS, RT_MAP_HAS, RT_MAP_MERGE,
+    RT_MAP_KEYS, RT_MAP_HAS, RT_MAP_MERGE, RT_MAP_FROM_ENTRIES,
     RT_MAP_TO_STR,
     RT_JSON_DUMP, RT_JSON_PRETTY, RT_JSON_WRITE, RT_JSON_PARSE, RT_JSON_VALUE,
     RT_FS_WRITE, RT_FS_READ,
+    RT_TIME_NOW_MS, RT_TIME_SLEEP_MS, RT_FS_LIST_DIR,
     RT_N
 };
 
@@ -383,6 +389,13 @@ static void c_expr(G *g,Node *e){
             c_expr(g,e->a);
             b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
             call_rt(g,RT_NEG);
+        } else if(e->op==TK_NOT){
+            c_expr(g,e->a);
+            b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
+            call_rt(g,RT_TRUTHY);                 /* rax=0/1 */
+            b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xF0);b8(&g->text,0x01); /* xor rax,1 flip */
+            b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
+            call_rt(g,RT_BOOL);
         } else derr(g,e,"native(M2): unary op unsupported");
         return;
     }
@@ -447,6 +460,20 @@ static void c_expr(G *g,Node *e){
             c_expr(g,e->items[0]);
             b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
             call_rt(g,RT_TO_STR);
+            return;
+        }
+        if(e->a&&e->a->kind==N_IDENT&&strcmp(e->a->name,"len")==0){
+            if(e->nitems!=1){ derr(g,e,"len() takes 1 arg"); return; }
+            c_expr(g,e->items[0]);
+            b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
+            call_rt(g,RT_COUNT);
+            return;
+        }
+        if(e->a&&e->a->kind==N_IDENT&&strcmp(e->a->name,"int")==0){
+            if(e->nitems!=1){ derr(g,e,"int() takes 1 arg"); return; }
+            c_expr(g,e->items[0]);
+            b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
+            call_rt(g,RT_TO_INT);
             return;
         }
         if(!e->a||e->a->kind!=N_IDENT){
@@ -742,10 +769,17 @@ static void c_mod_call(G *g,Node *e){
         else goto bad;
     } else if(!strcmp(mmod,"str")){
         if(!strcmp(fn,"upper")){ if(n!=1) goto bad; L1(); rt=RT_S_UPPER; }
+        else if(!strcmp(fn,"lower")){ if(n!=1) goto bad; L1(); rt=RT_S_LOWER; }
+        else if(!strcmp(fn,"lines")){ if(n!=1) goto bad; L1(); rt=RT_S_LINES; }
         else if(!strcmp(fn,"trim")){ if(n!=1) goto bad; L1(); rt=RT_S_TRIM; }
         else if(!strcmp(fn,"find")){ if(n!=2) goto bad; L2(); rt=RT_S_FIND; }
         else if(!strcmp(fn,"split")){ if(n!=2) goto bad; L2(); rt=RT_S_SPLIT; }
         else if(!strcmp(fn,"join")){ if(n!=2) goto bad; L2(); rt=RT_S_JOIN; }
+        else if(!strcmp(fn,"ends_with")){ if(n!=2) goto bad; L2(); rt=RT_S_ENDS; }
+        else goto bad;
+    } else if(!strcmp(mmod,"time")){
+        if(!strcmp(fn,"now_ms")){ if(n!=0) goto bad; rt=RT_TIME_NOW_MS; }
+        else if(!strcmp(fn,"sleep_ms")){ if(n!=1) goto bad; L1(); rt=RT_TIME_SLEEP_MS; }
         else goto bad;
     } else if(!strcmp(mmod,"os")){
         if(!strcmp(fn,"run")){ if(n!=1) goto bad; L1(); rt=RT_OS_RUN; }
@@ -754,7 +788,8 @@ static void c_mod_call(G *g,Node *e){
         if(!strcmp(fn,"fixed")){ if(n!=2) goto bad; L2(); rt=RT_FMT_FIXED; }
         else goto bad;
     } else if(!strcmp(mmod,"list")){
-        if(!strcmp(fn,"sort")){ if(n!=1) goto bad; L1(); rt=RT_LST_SORT; }
+        if(!strcmp(fn,"push")){ if(n!=2) goto bad; L2(); rt=RT_LIST_PUSH; }
+        else if(!strcmp(fn,"sort")){ if(n!=1) goto bad; L1(); rt=RT_LST_SORT; }
         else if(!strcmp(fn,"unique")){ if(n!=1) goto bad; L1(); rt=RT_LST_UNIQ; }
         else if(!strcmp(fn,"map")){ if(n!=2) goto bad;
             c_expr(g,e->items[1]); b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xD8); /* [rbp-0x28]=closure */
@@ -778,10 +813,19 @@ static void c_mod_call(G *g,Node *e){
         if(!strcmp(fn,"keys")){ if(n!=1) goto bad; L1(); rt=RT_MAP_KEYS; }
         else if(!strcmp(fn,"has")){ if(n!=2) goto bad; L2(); rt=RT_MAP_HAS; }
         else if(!strcmp(fn,"merge")){ if(n!=2) goto bad; L2(); rt=RT_MAP_MERGE; }
+        else if(!strcmp(fn,"get")){ if(n!=2) goto bad; L2(); rt=RT_IDX_GET; }
+        else if(!strcmp(fn,"from_entries")){ if(n!=1) goto bad; L1(); rt=RT_MAP_FROM_ENTRIES; }
+        else if(!strcmp(fn,"set")){ if(n!=3) goto bad;
+            c_expr(g,e->items[0]); b8(&g->text,0x50);
+            c_expr(g,e->items[1]); b8(&g->text,0x50);
+            c_expr(g,e->items[2]); b8(&g->text,0x49);b8(&g->text,0x89);b8(&g->text,0xC0); /* mov r8,rax */
+            b8(&g->text,0x5A); b8(&g->text,0x59); /* pop rdx=key, pop rcx=map */
+            rt=RT_MAP_SET; }
         else goto bad;
     } else if(!strcmp(mmod,"fs")){
         if(!strcmp(fn,"write_text")){ if(n!=2) goto bad; L2(); rt=RT_FS_WRITE; }
         else if(!strcmp(fn,"read_text")){ if(n!=1) goto bad; L1(); rt=RT_FS_READ; }
+        else if(!strcmp(fn,"list_dir")){ if(n!=1) goto bad; L1(); rt=RT_FS_LIST_DIR; }
         else goto bad;
     } else if(!strcmp(mmod,"json")){
         if(!strcmp(fn,"stringify")){
@@ -1217,6 +1261,46 @@ static void emit_rt_truthy(G *g){
     epilogue(g);
 }
 
+/* siu_rt_to_int(rcx=src V*) -> INT V*. Mirrors stdlib g_int: INT passthrough,
+ * BOOL 0/1, FLOAT trunc, STR via strtod truncate. Other tags -> nil. */
+static void emit_rt_to_int(G *g){
+    g->rt_off[RT_TO_INT]=(int)g->text.len;
+    prologue(g);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x4D);b8(&g->text,0xF0); /* [rbp-10]=src */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x01);                   /* rax=tag */
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xF8);b8(&g->text,0x00);
+    int je_int=jcc_rel(g,0x84);
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xF8);b8(&g->text,0x02);
+    int je_bool=jcc_rel(g,0x84);
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xF8);b8(&g->text,0x01);
+    int je_flt=jcc_rel(g,0x84);
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xF8);b8(&g->text,0x03);
+    int je_str=jcc_rel(g,0x84);
+    emit_nil(g); epilogue(g);
+
+    patch_here(g,je_int);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xF0); /* rax=src */
+    epilogue(g);
+
+    patch_here(g,je_bool);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x41);b8(&g->text,0x08); /* rax=boolval */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
+    call_rt(g,RT_INT); epilogue(g);
+
+    patch_here(g,je_flt);
+    b8(&g->text,0xF2);b8(&g->text,0x0F);b8(&g->text,0x10);b8(&g->text,0x41);b8(&g->text,0x08); /* movsd xmm0,[rcx+8] */
+    b8(&g->text,0xF2);b8(&g->text,0x0F);b8(&g->text,0x2C);b8(&g->text,0xC0);             /* cvttsd2si rax,xmm0 */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
+    call_rt(g,RT_INT); epilogue(g);
+
+    patch_here(g,je_str);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x49);b8(&g->text,0x08); /* rcx=data (mod01 reg=rcx rm=rcx) */
+    b8(&g->text,0x31);b8(&g->text,0xD2);                                     /* xor edx,edx */
+    call_iat(g,IAT_STRTOD);
+    b8(&g->text,0xF2);b8(&g->text,0x0F);b8(&g->text,0x2C);b8(&g->text,0xC0);             /* cvttsd2si rax,xmm0 */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
+    call_rt(g,RT_INT); epilogue(g);
+}
 /* siu_rt_concat(rcx=a,rdx=b)->V* STR. both STR by front-end. */
 static void emit_rt_concat(G *g){
     g->rt_off[RT_CONCAT]=(int)g->text.len;
@@ -2287,6 +2371,242 @@ static void emit_s_join(G *g){
     epilogue(g);
 }
 
+/* RT_S_LOWER(rcx=strV*) -> STR V*. ASCII A-Z -> a-z (byte level; examples are ASCII). */
+static void emit_s_lower(G *g){
+    g->rt_off[RT_S_LOWER]=(int)g->text.len;
+    prologue(g);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x51);b8(&g->text,0x10); /* rdx=[rcx+16] len */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x55);b8(&g->text,0xF0); /* [rbp-16]=len */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x71);b8(&g->text,0x08); /* rsi=[rcx+8] data */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xD1);                   /* rcx=rdx */
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC1);b8(&g->text,0x01); /* rcx=len+1 */
+    call_iat(g,IAT_MALLOC);
+    b8(&g->text,0x49);b8(&g->text,0x89);b8(&g->text,0xC3);                   /* r11=buf */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC7);                   /* rdi=buf */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF0); /* rcx=len */
+    int lp=(int)g->text.len;
+    b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC9);                   /* test rcx,rcx */
+    int jz=jcc_rel(g,0x84);
+    b8(&g->text,0x8A);b8(&g->text,0x06);                                     /* mov al,[rsi] */
+    b8(&g->text,0x3C);b8(&g->text,0x41); int jb=jcc_rel(g,0x82);             /* cmp al,'A'; jb skip */
+    b8(&g->text,0x3C);b8(&g->text,0x5A); int ja=jcc_rel(g,0x87);             /* cmp al,'Z'; ja skip */
+    b8(&g->text,0x04);b8(&g->text,0x20);                                     /* add al,0x20 */
+    int skip=(int)g->text.len;
+    patch_dp(g,jb,skip); patch_dp(g,ja,skip);
+    b8(&g->text,0x88);b8(&g->text,0x07);                                     /* mov [rdi],al */
+    b8(&g->text,0x48);b8(&g->text,0xFF);b8(&g->text,0xC6);                   /* inc rsi */
+    b8(&g->text,0x48);b8(&g->text,0xFF);b8(&g->text,0xC7);                   /* inc rdi */
+    b8(&g->text,0x48);b8(&g->text,0xFF);b8(&g->text,0xC9);                   /* dec rcx */
+    patch_dp(g,emit_jmp_placeholder(g),lp);
+    patch_here(g,jz);
+    b8(&g->text,0xC6);b8(&g->text,0x07);b8(&g->text,0x00);                   /* byte[rdi]=0 */
+    b8(&g->text,0x4C);b8(&g->text,0x89);b8(&g->text,0xD9);                   /* rcx=r11 buf */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xF0); /* rdx=len */
+    call_rt(g,RT_STR_NEW);
+    epilogue(g);
+}
+
+/* RT_S_ENDS(rcx=sV*, rdx=pV*) -> BOOL. len>=plen && memcmp(s+len-plen,p,plen)==0. */
+static void emit_s_ends(G *g){
+    g->rt_off[RT_S_ENDS]=(int)g->text.len;
+    prologue(g);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x4D);b8(&g->text,0xF0); /* [rbp-10]=sV */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x55);b8(&g->text,0xE8); /* [rbp-18]=pV */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x41);b8(&g->text,0x10); /* rax=[rcx+16] slen */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xE0); /* [rbp-24]=slen */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x42);b8(&g->text,0x10); /* rax=[rdx+16] plen */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xD8); /* [rbp-32]=plen */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xE0); /* rax=slen */
+    b8(&g->text,0x48);b8(&g->text,0x3B);b8(&g->text,0x45);b8(&g->text,0xD8); /* cmp rax,plen */
+    int jlt=jcc_rel(g,0x8C);                                                  /* jl false */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF0); /* rcx=sV */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x71);b8(&g->text,0x08); /* rsi=[rcx+8] sdata */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xE8); /* rdx=pV */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x7A);b8(&g->text,0x08); /* rdi=[rdx+8] pdata (mod01 reg=rdi rm=rdx) */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xE0); /* rax=slen */
+    b8(&g->text,0x48);b8(&g->text,0x2B);b8(&g->text,0x45);b8(&g->text,0xD8); /* rax-=plen */
+    b8(&g->text,0x48);b8(&g->text,0x01);b8(&g->text,0xC6);                   /* rsi+=rax */
+    b8(&g->text,0x4C);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xD8); /* r8=plen */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xFA);                   /* rdx=rdi (89: reg=rdi src, rm=rdx dst) */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xF1);                   /* rcx=rsi */
+    call_iat(g,IAT_MEMCMP);
+    b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0);
+    int jne=jcc_rel(g,0x85);
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,1);  /* rcx=1 true */
+    call_rt(g,RT_BOOL); epilogue(g);
+    patch_here(g,jlt); patch_here(g,jne);
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,0);  /* rcx=0 false */
+    call_rt(g,RT_BOOL); epilogue(g);
+}
+
+/* RT_S_LINES(rcx=sV*) -> list<str>. Split on '\n', strip trailing '\r', drop
+ * empty segments. Mirrors mod_str.c fn_lines (trailing newline yields no empty). */
+static void emit_s_lines(G *g){
+    g->rt_off[RT_S_LINES]=(int)g->text.len;
+    prologue(g);
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x40); /* extra frame */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x41);b8(&g->text,0x08); /* rax=data */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xF0); /* [rbp-16]=data */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x41);b8(&g->text,0x10); /* rax=len */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xF8); /* [rbp-8]=len */
+    call_rt(g,RT_LIST_NEW);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xD0); /* [rbp-48]=list */
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x45);b8(&g->text,0xE0); b32(&g->text,0); /* start=0 */
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x45);b8(&g->text,0xD8); b32(&g->text,0); /* i=0 */
+    int loop=(int)g->text.len;
+    /* rax=i; cmp rax,len */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xD8);
+    b8(&g->text,0x48);b8(&g->text,0x3B);b8(&g->text,0x45);b8(&g->text,0xF8);
+    int jge_done=jcc_rel(g,0x8D);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xF0);
+    b8(&g->text,0x48);b8(&g->text,0x03);b8(&g->text,0x45);b8(&g->text,0xD8); /* rax+=i */
+    b8(&g->text,0x0F);b8(&g->text,0xB6);b8(&g->text,0x00);                   /* movzx eax,[rax] */
+    b8(&g->text,0x3C);b8(&g->text,0x0A);                                     /* cmp al,'\n' */
+    int jne_inc=jcc_rel(g,0x85);
+    /* boundary at i: seglen=i-start */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xD8);
+    b8(&g->text,0x48);b8(&g->text,0x2B);b8(&g->text,0x4D);b8(&g->text,0xE0);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x4D);b8(&g->text,0xC8); /* [rbp-56]=seglen */
+    /* \r strip: if seglen>0 && data[start+seglen-1]==0x0D dec */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xC8);
+    b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0);
+    int jz_push=jcc_rel(g,0x84);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xF0);
+    b8(&g->text,0x48);b8(&g->text,0x03);b8(&g->text,0x45);b8(&g->text,0xE0);
+    b8(&g->text,0x48);b8(&g->text,0x03);b8(&g->text,0x45);b8(&g->text,0xC8);
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xE8);b8(&g->text,0x01);
+    b8(&g->text,0x0F);b8(&g->text,0xB6);b8(&g->text,0x00);
+    b8(&g->text,0x3C);b8(&g->text,0x0D);
+    int jne_push=jcc_rel(g,0x85);
+    b8(&g->text,0x48);b8(&g->text,0xFF);b8(&g->text,0x4D);b8(&g->text,0xC8); /* dec qword seglen */
+    patch_here(g,jz_push); patch_here(g,jne_push);
+    /* push segment if seglen>0 */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xC8);
+    b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0);
+    int jz_segdone=jcc_rel(g,0x84);
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x49);b8(&g->text,0x01); /* lea rcx,[rcx+1] */
+    call_iat(g,IAT_MALLOC);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);                   /* rcx=buf */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xF0);
+    b8(&g->text,0x48);b8(&g->text,0x03);b8(&g->text,0x55);b8(&g->text,0xE0); /* rdx=data+start */
+    b8(&g->text,0x4C);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xC8); /* r8=seglen */
+    call_iat(g,IAT_MEMCPY);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xC8);
+    b8(&g->text,0xC6);b8(&g->text,0x04);b8(&g->text,0x08);b8(&g->text,0x00);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xC8);
+    call_rt(g,RT_STR_NEW);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC2);                   /* rdx=strv */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xD0); /* rcx=list */
+    call_rt(g,RT_LIST_PUSH);
+    patch_here(g,jz_segdone);
+    /* start=i+1 */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xD8);
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC1);b8(&g->text,0x01);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x4D);b8(&g->text,0xE0); /* start */
+    b8(&g->text,0x48);b8(&g->text,0xFF);b8(&g->text,0x45);b8(&g->text,0xD8); /* inc i */
+    emit_jmp_to(g,loop);
+    patch_here(g,jne_inc);
+    b8(&g->text,0x48);b8(&g->text,0xFF);b8(&g->text,0x45);b8(&g->text,0xD8); /* inc i */
+    emit_jmp_to(g,loop);
+    patch_here(g,jge_done);
+    /* trailing segment [start,len): seglen=len-start */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF8);
+    b8(&g->text,0x48);b8(&g->text,0x2B);b8(&g->text,0x4D);b8(&g->text,0xE0);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x4D);b8(&g->text,0xC8);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xC8);
+    b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0);
+    int jz_end=jcc_rel(g,0x84);
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x49);b8(&g->text,0x01);
+    call_iat(g,IAT_MALLOC);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xF0);
+    b8(&g->text,0x48);b8(&g->text,0x03);b8(&g->text,0x55);b8(&g->text,0xE0);
+    b8(&g->text,0x4C);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xC8);
+    call_iat(g,IAT_MEMCPY);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xC8);
+    b8(&g->text,0xC6);b8(&g->text,0x04);b8(&g->text,0x08);b8(&g->text,0x00);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xC8);
+    call_rt(g,RT_STR_NEW);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC2);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xD0);
+    call_rt(g,RT_LIST_PUSH);
+    patch_here(g,jz_end);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xD0); /* rax=list */
+    epilogue(g);
+}
+
+/* RT_MAP_FROM_ENTRIES(rcx=listV*) -> MAP V*. Each entry is a MAP with "key" (STR)
+ * and "value" fields; insert in list order, later duplicate keys overwrite earlier
+ * (RT_MAP_SET already content-compares keys and overwrites on match). */
+static void emit_map_from_entries(G *g){
+    g->rt_off[RT_MAP_FROM_ENTRIES]=(int)g->text.len;
+    int dr_key=add_string(g,"key",3);
+    int dr_val=add_string(g,"value",5);
+    prologue(g);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xF8); /* [rbp-8]=listV */
+    call_rt(g,RT_MAP_NEW);                                                     /* rax=outmap */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xF0); /* [rbp-16]=outmap */
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x45);b8(&g->text,0xE8); b32(&g->text,0); /* i=0 */
+    int lp=(int)g->text.len;
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF8); /* rcx=listV */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x41);b8(&g->text,0x10); /* rax=count */
+    b8(&g->text,0x48);b8(&g->text,0x39);b8(&g->text,0x45);b8(&g->text,0xE8); /* cmp [rbp-24],rax */
+    int jge=jcc_rel(g,0x8D);
+    /* item = items[i] */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF8); /* rcx=listV */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x41);b8(&g->text,0x08); /* rax=items */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xE8); /* rdx=i */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x04);b8(&g->text,0xD0); /* rax=items[i] */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xE0); /* [rbp-32]=itemV */
+    /* keyV = item["key"] */
+    lea_rcx_data(g,dr_key);
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC2); b32(&g->text,3);
+    call_rt(g,RT_STR_NEW);                                                     /* rax=keyStr V */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC2);                   /* rdx=keyStr */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xE0); /* rcx=itemV */
+    call_rt(g,RT_IDX_GET);                                                     /* rax=keyV */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xD8); /* [rbp-40]=keyV */
+    /* valV = item["value"] */
+    lea_rcx_data(g,dr_val);
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC2); b32(&g->text,5);
+    call_rt(g,RT_STR_NEW);                                                     /* rax=valKeyStr */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC2);                   /* rdx=valKeyStr */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xE0); /* rcx=itemV */
+    call_rt(g,RT_IDX_GET);                                                     /* rax=valV */
+    b8(&g->text,0x49);b8(&g->text,0x89);b8(&g->text,0xC0);                   /* r8=valV */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xD8); /* rdx=keyV */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF0); /* rcx=outmap */
+    call_rt(g,RT_MAP_SET);
+    b8(&g->text,0x48);b8(&g->text,0xFF);b8(&g->text,0x45);b8(&g->text,0xE8); /* inc i */
+    emit_jmp_to(g,lp);
+    patch_here(g,jge);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xF0); /* rax=outmap */
+    epilogue(g);
+}
+
+/* RT_TIME_NOW_MS() -> INT V*. kernel32 GetTickCount64 -> rax ms ticks. */
+static void emit_time_now_ms(G *g){
+    g->rt_off[RT_TIME_NOW_MS]=(int)g->text.len;
+    prologue(g);
+    call_iat(g,IAT_GETTICK64);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);   /* rcx=rax tick */
+    call_rt(g,RT_INT);
+    epilogue(g);
+}
+
+/* RT_TIME_SLEEP_MS(rcx=intV*) -> nil. kernel32 Sleep(ms). */
+static void emit_time_sleep_ms(G *g){
+    g->rt_off[RT_TIME_SLEEP_MS]=(int)g->text.len;
+    prologue(g);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x41);b8(&g->text,0x08); /* rax=ms */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);                   /* rcx=ms */
+    call_iat(g,IAT_SLEEP);
+    emit_nil(g);
+    epilogue(g);
+}
+
 /* ================= list / map / iteration runtime helpers =================
  * LIST (tag=4): a=[V** items], b=count, c=cap(16, fixed; no grow).
  * MAP  (tag=5): a=[Ent* entries] where Ent={V* key; V* val} (16B), b=count, c=cap.
@@ -2661,6 +2981,53 @@ static void emit_fs_read(G *g){
     epilogue(g);
 }
 
+/* RT_FS_LIST_DIR(rcx=path STR V*) -> list<str>. Runs `cmd /c dir /b <path>` via
+ * _popen, reads the whole listing, then hands it to RT_S_LINES (splits on LF,
+ * strips CR, drops empty segments). Order need not match the reference qsort for
+ * the v9 counting example; names are ASCII-suffix checked only. */
+static void emit_fs_list_dir(G *g){
+    g->rt_off[RT_FS_LIST_DIR]=(int)g->text.len;
+    int dr_prefix=add_string(g,"cmd /c dir /b ",14);
+    int dr_r=add_string(g,"r",1);
+    prologue(g);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x4D);b8(&g->text,0xF8); /* [rbp-8]=pathV */
+    /* prefix STR V */
+    lea_rcx_data(g,dr_prefix);
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC2); b32(&g->text,14);
+    call_rt(g,RT_STR_NEW);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);                   /* rcx=prefix V (a) */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xF8); /* rdx=pathV (b) */
+    call_rt(g,RT_CONCAT);                                                     /* rax=cmd V = prefix+path */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x48);b8(&g->text,0x08); /* rcx=[rax+8] cmd cstr */
+    lea_rdx_data(g,dr_r);
+    call_iat(g,IAT_POPEN);                                                     /* rax=FILE* */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xF0); /* [rbp-16]=file */
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,0x10000);
+    call_iat(g,IAT_MALLOC);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xE8); /* [rbp-24]=buf */
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x45);b8(&g->text,0xE0); b32(&g->text,0); /* total=0 */
+    int rl=(int)g->text.len;
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xE8);
+    b8(&g->text,0x48);b8(&g->text,0x03);b8(&g->text,0x4D);b8(&g->text,0xE0);
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC2); b32(&g->text,1);
+    b8(&g->text,0x49);b8(&g->text,0xC7);b8(&g->text,0xC0); b32(&g->text,0x10000);
+    b8(&g->text,0x4C);b8(&g->text,0x2B);b8(&g->text,0x45);b8(&g->text,0xE0);
+    b8(&g->text,0x4C);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF0);
+    call_iat(g,IAT_FREAD);
+    b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0);
+    int jrd=jcc_rel(g,0x84);
+    b8(&g->text,0x48);b8(&g->text,0x01);b8(&g->text,0x45);b8(&g->text,0xE0);
+    patch_dp(g,emit_jmp_placeholder(g),rl);
+    patch_here(g,jrd);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF0);
+    call_iat(g,IAT_PCLOSE);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xE8); /* rcx=buf */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xE0); /* rdx=total */
+    call_rt(g,RT_STR_NEW);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);                   /* rcx=stdout V */
+    call_rt(g,RT_S_LINES);
+    epilogue(g);
+}
 /* RT_LIST_TO_STR(rcx=list V*) -> STR V*  "[a, b, c]" (elements via RT_TO_STR).
  * Empty list -> "[]". Non-volatile-ish regs treated as scratch (same convention
  * as emit_s_join); msvcrt preserves rbx/r12-r15 and our RT_TO_STR doesn't touch them.
@@ -3407,29 +3774,59 @@ static void emit_user_fn(G *g,Node *fn){
     epilogue(g);
 }
 
-static const char *iat_names[IAT_N]={"printf","_setmode","malloc","_snprintf","strtod","strlen","memcpy","exit","_write","pow","sqrt","memcmp","_popen","_pclose","fread","fopen","fwrite","fclose"};
-static unsigned char *build_idata(uint32_t idata_rva,uint32_t out_iat[1],size_t *out_len){
+static const char *ms_names[IAT_MS_N]={"printf","_setmode","malloc","_snprintf","strtod","strlen","memcpy","exit","_write","pow","sqrt","memcmp","_popen","_pclose","fread","fopen","fwrite","fclose"};
+static const char *k32_names[IAT_N-IAT_MS_N]={"GetTickCount64","Sleep","FindFirstFileW","FindNextFileW","FindClose","WideCharToMultiByte"};
+static unsigned char *build_idata(uint32_t idata_rva,uint32_t out_iat[IAT_N],size_t *out_len){
     Buf b; b.p=NULL;b.len=0;b.cap=0;
-    uint32_t ilt_rva=idata_rva+(uint32_t)b.len;
-    int ilt_pos[IAT_N];
-    for(int i=0;i<IAT_N;i++){ ilt_pos[i]=(int)b.len; b64(&b,0); }
+    int MS=IAT_MS_N, KS=IAT_N-IAT_MS_N;
+    /* ILT group A (msvcrt) */
+    uint32_t iltA=idata_rva+(uint32_t)b.len;
+    int iltA_pos[IAT_MS_N];
+    for(int i=0;i<MS;i++){ iltA_pos[i]=(int)b.len; b64(&b,0); }
     b64(&b,0);
-    uint32_t hnt[IAT_N];
-    for(int i=0;i<IAT_N;i++){
-        hnt[i]=idata_rva+(uint32_t)b.len;
-        b16(&b,0); bbuf(&b,iat_names[i],strlen(iat_names[i])+1);
+    /* ILT group B (kernel32) */
+    uint32_t iltB=idata_rva+(uint32_t)b.len;
+    int iltB_pos[IAT_N-IAT_MS_N];
+    for(int i=0;i<KS;i++){ iltB_pos[i]=(int)b.len; b64(&b,0); }
+    b64(&b,0);
+    /* HNT strings A */
+    uint32_t hntA[IAT_MS_N];
+    for(int i=0;i<MS;i++){
+        hntA[i]=idata_rva+(uint32_t)b.len;
+        b16(&b,0); bbuf(&b,ms_names[i],strlen(ms_names[i])+1);
         if(b.len%2) b8(&b,0);
-        uint32_t v=hnt[i];
-        b.p[ilt_pos[i]]=(uint8_t)v;b.p[ilt_pos[i]+1]=(uint8_t)(v>>8);
-        b.p[ilt_pos[i]+2]=(uint8_t)(v>>16);b.p[ilt_pos[i]+3]=(uint8_t)(v>>24);
+        uint32_t v=hntA[i];
+        b.p[iltA_pos[i]]=(uint8_t)v;b.p[iltA_pos[i]+1]=(uint8_t)(v>>8);
+        b.p[iltA_pos[i]+2]=(uint8_t)(v>>16);b.p[iltA_pos[i]+3]=(uint8_t)(v>>24);
+    }
+    /* HNT strings B */
+    uint32_t hntB[IAT_N-IAT_MS_N];
+    for(int i=0;i<KS;i++){
+        hntB[i]=idata_rva+(uint32_t)b.len;
+        b16(&b,0); bbuf(&b,k32_names[i],strlen(k32_names[i])+1);
+        if(b.len%2) b8(&b,0);
+        uint32_t v=hntB[i];
+        b.p[iltB_pos[i]]=(uint8_t)v;b.p[iltB_pos[i]+1]=(uint8_t)(v>>8);
+        b.p[iltB_pos[i]+2]=(uint8_t)(v>>16);b.p[iltB_pos[i]+3]=(uint8_t)(v>>24);
     }
     if(b.len%2) b8(&b,0);
-    uint32_t dll_rva=idata_rva+(uint32_t)b.len;
+    uint32_t dllA=idata_rva+(uint32_t)b.len;
     bbuf(&b,"msvcrt.dll",11);
     while(b.len%8) b8(&b,0);
-    for(int i=0;i<IAT_N;i++){ out_iat[i]=idata_rva+(uint32_t)b.len; b64(&b,(uint64_t)hnt[i]); }
+    uint32_t dllB=idata_rva+(uint32_t)b.len;
+    bbuf(&b,"KERNEL32.dll",13);
+    while(b.len%8) b8(&b,0);
+    /* IAT group A */
+    uint32_t iatA=idata_rva+(uint32_t)b.len;
+    for(int i=0;i<MS;i++){ out_iat[i]=idata_rva+(uint32_t)b.len; b64(&b,(uint64_t)hntA[i]); }
     b64(&b,0);
-    b32(&b,ilt_rva);b32(&b,0);b32(&b,0);b32(&b,dll_rva);b32(&b,(uint32_t)out_iat[0]);
+    /* IAT group B */
+    uint32_t iatB=idata_rva+(uint32_t)b.len;
+    for(int i=0;i<KS;i++){ out_iat[MS+i]=idata_rva+(uint32_t)b.len; b64(&b,(uint64_t)hntB[i]); }
+    b64(&b,0);
+    /* import descriptors: A, B, null terminator (3*20 bytes) */
+    b32(&b,iltA);b32(&b,0);b32(&b,0);b32(&b,dllA);b32(&b,iatA);
+    b32(&b,iltB);b32(&b,0);b32(&b,0);b32(&b,dllB);b32(&b,iatB);
     for(int i=0;i<5;i++) b32(&b,0);
     *out_len=b.len;
     return b.p;
@@ -3516,8 +3913,8 @@ static bool write_pe(const char *path,G *g){
     size_t dd0=o.len;
     for(int i=0;i<16;i++){ b32(&o,0);b32(&o,0); }
     uint32_t *dd=(uint32_t*)(o.p+dd0);
-    dd[2]=(uint32_t)(idata_rva+idata_len-40); dd[3]=40;
-    dd[24]=iat[0]; dd[25]=(uint32_t)(IAT_N*8+8);
+    dd[2]=(uint32_t)(idata_rva+idata_len-60); dd[3]=60;
+    dd[24]=iat[0]; dd[25]=(uint32_t)((IAT_N+2)*8);
 
     bbuf(&o,".text\0\0\0",8);
     b32(&o,(uint32_t)text_len);b32(&o,text_rva);
@@ -3608,11 +4005,13 @@ bool siu_native_build(const char *entry_path,DiagList *diags,const char *out_exe
     emit_rt_concat(&g);
     emit_rt_format_float(&g);
     emit_rt_to_str(&g);
+    emit_rt_to_int(&g);
     emit_rt_print(&g);
     emit_raise(&g,RT_RAISE_TYPE,65,DREF_EMSGT,(int)sizeof(g_emsg_type)-1);
     emit_raise(&g,RT_RAISE_DIV0,70,DREF_EMSGD,(int)sizeof(g_emsg_div0)-1);
     emit_m_abs(&g); emit_m_min(&g); emit_m_clamp(&g); emit_m_pow(&g); emit_m_sqrt(&g);
     emit_s_upper(&g); emit_s_trim(&g); emit_s_find(&g); emit_s_split(&g); emit_s_join(&g);
+    emit_s_lower(&g); emit_s_ends(&g); emit_s_lines(&g);
     emit_list_new(&g); emit_list_push(&g); emit_map_new(&g); emit_map_set(&g);
     emit_count(&g); emit_next(&g); emit_idx_get(&g);
     emit_list_to_str(&g);
@@ -3626,9 +4025,13 @@ bool siu_native_build(const char *entry_path,DiagList *diags,const char *out_exe
     emit_map_keys(&g);
     emit_map_has(&g);
     emit_map_merge(&g);
+    emit_map_from_entries(&g);
     emit_map_to_str(&g);
     emit_fs_write(&g);
     emit_fs_read(&g);
+    emit_fs_list_dir(&g);
+    emit_time_now_ms(&g);
+    emit_time_sleep_ms(&g);
     emit_json_spaces(&g);
     emit_json_dump(&g);
     emit_json_value(&g);

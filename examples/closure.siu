@@ -1,0 +1,16 @@
+// examples/closure.siu —— 闭包按引用捕获外层变量
+fn counter() {
+    let n = 0
+    return fn () {
+        n = n + 1
+        return n
+    }
+}
+
+let c = counter()
+println(str(c()))
+println(str(c()))
+println(str(c()))
+
+let c2 = counter()
+println(str(c2()))

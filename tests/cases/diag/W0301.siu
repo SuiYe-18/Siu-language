@@ -1,0 +1,5 @@
+// EXPECT: SIU-W0301 (变量声明后从未使用)  PHASE: resolve  EXIT: 0
+// 触发要点：声明一个非导出、非下划线开头的局部变量，之后从不读取
+let kept = 10
+let never_read = 99
+println(kept)

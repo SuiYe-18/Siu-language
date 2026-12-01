@@ -1,0 +1,10 @@
+// examples/stack_error.siu —— 运行期错误 + 调用栈（期望退出码 70）
+fn div(a, b) {
+    return a / b
+}
+
+fn calc(x) {
+    return div(x, 0)
+}
+
+println(str(calc(3)))

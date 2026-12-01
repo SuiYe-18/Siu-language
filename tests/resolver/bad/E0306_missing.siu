@@ -1,0 +1,3 @@
+// EXPECT: SIU-E0306 EXIT: 65
+// 引入不存在的文件模块 → E0306（note 列出已搜索路径）
+import "does/not/exist.siu" as Z

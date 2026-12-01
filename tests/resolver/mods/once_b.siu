@@ -1,0 +1,6 @@
+// tests/resolver/mods/once_b.siu — 第二条路径引入同一个 once_mod
+import "once_mod.siu" as M
+
+export fn bval() {
+    return M.val() + 10
+}

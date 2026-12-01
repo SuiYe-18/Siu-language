@@ -1,0 +1,5 @@
+// EXPECT: SIU-E0312 (引入绑定名冲突)  PHASE: resolve  EXIT: 65
+// 触发要点：先用 let 声明了 util，再 import math as util，引入名与已有声明撞车
+let util = 5
+import math as util
+println(util.sqrt(4))

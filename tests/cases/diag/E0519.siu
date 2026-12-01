@@ -1,0 +1,4 @@
+// EXPECT: SIU-E0519 (指令步数超限)  PHASE: runtime  EXIT: 70
+// 触发要点：死循环；需以 --max-steps=1000 运行（见 coverage.json 的 cmd 字段）
+while true {
+}

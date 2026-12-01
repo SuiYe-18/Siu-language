@@ -1,0 +1,7 @@
+let lst = [1, 2, 3]
+lst[0] = 99
+let e0 = lst[0]
+let mp = {"x": 1, "y": 2}
+mp["x"] = 7
+let mx = mp["x"]
+print(e0, mx)

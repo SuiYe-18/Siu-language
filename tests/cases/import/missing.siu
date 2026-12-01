@@ -1,0 +1,4 @@
+// tests/cases/import/missing.siu —— 引入不存在的文件 → E0306（含已搜索路径）
+import "lib/nope.siu" as np
+
+println("unreachable")

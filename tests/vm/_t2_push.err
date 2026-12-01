@@ -1,0 +1,7 @@
+﻿siu.exe : SIU_MEM_STATS: allocs=7226 frees=7211 live=15 live_bytes=273352
+所在位置 行:1 字符: 137
++ ... 't2_push'){ & $exe run "tests\vm\$f.siu" 1>"tests\vm\_$f.out" 2>"test ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (SIU_MEM_STATS: ...ve_bytes=273352:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 

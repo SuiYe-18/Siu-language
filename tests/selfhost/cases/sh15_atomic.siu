@@ -1,0 +1,5 @@
+import fs
+fs.write_text("build/_sh15.tmp", "x")
+fs.rename("build/_sh15.tmp", "build/_sh15.done")
+println("sh15 exists=" .. str(fs.exists("build/_sh15.done")))
+fs.remove("build/_sh15.done")

@@ -1,0 +1,7 @@
+// top-level bare block with a let
+let x = 1
+{
+    let y = 41
+    x = x + y
+}
+println(x)

@@ -1,0 +1,11 @@
+// examples/mathstr.siu —— math 与 str 模块
+import math
+import str as s
+
+println("abs(-3) = " .. str(math.abs(-3)))
+println("pow(2,10) = " .. str(math.pow(2, 10)))
+println("min(2,5) = " .. str(math.min(2, 5)))
+println("upper = " .. s.upper("siu"))
+println("split+join = " .. s.join(s.split("a,b,c", ","), "|"))
+println("trim = [" .. s.trim("  hi  ") .. "]")
+println("find = " .. str(s.find("hello", "ll")))

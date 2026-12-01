@@ -1,0 +1,2 @@
+import str as s
+println("sh12 join=" .. s.join(["a","b","c"], "-"))

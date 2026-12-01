@@ -1,0 +1,16 @@
+// examples/jsonrw.siu —— JSON 序列化 / 解析 / 落盘读取
+import json
+import fs
+
+let data = {name: "siu", nums: [1, 2, 3], nested: {ok: true}}
+let text = json.stringify(data)
+println(text)
+
+fs.write_text("build/example_json.txt", text)
+let again = fs.read_text("build/example_json.txt")
+let back = json.parse(again)
+println("name = " .. back.name)
+println("nums[1] = " .. str(back.nums[1]))
+
+println("pretty:")
+println(json.pretty(back))

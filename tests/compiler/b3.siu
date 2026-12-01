@@ -1,0 +1,10 @@
+let a = 10
+let b = 3
+if a > b {
+    print("big")
+} else {
+    print("small")
+}
+let c_and = (a > b) and (b > 0)
+let c_or  = (a < b) or  (b > 0)
+print(c_and, c_or)

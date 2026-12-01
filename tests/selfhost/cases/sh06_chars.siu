@@ -1,0 +1,3 @@
+import str as s
+let cs = s.chars("中a")
+println("sh06 chars=" .. str(len(cs)) .. " first=" .. cs[0])

@@ -1,0 +1,14 @@
+{
+  "terminal.integrated.env.windows": {
+    "PATH": "${env:PATH};D:\\Siu\\bin"
+  },
+  "files.associations": {
+    "*.siu": "siu"
+  },
+  "editor.tabSize": 2,
+  "editor.insertSpaces": true,
+  "[siu]": {
+    "editor.tabSize": 2,
+    "editor.insertSpaces": true
+  }
+}

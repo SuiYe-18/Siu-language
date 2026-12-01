@@ -1,0 +1,11 @@
+// tests/suite/diag.siu
+// 覆盖 doc_row 142..143 —— diag 模块 2 个函数
+import diag
+
+// --- doc_row 142 warn（打印 warning[SIU-W0901]: ... 到 stderr）---
+diag.warn("suite-warn-marker")
+
+// --- doc_row 143 info（打印 siu: ... 到 stderr）---
+diag.info("suite-info-marker")
+
+// 两个函数无返回值；调用即覆盖，stderr 输出会留在 suite_run.txt 证据里。

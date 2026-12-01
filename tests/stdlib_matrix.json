@@ -1,0 +1,1322 @@
+{
+    "generated":  "2026-11-08",
+    "total":  146,
+    "suite":  "tests/run_suite.ps1 -\u003e SUITE 18/18 PASS, CALLED 146/146",
+    "error_suite":  "tests/run_errors.ps1 -\u003e 25/25 PASS",
+    "functions":  [
+                      {
+                          "doc_row":  1,
+                          "module":  "global",
+                          "name":  "print",
+                          "positive":  "tests/suite/global.siu:2",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "print writes stdout; error exit 70/65",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  2,
+                          "module":  "global",
+                          "name":  "println",
+                          "positive":  "tests/suite/global.siu:2",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "print writes stdout; error exit 70/65",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  3,
+                          "module":  "global",
+                          "name":  "eprint",
+                          "positive":  "tests/suite/global.siu:2",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "print writes stdout; error exit 70/65",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  4,
+                          "module":  "global",
+                          "name":  "eprintln",
+                          "positive":  "tests/suite/global.siu:2",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "print writes stdout; error exit 70/65",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  5,
+                          "module":  "global",
+                          "name":  "len",
+                          "positive":  "tests/suite/global.siu:2",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "print writes stdout; error exit 70/65",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  6,
+                          "module":  "global",
+                          "name":  "type",
+                          "positive":  "tests/suite/global.siu:2",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "print writes stdout; error exit 70/65",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  7,
+                          "module":  "global",
+                          "name":  "str",
+                          "positive":  "tests/suite/global.siu:2",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "print writes stdout; error exit 70/65",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  8,
+                          "module":  "global",
+                          "name":  "int",
+                          "positive":  "tests/suite/global.siu:2",
+                          "error":  "tests/errors/e0517_int_nan.siu",
+                          "windows_note":  "print writes stdout; error exit 70/65",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  9,
+                          "module":  "global",
+                          "name":  "float",
+                          "positive":  "tests/suite/global.siu:2",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "print writes stdout; error exit 70/65",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  10,
+                          "module":  "global",
+                          "name":  "range",
+                          "positive":  "tests/suite/global.siu:2",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "print writes stdout; error exit 70/65",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  11,
+                          "module":  "global",
+                          "name":  "assert",
+                          "positive":  "tests/suite/global.siu:2",
+                          "error":  "tests/errors/e0508_assert_false.siu",
+                          "windows_note":  "print writes stdout; error exit 70/65",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  12,
+                          "module":  "global",
+                          "name":  "error",
+                          "positive":  "tests/suite/global.siu:2",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "print writes stdout; error exit 70/65",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  13,
+                          "module":  "math",
+                          "name":  "abs",
+                          "positive":  "tests/suite/math.siu:6",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  14,
+                          "module":  "math",
+                          "name":  "min",
+                          "positive":  "tests/suite/math.siu:11",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  15,
+                          "module":  "math",
+                          "name":  "max",
+                          "positive":  "tests/suite/math.siu:16",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  16,
+                          "module":  "math",
+                          "name":  "floor",
+                          "positive":  "tests/suite/math.siu:20",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  17,
+                          "module":  "math",
+                          "name":  "ceil",
+                          "positive":  "tests/suite/math.siu:24",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  18,
+                          "module":  "math",
+                          "name":  "round",
+                          "positive":  "tests/suite/math.siu:28",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  19,
+                          "module":  "math",
+                          "name":  "trunc",
+                          "positive":  "tests/suite/math.siu:33",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  20,
+                          "module":  "math",
+                          "name":  "sqrt",
+                          "positive":  "tests/suite/math.siu:37",
+                          "error":  "tests/errors/e0515_sqrt_neg.siu",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  21,
+                          "module":  "math",
+                          "name":  "pow",
+                          "positive":  "tests/suite/math.siu:41",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  22,
+                          "module":  "math",
+                          "name":  "exp",
+                          "positive":  "tests/suite/math.siu:45",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  23,
+                          "module":  "math",
+                          "name":  "ln",
+                          "positive":  "tests/suite/math.siu:49",
+                          "error":  "tests/errors/e0515_math_ln_zero.siu",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  24,
+                          "module":  "math",
+                          "name":  "log10",
+                          "positive":  "tests/suite/math.siu:52",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  25,
+                          "module":  "math",
+                          "name":  "log2",
+                          "positive":  "tests/suite/math.siu:55",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  26,
+                          "module":  "math",
+                          "name":  "sin",
+                          "positive":  "tests/suite/math.siu:58",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  27,
+                          "module":  "math",
+                          "name":  "cos",
+                          "positive":  "tests/suite/math.siu:61",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  28,
+                          "module":  "math",
+                          "name":  "tan",
+                          "positive":  "tests/suite/math.siu:64",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  29,
+                          "module":  "math",
+                          "name":  "atan2",
+                          "positive":  "tests/suite/math.siu:67",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  30,
+                          "module":  "math",
+                          "name":  "hypot",
+                          "positive":  "tests/suite/math.siu:72",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  31,
+                          "module":  "math",
+                          "name":  "clamp",
+                          "positive":  "tests/suite/math.siu:75",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  32,
+                          "module":  "math",
+                          "name":  "sign",
+                          "positive":  "tests/suite/math.siu:80",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  33,
+                          "module":  "str",
+                          "name":  "upper",
+                          "positive":  "tests/suite/str.siu:5",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Unicode case by codepoint; lines strips \\r",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  34,
+                          "module":  "str",
+                          "name":  "lower",
+                          "positive":  "tests/suite/str.siu:5",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Unicode case by codepoint; lines strips \\r",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  35,
+                          "module":  "str",
+                          "name":  "trim",
+                          "positive":  "tests/suite/str.siu:5",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Unicode case by codepoint; lines strips \\r",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  36,
+                          "module":  "str",
+                          "name":  "split",
+                          "positive":  "tests/suite/str.siu:5",
+                          "error":  "tests/errors/e0515_str_split_sep.siu",
+                          "windows_note":  "Unicode case by codepoint; lines strips \\r",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  37,
+                          "module":  "str",
+                          "name":  "join",
+                          "positive":  "tests/suite/str.siu:5",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Unicode case by codepoint; lines strips \\r",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  38,
+                          "module":  "str",
+                          "name":  "replace",
+                          "positive":  "tests/suite/str.siu:5",
+                          "error":  "tests/errors/e0515_str_replace_old.siu",
+                          "windows_note":  "Unicode case by codepoint; lines strips \\r",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  39,
+                          "module":  "str",
+                          "name":  "find",
+                          "positive":  "tests/suite/str.siu:5",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Unicode case by codepoint; lines strips \\r",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  40,
+                          "module":  "str",
+                          "name":  "rfind",
+                          "positive":  "tests/suite/str.siu:5",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Unicode case by codepoint; lines strips \\r",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  41,
+                          "module":  "str",
+                          "name":  "starts_with",
+                          "positive":  "tests/suite/str.siu:6",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Unicode case by codepoint; lines strips \\r",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  42,
+                          "module":  "str",
+                          "name":  "ends_with",
+                          "positive":  "tests/suite/str.siu:6",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Unicode case by codepoint; lines strips \\r",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  43,
+                          "module":  "str",
+                          "name":  "contains",
+                          "positive":  "tests/suite/str.siu:6",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Unicode case by codepoint; lines strips \\r",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  44,
+                          "module":  "str",
+                          "name":  "substring",
+                          "positive":  "tests/suite/str.siu:6",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Unicode case by codepoint; lines strips \\r",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  45,
+                          "module":  "str",
+                          "name":  "chars",
+                          "positive":  "tests/suite/str.siu:6",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Unicode case by codepoint; lines strips \\r",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  46,
+                          "module":  "str",
+                          "name":  "lines",
+                          "positive":  "tests/suite/str.siu:6",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Unicode case by codepoint; lines strips \\r",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  47,
+                          "module":  "str",
+                          "name":  "repeat",
+                          "positive":  "tests/suite/str.siu:7",
+                          "error":  "tests/errors/e0515_str_repeat_neg.siu",
+                          "windows_note":  "Unicode case by codepoint; lines strips \\r",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  48,
+                          "module":  "str",
+                          "name":  "pad_start",
+                          "positive":  "tests/suite/str.siu:7",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Unicode case by codepoint; lines strips \\r",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  49,
+                          "module":  "str",
+                          "name":  "pad_end",
+                          "positive":  "tests/suite/str.siu:7",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Unicode case by codepoint; lines strips \\r",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  50,
+                          "module":  "str",
+                          "name":  "parse_int",
+                          "positive":  "tests/suite/str.siu:7",
+                          "error":  "tests/errors/e0511_parse_int_ovf.siu",
+                          "windows_note":  "Unicode case by codepoint; lines strips \\r",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  51,
+                          "module":  "list",
+                          "name":  "push",
+                          "positive":  "tests/suite/list.siu:12",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  52,
+                          "module":  "list",
+                          "name":  "pop",
+                          "positive":  "tests/suite/list.siu:17",
+                          "error":  "tests/errors/e0503_pop_empty.siu",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  53,
+                          "module":  "list",
+                          "name":  "insert",
+                          "positive":  "tests/suite/list.siu:21",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  54,
+                          "module":  "list",
+                          "name":  "remove_at",
+                          "positive":  "tests/suite/list.siu:25",
+                          "error":  "tests/errors/e0503_remove_at.siu",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  55,
+                          "module":  "list",
+                          "name":  "clear",
+                          "positive":  "tests/suite/list.siu:29",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  56,
+                          "module":  "list",
+                          "name":  "index_of",
+                          "positive":  "tests/suite/list.siu:34",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  57,
+                          "module":  "list",
+                          "name":  "contains",
+                          "positive":  "tests/suite/list.siu:38",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  58,
+                          "module":  "list",
+                          "name":  "slice",
+                          "positive":  "tests/suite/list.siu:42",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  59,
+                          "module":  "list",
+                          "name":  "concat",
+                          "positive":  "tests/suite/list.siu:46",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  60,
+                          "module":  "list",
+                          "name":  "reverse",
+                          "positive":  "tests/suite/list.siu:49",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  61,
+                          "module":  "list",
+                          "name":  "sort",
+                          "positive":  "tests/suite/list.siu:52",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  62,
+                          "module":  "list",
+                          "name":  "sort_by",
+                          "positive":  "tests/suite/list.siu:56",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  63,
+                          "module":  "list",
+                          "name":  "map",
+                          "positive":  "tests/suite/list.siu:59",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  64,
+                          "module":  "list",
+                          "name":  "filter",
+                          "positive":  "tests/suite/list.siu:62",
+                          "error":  "tests/errors/e0510_filter_pred.siu",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  65,
+                          "module":  "list",
+                          "name":  "reduce",
+                          "positive":  "tests/suite/list.siu:65",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  66,
+                          "module":  "list",
+                          "name":  "each",
+                          "positive":  "tests/suite/list.siu:68",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  67,
+                          "module":  "list",
+                          "name":  "any",
+                          "positive":  "tests/suite/list.siu:73",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  68,
+                          "module":  "list",
+                          "name":  "all",
+                          "positive":  "tests/suite/list.siu:77",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  69,
+                          "module":  "list",
+                          "name":  "unique",
+                          "positive":  "tests/suite/list.siu:81",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  70,
+                          "module":  "list",
+                          "name":  "flatten",
+                          "positive":  "tests/suite/list.siu:84",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  71,
+                          "module":  "map",
+                          "name":  "keys",
+                          "positive":  "tests/suite/map.siu:6",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  72,
+                          "module":  "map",
+                          "name":  "values",
+                          "positive":  "tests/suite/map.siu:13",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  73,
+                          "module":  "map",
+                          "name":  "entries",
+                          "positive":  "tests/suite/map.siu:16",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  74,
+                          "module":  "map",
+                          "name":  "has",
+                          "positive":  "tests/suite/map.siu:22",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  75,
+                          "module":  "map",
+                          "name":  "get",
+                          "positive":  "tests/suite/map.siu:26",
+                          "error":  "tests/errors/e0504_map_get.siu",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  76,
+                          "module":  "map",
+                          "name":  "set",
+                          "positive":  "tests/suite/map.siu:3",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  77,
+                          "module":  "map",
+                          "name":  "remove",
+                          "positive":  "tests/suite/map.siu:33",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  78,
+                          "module":  "map",
+                          "name":  "merge",
+                          "positive":  "tests/suite/map.siu:38",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  79,
+                          "module":  "map",
+                          "name":  "clear",
+                          "positive":  "tests/suite/map.siu:51",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  80,
+                          "module":  "map",
+                          "name":  "from_entries",
+                          "positive":  "tests/suite/map.siu:57",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  81,
+                          "module":  "io",
+                          "name":  "write",
+                          "positive":  "tests/suite/io.siu:7",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "reads stdin strips \\r; EOF returns nil contract",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  82,
+                          "module":  "io",
+                          "name":  "writeln",
+                          "positive":  "tests/suite/io.siu:11",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "reads stdin strips \\r; EOF returns nil contract",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  83,
+                          "module":  "io",
+                          "name":  "read_line",
+                          "positive":  "tests/suite/io.siu:15",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "reads stdin strips \\r; EOF returns nil contract",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  84,
+                          "module":  "io",
+                          "name":  "read_all",
+                          "positive":  "tests/suite/io.siu:19",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "reads stdin strips \\r; EOF returns nil contract",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  85,
+                          "module":  "fs",
+                          "name":  "read_text",
+                          "positive":  "tests/suite/fs.siu:9",
+                          "error":  "tests/errors/e0601_read_missing.siu",
+                          "windows_note":  "Win32 UTF-8\u003c-\u003ewide; _wfopen; recursive mkdir skips drive letter; remove non-recursive",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  86,
+                          "module":  "fs",
+                          "name":  "write_text",
+                          "positive":  "tests/suite/fs.siu:9",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Win32 UTF-8\u003c-\u003ewide; _wfopen; recursive mkdir skips drive letter; remove non-recursive",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  87,
+                          "module":  "fs",
+                          "name":  "append_text",
+                          "positive":  "tests/suite/fs.siu:15",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Win32 UTF-8\u003c-\u003ewide; _wfopen; recursive mkdir skips drive letter; remove non-recursive",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  88,
+                          "module":  "fs",
+                          "name":  "exists",
+                          "positive":  "tests/suite/fs.siu:19",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Win32 UTF-8\u003c-\u003ewide; _wfopen; recursive mkdir skips drive letter; remove non-recursive",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  89,
+                          "module":  "fs",
+                          "name":  "is_file",
+                          "positive":  "tests/suite/fs.siu:23",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Win32 UTF-8\u003c-\u003ewide; _wfopen; recursive mkdir skips drive letter; remove non-recursive",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  90,
+                          "module":  "fs",
+                          "name":  "is_dir",
+                          "positive":  "tests/suite/fs.siu:27",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Win32 UTF-8\u003c-\u003ewide; _wfopen; recursive mkdir skips drive letter; remove non-recursive",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  91,
+                          "module":  "fs",
+                          "name":  "list_dir",
+                          "positive":  "tests/suite/fs.siu:36",
+                          "error":  "tests/errors/e0604_list_dir_file.siu",
+                          "windows_note":  "Win32 UTF-8\u003c-\u003ewide; _wfopen; recursive mkdir skips drive letter; remove non-recursive",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  92,
+                          "module":  "fs",
+                          "name":  "mkdir",
+                          "positive":  "tests/suite/fs.siu:31",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Win32 UTF-8\u003c-\u003ewide; _wfopen; recursive mkdir skips drive letter; remove non-recursive",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  93,
+                          "module":  "fs",
+                          "name":  "remove",
+                          "positive":  "tests/suite/fs.siu:47",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Win32 UTF-8\u003c-\u003ewide; _wfopen; recursive mkdir skips drive letter; remove non-recursive",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  94,
+                          "module":  "fs",
+                          "name":  "rename",
+                          "positive":  "tests/suite/fs.siu:42",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Win32 UTF-8\u003c-\u003ewide; _wfopen; recursive mkdir skips drive letter; remove non-recursive",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  95,
+                          "module":  "path",
+                          "name":  "join",
+                          "positive":  "tests/suite/path.siu:5",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Accepts both / and \\; normalize folds separators; drive letter detected",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  96,
+                          "module":  "path",
+                          "name":  "basename",
+                          "positive":  "tests/suite/path.siu:10",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Accepts both / and \\; normalize folds separators; drive letter detected",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  97,
+                          "module":  "path",
+                          "name":  "dirname",
+                          "positive":  "tests/suite/path.siu:15",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Accepts both / and \\; normalize folds separators; drive letter detected",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  98,
+                          "module":  "path",
+                          "name":  "ext",
+                          "positive":  "tests/suite/path.siu:19",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Accepts both / and \\; normalize folds separators; drive letter detected",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  99,
+                          "module":  "path",
+                          "name":  "stem",
+                          "positive":  "tests/suite/path.siu:24",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Accepts both / and \\; normalize folds separators; drive letter detected",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  100,
+                          "module":  "path",
+                          "name":  "absolute",
+                          "positive":  "tests/suite/path.siu:28",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Accepts both / and \\; normalize folds separators; drive letter detected",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  101,
+                          "module":  "path",
+                          "name":  "normalize",
+                          "positive":  "tests/suite/path.siu:33",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "Accepts both / and \\; normalize folds separators; drive letter detected",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  102,
+                          "module":  "json",
+                          "name":  "parse",
+                          "positive":  "tests/suite/json.siu:5",
+                          "error":  "tests/errors/e0518_json_bad.siu",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  103,
+                          "module":  "json",
+                          "name":  "stringify",
+                          "positive":  "tests/suite/json.siu:18",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  104,
+                          "module":  "json",
+                          "name":  "pretty",
+                          "positive":  "tests/suite/json.siu:24",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  105,
+                          "module":  "time",
+                          "name":  "now_ms",
+                          "positive":  "tests/suite/time.siu:7",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "GetSystemTimeAsFileTime UTC; FileTimeToSystemTime gives UTC ISO; monotonic=QPC",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  106,
+                          "module":  "time",
+                          "name":  "now_us",
+                          "positive":  "tests/suite/time.siu:11",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "GetSystemTimeAsFileTime UTC; FileTimeToSystemTime gives UTC ISO; monotonic=QPC",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  107,
+                          "module":  "time",
+                          "name":  "sleep_ms",
+                          "positive":  "tests/suite/time.siu:14",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "GetSystemTimeAsFileTime UTC; FileTimeToSystemTime gives UTC ISO; monotonic=QPC",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  108,
+                          "module":  "time",
+                          "name":  "iso",
+                          "positive":  "tests/suite/time.siu:19",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "GetSystemTimeAsFileTime UTC; FileTimeToSystemTime gives UTC ISO; monotonic=QPC",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  109,
+                          "module":  "time",
+                          "name":  "monotonic",
+                          "positive":  "tests/suite/time.siu:27",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "GetSystemTimeAsFileTime UTC; FileTimeToSystemTime gives UTC ISO; monotonic=QPC",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  110,
+                          "module":  "rand",
+                          "name":  "int",
+                          "positive":  "tests/suite/rand.siu:9",
+                          "error":  "tests/errors/e0515_rand_range.siu",
+                          "windows_note":  "seed=FILETIME+PID; splitmix64",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  111,
+                          "module":  "rand",
+                          "name":  "float",
+                          "positive":  "tests/suite/rand.siu:13",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "seed=FILETIME+PID; splitmix64",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  112,
+                          "module":  "rand",
+                          "name":  "choice",
+                          "positive":  "tests/suite/rand.siu:18",
+                          "error":  "tests/errors/e0515_rand_choice_empty.siu",
+                          "windows_note":  "seed=FILETIME+PID; splitmix64",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  113,
+                          "module":  "rand",
+                          "name":  "shuffle",
+                          "positive":  "tests/suite/rand.siu:22",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "seed=FILETIME+PID; splitmix64",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  114,
+                          "module":  "rand",
+                          "name":  "seed",
+                          "positive":  "tests/suite/rand.siu:3",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "seed=FILETIME+PID; splitmix64",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  115,
+                          "module":  "env",
+                          "name":  "get",
+                          "positive":  "tests/suite/env.siu:5",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "GetEnvironmentVariableA (ANSI codepage); cwd=GetCurrentDirectoryA",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  116,
+                          "module":  "env",
+                          "name":  "has",
+                          "positive":  "tests/suite/env.siu:11",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "GetEnvironmentVariableA (ANSI codepage); cwd=GetCurrentDirectoryA",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  117,
+                          "module":  "env",
+                          "name":  "args",
+                          "positive":  "tests/suite/env.siu:15",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "GetEnvironmentVariableA (ANSI codepage); cwd=GetCurrentDirectoryA",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  118,
+                          "module":  "env",
+                          "name":  "cwd",
+                          "positive":  "tests/suite/env.siu:21",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "GetEnvironmentVariableA (ANSI codepage); cwd=GetCurrentDirectoryA",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  119,
+                          "module":  "hash",
+                          "name":  "md5",
+                          "positive":  "tests/suite/hash.siu:6",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  120,
+                          "module":  "hash",
+                          "name":  "sha1",
+                          "positive":  "tests/suite/hash.siu:10",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  121,
+                          "module":  "hash",
+                          "name":  "sha256",
+                          "positive":  "tests/suite/hash.siu:13",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  122,
+                          "module":  "hash",
+                          "name":  "base64_encode",
+                          "positive":  "tests/suite/hash.siu:16",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  123,
+                          "module":  "hash",
+                          "name":  "base64_decode",
+                          "positive":  "tests/suite/hash.siu:20",
+                          "error":  "tests/errors/e0515_b64_bad.siu",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  124,
+                          "module":  "hash",
+                          "name":  "hex",
+                          "positive":  "tests/suite/hash.siu:23",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  125,
+                          "module":  "re",
+                          "name":  "match",
+                          "positive":  "tests/suite/re.siu:3",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "PCRE linked; UTF-8 mode",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  126,
+                          "module":  "re",
+                          "name":  "find_all",
+                          "positive":  "tests/suite/re.siu:4",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "PCRE linked; UTF-8 mode",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  127,
+                          "module":  "re",
+                          "name":  "replace",
+                          "positive":  "tests/suite/re.siu:4",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "PCRE linked; UTF-8 mode",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  128,
+                          "module":  "re",
+                          "name":  "test",
+                          "positive":  "tests/suite/re.siu:1",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "PCRE linked; UTF-8 mode",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  129,
+                          "module":  "os",
+                          "name":  "exit",
+                          "positive":  "tests/suite/os.siu:23",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "os.run uses cmd /c; exit code via GetExitCodeProcess; platform=windows",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  130,
+                          "module":  "os",
+                          "name":  "pid",
+                          "positive":  "tests/suite/os.siu:6",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "os.run uses cmd /c; exit code via GetExitCodeProcess; platform=windows",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  131,
+                          "module":  "os",
+                          "name":  "platform",
+                          "positive":  "tests/suite/os.siu:9",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "os.run uses cmd /c; exit code via GetExitCodeProcess; platform=windows",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  132,
+                          "module":  "os",
+                          "name":  "arch",
+                          "positive":  "tests/suite/os.siu:13",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "os.run uses cmd /c; exit code via GetExitCodeProcess; platform=windows",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  133,
+                          "module":  "os",
+                          "name":  "run",
+                          "positive":  "tests/suite/os.siu:17",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "os.run uses cmd /c; exit code via GetExitCodeProcess; platform=windows",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  134,
+                          "module":  "fmt",
+                          "name":  "format",
+                          "positive":  "tests/suite/fmt.siu:5",
+                          "error":  "tests/errors/e0506_fmt_args.siu",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  135,
+                          "module":  "fmt",
+                          "name":  "hex",
+                          "positive":  "tests/suite/fmt.siu:10",
+                          "error":  "tests/errors/e0515_fmt_hex_neg.siu",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  136,
+                          "module":  "fmt",
+                          "name":  "bin",
+                          "positive":  "tests/suite/fmt.siu:14",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  137,
+                          "module":  "fmt",
+                          "name":  "oct",
+                          "positive":  "tests/suite/fmt.siu:18",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  138,
+                          "module":  "fmt",
+                          "name":  "fixed",
+                          "positive":  "tests/suite/fmt.siu:22",
+                          "error":  "tests/errors/e0515_fmt_digits.siu",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  139,
+                          "module":  "test",
+                          "name":  "assert_eq",
+                          "positive":  "tests/suite/test.siu:7",
+                          "error":  "tests/errors/e0508_assert_eq.siu",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  140,
+                          "module":  "test",
+                          "name":  "assert_true",
+                          "positive":  "tests/suite/test.siu:11",
+                          "error":  "tests/errors/e0510_assert_true.siu",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  141,
+                          "module":  "test",
+                          "name":  "fail",
+                          "positive":  "tests/suite/test.siu:15",
+                          "error":  "tests/errors/e0509_fail.siu",
+                          "windows_note":  "pure algorithm, no platform difference",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  142,
+                          "module":  "diag",
+                          "name":  "warn",
+                          "positive":  "tests/suite/diag.siu:5",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "writes stderr",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  143,
+                          "module":  "diag",
+                          "name":  "info",
+                          "positive":  "tests/suite/diag.siu:8",
+                          "error":  "n/a: no failure behavior",
+                          "windows_note":  "writes stderr",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  144,
+                          "module":  "fs",
+                          "name":  "write_bytes",
+                          "positive":  "tests/suite/fs.siu (wb.bin bytes [00 48 80 FF 0A C3])",
+                          "error":  "tests/errors/e0313_write_bytes_oob.siu",
+                          "windows_note":  "binary exact write; atomic tmp+rename",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  145,
+                          "module":  "str",
+                          "name":  "ord",
+                          "positive":  "tests/suite/str.siu (ASCII/CJK/emoji/roundtrip)",
+                          "error":  "tests/cases/diag/E0503.siu (list idx; str.ord out-of-range reuses E0503)",
+                          "windows_note":  "Unicode codepoint index, 0-based",
+                          "status":  "PASS"
+                      },
+                      {
+                          "doc_row":  146,
+                          "module":  "str",
+                          "name":  "chr",
+                          "positive":  "tests/suite/str.siu (ASCII/CJK/emoji roundtrip)",
+                          "error":  "tests/errors/e0314_chr_surrogate.siu",
+                          "windows_note":  "rejects negative/surrogate/\u003e0x10FFFF -\u003e E0314",
+                          "status":  "PASS"
+                      }
+                  ]
+}

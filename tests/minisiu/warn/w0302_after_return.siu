@@ -1,0 +1,7 @@
+// W0302: return immediately followed by another statement in the same block.
+// Expect stage0: SIU-W0302 on the println line.
+fn f(a) {
+    return a
+    println("unreachable")
+}
+println(f(1))

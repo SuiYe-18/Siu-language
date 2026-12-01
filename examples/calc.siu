@@ -1,0 +1,12 @@
+// calc.siu — arithmetic on ints, float formatting, cross-type comparison.
+import fmt
+
+let a = 17
+let b = 5
+
+println("17 + 5 = " .. str(a + b))
+println("17 - 5 = " .. str(a - b))
+println("17 * 5 = " .. str(a * b))
+println("17 / 5 = " .. fmt.fixed(a / b, 2))
+println("17 % 5 = " .. str(a % b))
+println("17 == 17.0 -> " .. str(a == 17.0))

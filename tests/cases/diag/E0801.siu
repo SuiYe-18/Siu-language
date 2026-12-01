@@ -1,0 +1,4 @@
+// EXPECT: SIU-E0801 (魔数不对)  PHASE: bytecode  EXIT: 70
+// 触发要点（CLI）：siu_diag run --bc build/E0801_bad.sioc（魔数被改成 XXXX）
+// 本文件仅作锚点；损坏字节码由 run_diag.ps1 生成/引用
+println("anchor")

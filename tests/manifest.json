@@ -1,0 +1,1030 @@
+[
+    {
+        "doc_row":  1,
+        "module":  "global",
+        "name":  "print",
+        "case_file":  "tests/suite/global.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  2,
+        "module":  "global",
+        "name":  "println",
+        "case_file":  "tests/suite/global.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  3,
+        "module":  "global",
+        "name":  "eprint",
+        "case_file":  "tests/suite/global.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  4,
+        "module":  "global",
+        "name":  "eprintln",
+        "case_file":  "tests/suite/global.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  5,
+        "module":  "global",
+        "name":  "len",
+        "case_file":  "tests/suite/global.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  6,
+        "module":  "global",
+        "name":  "type",
+        "case_file":  "tests/suite/global.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  7,
+        "module":  "global",
+        "name":  "str",
+        "case_file":  "tests/suite/global.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  8,
+        "module":  "global",
+        "name":  "int",
+        "case_file":  "tests/suite/global.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  9,
+        "module":  "global",
+        "name":  "float",
+        "case_file":  "tests/suite/global.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  10,
+        "module":  "global",
+        "name":  "range",
+        "case_file":  "tests/suite/global.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  11,
+        "module":  "global",
+        "name":  "assert",
+        "case_file":  "tests/suite/global.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  12,
+        "module":  "global",
+        "name":  "error",
+        "case_file":  "tests/suite/global.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  13,
+        "module":  "math",
+        "name":  "abs",
+        "case_file":  "tests/suite/math.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  14,
+        "module":  "math",
+        "name":  "min",
+        "case_file":  "tests/suite/math.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  15,
+        "module":  "math",
+        "name":  "max",
+        "case_file":  "tests/suite/math.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  16,
+        "module":  "math",
+        "name":  "floor",
+        "case_file":  "tests/suite/math.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  17,
+        "module":  "math",
+        "name":  "ceil",
+        "case_file":  "tests/suite/math.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  18,
+        "module":  "math",
+        "name":  "round",
+        "case_file":  "tests/suite/math.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  19,
+        "module":  "math",
+        "name":  "trunc",
+        "case_file":  "tests/suite/math.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  20,
+        "module":  "math",
+        "name":  "sqrt",
+        "case_file":  "tests/suite/math.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  21,
+        "module":  "math",
+        "name":  "pow",
+        "case_file":  "tests/suite/math.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  22,
+        "module":  "math",
+        "name":  "exp",
+        "case_file":  "tests/suite/math.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  23,
+        "module":  "math",
+        "name":  "ln",
+        "case_file":  "tests/suite/math.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  24,
+        "module":  "math",
+        "name":  "log10",
+        "case_file":  "tests/suite/math.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  25,
+        "module":  "math",
+        "name":  "log2",
+        "case_file":  "tests/suite/math.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  26,
+        "module":  "math",
+        "name":  "sin",
+        "case_file":  "tests/suite/math.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  27,
+        "module":  "math",
+        "name":  "cos",
+        "case_file":  "tests/suite/math.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  28,
+        "module":  "math",
+        "name":  "tan",
+        "case_file":  "tests/suite/math.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  29,
+        "module":  "math",
+        "name":  "atan2",
+        "case_file":  "tests/suite/math.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  30,
+        "module":  "math",
+        "name":  "hypot",
+        "case_file":  "tests/suite/math.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  31,
+        "module":  "math",
+        "name":  "clamp",
+        "case_file":  "tests/suite/math.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  32,
+        "module":  "math",
+        "name":  "sign",
+        "case_file":  "tests/suite/math.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  33,
+        "module":  "str",
+        "name":  "upper",
+        "case_file":  "tests/suite/str.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  34,
+        "module":  "str",
+        "name":  "lower",
+        "case_file":  "tests/suite/str.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  35,
+        "module":  "str",
+        "name":  "trim",
+        "case_file":  "tests/suite/str.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  36,
+        "module":  "str",
+        "name":  "split",
+        "case_file":  "tests/suite/str.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  37,
+        "module":  "str",
+        "name":  "join",
+        "case_file":  "tests/suite/str.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  38,
+        "module":  "str",
+        "name":  "replace",
+        "case_file":  "tests/suite/str.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  39,
+        "module":  "str",
+        "name":  "find",
+        "case_file":  "tests/suite/str.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  40,
+        "module":  "str",
+        "name":  "rfind",
+        "case_file":  "tests/suite/str.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  41,
+        "module":  "str",
+        "name":  "starts_with",
+        "case_file":  "tests/suite/str.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  42,
+        "module":  "str",
+        "name":  "ends_with",
+        "case_file":  "tests/suite/str.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  43,
+        "module":  "str",
+        "name":  "contains",
+        "case_file":  "tests/suite/str.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  44,
+        "module":  "str",
+        "name":  "substring",
+        "case_file":  "tests/suite/str.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  45,
+        "module":  "str",
+        "name":  "chars",
+        "case_file":  "tests/suite/str.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  46,
+        "module":  "str",
+        "name":  "lines",
+        "case_file":  "tests/suite/str.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  47,
+        "module":  "str",
+        "name":  "repeat",
+        "case_file":  "tests/suite/str.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  48,
+        "module":  "str",
+        "name":  "pad_start",
+        "case_file":  "tests/suite/str.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  49,
+        "module":  "str",
+        "name":  "pad_end",
+        "case_file":  "tests/suite/str.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  50,
+        "module":  "str",
+        "name":  "parse_int",
+        "case_file":  "tests/suite/str.siu",
+        "asserted":  false,
+        "status":  "FAIL: str.parse_int(\"-42\") returns 42 (drops minus sign); docs allow sign"
+    },
+    {
+        "doc_row":  51,
+        "module":  "list",
+        "name":  "push",
+        "case_file":  "tests/suite/list.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  52,
+        "module":  "list",
+        "name":  "pop",
+        "case_file":  "tests/suite/list.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  53,
+        "module":  "list",
+        "name":  "insert",
+        "case_file":  "tests/suite/list.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  54,
+        "module":  "list",
+        "name":  "remove_at",
+        "case_file":  "tests/suite/list.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  55,
+        "module":  "list",
+        "name":  "clear",
+        "case_file":  "tests/suite/list.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  56,
+        "module":  "list",
+        "name":  "index_of",
+        "case_file":  "tests/suite/list.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  57,
+        "module":  "list",
+        "name":  "contains",
+        "case_file":  "tests/suite/list.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  58,
+        "module":  "list",
+        "name":  "slice",
+        "case_file":  "tests/suite/list.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  59,
+        "module":  "list",
+        "name":  "concat",
+        "case_file":  "tests/suite/list.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  60,
+        "module":  "list",
+        "name":  "reverse",
+        "case_file":  "tests/suite/list.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  61,
+        "module":  "list",
+        "name":  "sort",
+        "case_file":  "tests/suite/list.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  62,
+        "module":  "list",
+        "name":  "sort_by",
+        "case_file":  "tests/suite/list.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  63,
+        "module":  "list",
+        "name":  "map",
+        "case_file":  "tests/suite/list.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  64,
+        "module":  "list",
+        "name":  "filter",
+        "case_file":  "tests/suite/list.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  65,
+        "module":  "list",
+        "name":  "reduce",
+        "case_file":  "tests/suite/list.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  66,
+        "module":  "list",
+        "name":  "each",
+        "case_file":  "tests/suite/list.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  67,
+        "module":  "list",
+        "name":  "any",
+        "case_file":  "tests/suite/list.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  68,
+        "module":  "list",
+        "name":  "all",
+        "case_file":  "tests/suite/list.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  69,
+        "module":  "list",
+        "name":  "unique",
+        "case_file":  "tests/suite/list.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  70,
+        "module":  "list",
+        "name":  "flatten",
+        "case_file":  "tests/suite/list.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  71,
+        "module":  "map",
+        "name":  "keys",
+        "case_file":  "tests/suite/map.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  72,
+        "module":  "map",
+        "name":  "values",
+        "case_file":  "tests/suite/map.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  73,
+        "module":  "map",
+        "name":  "entries",
+        "case_file":  "tests/suite/map.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  74,
+        "module":  "map",
+        "name":  "has",
+        "case_file":  "tests/suite/map.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  75,
+        "module":  "map",
+        "name":  "get",
+        "case_file":  "tests/suite/map.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  76,
+        "module":  "map",
+        "name":  "set",
+        "case_file":  "tests/suite/map.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  77,
+        "module":  "map",
+        "name":  "remove",
+        "case_file":  "tests/suite/map.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  78,
+        "module":  "map",
+        "name":  "merge",
+        "case_file":  "tests/suite/map.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  79,
+        "module":  "map",
+        "name":  "clear",
+        "case_file":  "tests/suite/map.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  80,
+        "module":  "map",
+        "name":  "from_entries",
+        "case_file":  "tests/suite/map.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  81,
+        "module":  "io",
+        "name":  "write",
+        "case_file":  "tests/suite/io.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  82,
+        "module":  "io",
+        "name":  "writeln",
+        "case_file":  "tests/suite/io.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  83,
+        "module":  "io",
+        "name":  "read_line",
+        "case_file":  "tests/suite/io.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  84,
+        "module":  "io",
+        "name":  "read_all",
+        "case_file":  "tests/suite/io.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  85,
+        "module":  "fs",
+        "name":  "read_text",
+        "case_file":  "tests/suite/fs.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  86,
+        "module":  "fs",
+        "name":  "write_text",
+        "case_file":  "tests/suite/fs.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  87,
+        "module":  "fs",
+        "name":  "append_text",
+        "case_file":  "tests/suite/fs.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  88,
+        "module":  "fs",
+        "name":  "exists",
+        "case_file":  "tests/suite/fs.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  89,
+        "module":  "fs",
+        "name":  "is_file",
+        "case_file":  "tests/suite/fs.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  90,
+        "module":  "fs",
+        "name":  "is_dir",
+        "case_file":  "tests/suite/fs.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  91,
+        "module":  "fs",
+        "name":  "list_dir",
+        "case_file":  "tests/suite/fs.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  92,
+        "module":  "fs",
+        "name":  "mkdir",
+        "case_file":  "tests/suite/fs.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  93,
+        "module":  "fs",
+        "name":  "remove",
+        "case_file":  "tests/suite/fs.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  94,
+        "module":  "fs",
+        "name":  "rename",
+        "case_file":  "tests/suite/fs.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  95,
+        "module":  "path",
+        "name":  "join",
+        "case_file":  "tests/suite/path.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  96,
+        "module":  "path",
+        "name":  "basename",
+        "case_file":  "tests/suite/path.siu",
+        "asserted":  false,
+        "status":  "FAIL: path.basename(\"a/b/\") returns \"b\" not \"\" (trailing slash not stripped)"
+    },
+    {
+        "doc_row":  97,
+        "module":  "path",
+        "name":  "dirname",
+        "case_file":  "tests/suite/path.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  98,
+        "module":  "path",
+        "name":  "ext",
+        "case_file":  "tests/suite/path.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  99,
+        "module":  "path",
+        "name":  "stem",
+        "case_file":  "tests/suite/path.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  100,
+        "module":  "path",
+        "name":  "absolute",
+        "case_file":  "tests/suite/path.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  101,
+        "module":  "path",
+        "name":  "normalize",
+        "case_file":  "tests/suite/path.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  102,
+        "module":  "json",
+        "name":  "parse",
+        "case_file":  "tests/suite/json.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  103,
+        "module":  "json",
+        "name":  "stringify",
+        "case_file":  "tests/suite/json.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  104,
+        "module":  "json",
+        "name":  "pretty",
+        "case_file":  "tests/suite/json.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  105,
+        "module":  "time",
+        "name":  "now_ms",
+        "case_file":  "tests/suite/time.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  106,
+        "module":  "time",
+        "name":  "now_us",
+        "case_file":  "tests/suite/time.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  107,
+        "module":  "time",
+        "name":  "sleep_ms",
+        "case_file":  "tests/suite/time.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  108,
+        "module":  "time",
+        "name":  "iso",
+        "case_file":  "tests/suite/time.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  109,
+        "module":  "time",
+        "name":  "monotonic",
+        "case_file":  "tests/suite/time.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  110,
+        "module":  "rand",
+        "name":  "int",
+        "case_file":  "tests/suite/rand.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  111,
+        "module":  "rand",
+        "name":  "float",
+        "case_file":  "tests/suite/rand.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  112,
+        "module":  "rand",
+        "name":  "choice",
+        "case_file":  "tests/suite/rand.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  113,
+        "module":  "rand",
+        "name":  "shuffle",
+        "case_file":  "tests/suite/rand.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  114,
+        "module":  "rand",
+        "name":  "seed",
+        "case_file":  "tests/suite/rand.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  115,
+        "module":  "env",
+        "name":  "get",
+        "case_file":  "tests/suite/env.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  116,
+        "module":  "env",
+        "name":  "has",
+        "case_file":  "tests/suite/env.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  117,
+        "module":  "env",
+        "name":  "args",
+        "case_file":  "tests/suite/env.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  118,
+        "module":  "env",
+        "name":  "cwd",
+        "case_file":  "tests/suite/env.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  119,
+        "module":  "hash",
+        "name":  "md5",
+        "case_file":  "tests/suite/hash.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  120,
+        "module":  "hash",
+        "name":  "sha1",
+        "case_file":  "tests/suite/hash.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  121,
+        "module":  "hash",
+        "name":  "sha256",
+        "case_file":  "tests/suite/hash.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  122,
+        "module":  "hash",
+        "name":  "base64_encode",
+        "case_file":  "tests/suite/hash.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  123,
+        "module":  "hash",
+        "name":  "base64_decode",
+        "case_file":  "tests/suite/hash.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  124,
+        "module":  "hash",
+        "name":  "hex",
+        "case_file":  "tests/suite/hash.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  125,
+        "module":  "re",
+        "name":  "match",
+        "case_file":  "tests/suite/re.siu",
+        "asserted":  false,
+        "status":  "FAIL: re.match returns text=\"\" start=-1 end=-1 even on successful match (only groups[] correct)"
+    },
+    {
+        "doc_row":  126,
+        "module":  "re",
+        "name":  "find_all",
+        "case_file":  "tests/suite/re.siu",
+        "asserted":  false,
+        "status":  "FAIL: re.find_all always returns [] even when multiple matches exist"
+    },
+    {
+        "doc_row":  127,
+        "module":  "re",
+        "name":  "replace",
+        "case_file":  "tests/suite/re.siu",
+        "asserted":  false,
+        "status":  "FAIL: re.replace is a no-op (returns input unchanged; backrefs not substituted)"
+    },
+    {
+        "doc_row":  128,
+        "module":  "re",
+        "name":  "test",
+        "case_file":  "tests/suite/re.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  129,
+        "module":  "os",
+        "name":  "exit",
+        "case_file":  "tests/suite/os.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  130,
+        "module":  "os",
+        "name":  "pid",
+        "case_file":  "tests/suite/os.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  131,
+        "module":  "os",
+        "name":  "platform",
+        "case_file":  "tests/suite/os.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  132,
+        "module":  "os",
+        "name":  "arch",
+        "case_file":  "tests/suite/os.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  133,
+        "module":  "os",
+        "name":  "run",
+        "case_file":  "tests/suite/os.siu",
+        "asserted":  false,
+        "status":  "FAIL: os.run returns ok=true even when child exits non-zero (docs imply ok=false on failure)"
+    },
+    {
+        "doc_row":  134,
+        "module":  "fmt",
+        "name":  "format",
+        "case_file":  "tests/suite/fmt.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  135,
+        "module":  "fmt",
+        "name":  "hex",
+        "case_file":  "tests/suite/fmt.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  136,
+        "module":  "fmt",
+        "name":  "bin",
+        "case_file":  "tests/suite/fmt.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  137,
+        "module":  "fmt",
+        "name":  "oct",
+        "case_file":  "tests/suite/fmt.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  138,
+        "module":  "fmt",
+        "name":  "fixed",
+        "case_file":  "tests/suite/fmt.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  139,
+        "module":  "test",
+        "name":  "assert_eq",
+        "case_file":  "tests/suite/test.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  140,
+        "module":  "test",
+        "name":  "assert_true",
+        "case_file":  "tests/suite/test.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  141,
+        "module":  "test",
+        "name":  "fail",
+        "case_file":  "tests/suite/test.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  142,
+        "module":  "diag",
+        "name":  "warn",
+        "case_file":  "tests/suite/diag.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  143,
+        "module":  "diag",
+        "name":  "info",
+        "case_file":  "tests/suite/diag.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  144,
+        "module":  "fs",
+        "name":  "write_bytes",
+        "case_file":  "tests/suite/fs.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  145,
+        "module":  "str",
+        "name":  "ord",
+        "case_file":  "tests/suite/str.siu",
+        "asserted":  true
+    },
+    {
+        "doc_row":  146,
+        "module":  "str",
+        "name":  "chr",
+        "case_file":  "tests/suite/str.siu",
+        "asserted":  true
+    }
+]

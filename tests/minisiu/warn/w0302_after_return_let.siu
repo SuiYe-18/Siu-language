@@ -1,0 +1,9 @@
+// W0302: return followed by a let declaration, then a use of that let.
+// Both the let and the following use are unreachable.
+// Expect stage0: W0302 on the let line AND on the println line.
+fn f(a) {
+    return a
+    let hidden = 100
+    println(hidden)
+}
+println(f(1))

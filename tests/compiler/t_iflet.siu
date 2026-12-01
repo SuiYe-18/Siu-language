@@ -1,0 +1,9 @@
+// top-level if/else with a let in the then branch (was crashing resolver)
+let a = 0
+if a == 0 {
+    let b = 1
+    a = b
+} else {
+    a = 2
+}
+println(a)

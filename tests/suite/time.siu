@@ -1,0 +1,31 @@
+// tests/suite/time.siu
+// 覆盖 doc_row 105..109 —— time 模块 5 个函数
+// 策略：不硬编码具体时间值；只断言类型/形状/单调性。
+import time
+import str as s
+
+// --- doc_row 105 now_ms ---
+let t0 = time.now_ms()
+assert(t0 > 1700000000000, "now_ms after 2023")
+
+// --- doc_row 106 now_us ---
+assert(time.now_us() > t0 * 1000, "now_us >= now_ms*1000")
+
+// --- doc_row 107 sleep_ms（>=0 int；睡 5ms 应让 now_ms 前进）---
+time.sleep_ms(5)
+let t1 = time.now_ms()
+assert(t1 >= t0, "sleep_ms advances clock")
+
+// --- doc_row 108 iso（UTC ISO-8601 带 Z）---
+let epoch = time.iso(0)
+assert(epoch == "1970-01-01T00:00:00Z", "iso(0) epoch, got=" .. epoch)
+let now = time.iso()
+// 形状：YYYY-MM-DDTHH:MM:SSZ
+assert(len(now) == 20, "iso now shape len, got=" .. now)
+assert(s.ends_with(now, "Z"), "iso ends with Z")
+
+// --- doc_row 109 monotonic（单调递增，仅测间隔）---
+let m0 = time.monotonic()
+time.sleep_ms(5)
+let m1 = time.monotonic()
+assert(m1 >= m0, "monotonic non-decreasing")

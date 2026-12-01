@@ -1,0 +1,6 @@
+import list
+let code = []
+list.push(code, [1, -1])
+list.push(code, [2, -1])
+code[0][1] = 42
+println("op=" .. str(code[0][0]) .. " arg=" .. str(code[0][1]))

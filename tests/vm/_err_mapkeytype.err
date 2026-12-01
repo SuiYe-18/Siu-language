@@ -1,0 +1,14 @@
+﻿siu.exe : error[SIU-E0212]: map 的键必须是字符串或标识符
+所在位置 行:1 字符: 226
++ ... in $cases){ & $exe run "tests\vm\$f.siu" 1>"tests\vm\_$f.out" 2>"test ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (error[SIU-E0212]: map 的键必须是字符串或标识符:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  --> tests\vm\err_mapkeytype.siu:1:16
+  | 
+ 1 | let m = {a: 1, 2: 3}
+  |                ^    
+  | 
+   = help: 写成 "键": 值 或 键: 值
+siu: 编译失败：1 个错误，0 个警告

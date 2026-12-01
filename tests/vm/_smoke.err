@@ -1,0 +1,110 @@
+﻿siu.exe : warning[SIU-W0301]: 变量 “diff” 声明后从未使用
+所在位置 行:1 字符: 12
++ cd D:\Siu; & build\v_vm\siu.exe run tests\vm\instr_smoke.siu 1>tests\ ...
++            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning[SIU-W0301]: 变量 “diff” 声明后从未使用:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  --> tests\vm\instr_smoke.siu:6:1
+  | 
+ 6 | let diff = a - b
+  | ^^^^^^^^^^^^^^^^
+  | 
+
+warning[SIU-W0301]: 变量 “prod” 声明后从未使用
+  --> tests\vm\instr_smoke.siu:7:1
+  | 
+ 7 | let prod = a * b
+  | ^^^^^^^^^^^^^^^^
+  | 
+
+warning[SIU-W0301]: 变量 “quot” 声明后从未使用
+  --> tests\vm\instr_smoke.siu:8:1
+  | 
+ 8 | let quot = a / b
+  | ^^^^^^^^^^^^^^^^
+  | 
+
+warning[SIU-W0301]: 变量 “modu” 声明后从未使用
+  --> tests\vm\instr_smoke.siu:9:1
+  | 
+ 9 | let modu = a % b
+  | ^^^^^^^^^^^^^^^^
+  | 
+
+warning[SIU-W0301]: 变量 “neg” 声明后从未使用
+  --> tests\vm\instr_smoke.siu:10:1
+   | 
+ 10 | let neg = -a
+   | ^^^^^^^^^^^^
+   | 
+
+warning[SIU-W0301]: 变量 “truth” 声明后从未使用
+  --> tests\vm\instr_smoke.siu:11:1
+   | 
+ 11 | let truth = true
+   | ^^^^^^^^^^^^^^^^
+   | 
+
+warning[SIU-W0301]: 变量 “nothing” 声明后从未使用
+  --> tests\vm\instr_smoke.siu:13:1
+   | 
+ 13 | let nothing = nil
+   | ^^^^^^^^^^^^^^^^^
+   | 
+
+warning[SIU-W0301]: 变量 “eq” 声明后从未使用
+  --> tests\vm\instr_smoke.siu:14:1
+   | 
+ 14 | let eq = a == b
+   | ^^^^^^^^^^^^^^^
+   | 
+
+warning[SIU-W0301]: 变量 “ne” 声明后从未使用
+  --> tests\vm\instr_smoke.siu:15:1
+   | 
+ 15 | let ne = a != b
+   | ^^^^^^^^^^^^^^^
+   | 
+
+warning[SIU-W0301]: 变量 “lt” 声明后从未使用
+  --> tests\vm\instr_smoke.siu:16:1
+   | 
+ 16 | let lt = a < b
+   | ^^^^^^^^^^^^^^
+   | 
+
+warning[SIU-W0301]: 变量 “le” 声明后从未使用
+  --> tests\vm\instr_smoke.siu:17:1
+   | 
+ 17 | let le = a <= b
+   | ^^^^^^^^^^^^^^^
+   | 
+
+warning[SIU-W0301]: 变量 “gt” 声明后从未使用
+  --> tests\vm\instr_smoke.siu:18:1
+   | 
+ 18 | let gt = a > b
+   | ^^^^^^^^^^^^^^
+   | 
+
+warning[SIU-W0301]: 变量 “ge” 声明后从未使用
+  --> tests\vm\instr_smoke.siu:19:1
+   | 
+ 19 | let ge = a >= b
+   | ^^^^^^^^^^^^^^^
+   | 
+
+warning[SIU-W0301]: 变量 “ntl” 声明后从未使用
+  --> tests\vm\instr_smoke.siu:20:1
+   | 
+ 20 | let ntl = !lies
+   | ^^^^^^^^^^^^^^^
+   | 
+
+warning[SIU-W0301]: 变量 “base” 声明后从未使用
+  --> tests\vm\instr_smoke.siu:34:1
+   | 
+ 34 | let base = 0
+   | ^^^^^^^^^^^^
+   | 

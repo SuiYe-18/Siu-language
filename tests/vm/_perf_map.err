@@ -1,0 +1,12 @@
+﻿siu.exe : warning[SIU-W0301]: 变量 “map” 声明后从未使用
+所在位置 行:1 字符: 39
++ ... m\siu.exe'; & $exe run tests\vm\perf_map.siu 1>tests\vm\_perf_map.out ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning[SIU-W0301]: 变量 “map” 声明后从未使用:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  --> tests\vm\perf_map.siu:1:1
+  | 
+ 1 | import map
+  | ^^^^^^^^^^
+  | 

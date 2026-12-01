@@ -1,0 +1,23 @@
+﻿siu.exe : error[SIU-E0516]: 调用层数过深（超过 1000 层）
+所在位置 行:1 字符: 230
++ ... t -First 3; & $exe run tests\vm\depth_err.siu 1>tests\vm\_de.out 2>te ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (error[SIU-E0516]: 调用层数过深（超过 1000 层）:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  --> tests\vm\depth_err.siu:5:12
+  | 
+ 5 |     return dive(n - 1)
+  |            ^^^^^^^^^^^
+  | 
+   = stack trace:
+       at dive (tests\vm\depth_err.siu:5:12)
+       at dive (tests\vm\depth_err.siu:5:12)
+       at dive (tests\vm\depth_err.siu:5:12)
+       at dive (tests\vm\depth_err.siu:5:12)
+       at dive (tests\vm\depth_err.siu:5:12)
+       at dive (tests\vm\depth_err.siu:5:12)
+       at dive (tests\vm\depth_err.siu:5:12)
+       at dive (tests\vm\depth_err.siu:5:12)
+       … 还有 56 层（用 --trace 查看全部）
+siu: 运行失败（退出码 70）

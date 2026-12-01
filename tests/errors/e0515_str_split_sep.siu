@@ -1,0 +1,2 @@
+﻿import str as s
+s.split("a,b", "")

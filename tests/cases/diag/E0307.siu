@@ -1,0 +1,6 @@
+// EXPECT: SIU-E0307 (循环引入)  PHASE: resolve  EXIT: 65
+// 触发要点：本文件引入 cyc_b，cyc_b 又引回本文件，构成环（把夹具复制进 diag 目录）
+import "diag_cyc_b.siu" as b
+export fn a() {
+    return 1
+}

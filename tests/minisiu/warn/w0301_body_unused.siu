@@ -1,0 +1,9 @@
+// W0301: unused let inside a function body block.
+// stage0 quirk: block-level lets are not walked by the W0301 sweep
+// (their scope pops before the unused-variable pass runs).
+// Expect stage0: NO W0301, exit 0.
+fn f(x) {
+    let dead = 7
+    return x
+}
+println(f(1))

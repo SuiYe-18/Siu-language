@@ -1,0 +1,7 @@
+// examples/imports.siu —— 跨文件 import + as 别名 + 内置模块
+import "lib/mathx.siu" as mx
+import math
+
+println(mx.greet("Siu"))
+println("sqrt2 = " .. mx.fixed(math.sqrt(2), 4))
+println("clamp = " .. str(math.clamp(15, 0, 10)))

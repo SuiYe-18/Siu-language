@@ -1,0 +1,5 @@
+// W0301: top-level let declared and never read.
+// Expect stage0: SIU-W0301 on line 2 (the unused let).
+let kept = 10
+let never_read = 99
+println(kept)

@@ -1,0 +1,34 @@
+# Siu 语法高亮示例
+// 单行注释；块注释在下面
+/* 关键字、数字、字符串、位运算、内置函数
+   都应该有不同颜色。 */
+
+import math
+
+let name = "Siu"
+let flags = 0b1010
+let mask = 0xFF
+let pi = 3.14
+let text = 'single quoted \u{4E2D}'
+
+fn fib(n) {
+  if n <= 1 {
+    return n
+  }
+  return fib(n - 1) + fib(n - 2)
+}
+
+fn main() {
+  let values = [1, 2, 3]
+  for v in values {
+    println("v = " .. str(v))
+  }
+
+  let m = {name: name, ok: true}
+  println(m.name)
+  println(fib(10))
+  println(pi, text)
+  println(math.sqrt(2), flags & mask, ~0, 1 << 4)
+}
+
+main()

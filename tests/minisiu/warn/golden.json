@@ -1,0 +1,332 @@
+{
+    "w0301_assign_only.siu":  {
+                                  "exit_code":  0,
+                                  "diag_count":  0,
+                                  "warnings":  0,
+                                  "errors":  0,
+                                  "diags":  [
+
+                                            ]
+                              },
+    "w0301_body_unused.siu":  {
+                                  "exit_code":  0,
+                                  "diag_count":  0,
+                                  "warnings":  0,
+                                  "errors":  0,
+                                  "diags":  [
+
+                                            ]
+                              },
+    "w0301_deadcode_use.siu":  {
+                                   "exit_code":  0,
+                                   "diag_count":  2,
+                                   "warnings":  2,
+                                   "errors":  0,
+                                   "diags":  [
+                                                 {
+                                                     "code":  "SIU-W0302",
+                                                     "severity":  "warning",
+                                                     "line":  8,
+                                                     "col":  5,
+                                                     "end_line":  8,
+                                                     "end_col":  11,
+                                                     "message":  "这行代码永远不会执行（前面已经 return）"
+                                                 },
+                                                 {
+                                                     "code":  "SIU-W0302",
+                                                     "severity":  "warning",
+                                                     "line":  9,
+                                                     "col":  5,
+                                                     "end_line":  9,
+                                                     "end_col":  15,
+                                                     "message":  "这行代码永远不会执行（前面已经 return）"
+                                                 }
+                                             ]
+                               },
+    "w0301_fn_unused.siu":  {
+                                "exit_code":  0,
+                                "diag_count":  1,
+                                "warnings":  1,
+                                "errors":  0,
+                                "diags":  [
+                                              {
+                                                  "code":  "SIU-W0301",
+                                                  "severity":  "warning",
+                                                  "line":  5,
+                                                  "col":  1,
+                                                  "end_line":  7,
+                                                  "end_col":  2,
+                                                  "message":  "变量 “orphan” 声明后从未使用"
+                                              }
+                                          ]
+                            },
+    "w0301_nested_block_unused.siu":  {
+                                          "exit_code":  0,
+                                          "diag_count":  0,
+                                          "warnings":  0,
+                                          "errors":  0,
+                                          "diags":  [
+
+                                                    ]
+                                      },
+    "w0301_param_unused.siu":  {
+                                   "exit_code":  0,
+                                   "diag_count":  1,
+                                   "warnings":  1,
+                                   "errors":  0,
+                                   "diags":  [
+                                                 {
+                                                     "code":  "SIU-W0301",
+                                                     "severity":  "warning",
+                                                     "line":  4,
+                                                     "col":  15,
+                                                     "end_line":  4,
+                                                     "end_col":  16,
+                                                     "message":  "变量 “b” 声明后从未使用"
+                                                 }
+                                             ]
+                               },
+    "w0301_param_used.siu":  {
+                                 "exit_code":  0,
+                                 "diag_count":  0,
+                                 "warnings":  0,
+                                 "errors":  0,
+                                 "diags":  [
+
+                                           ]
+                             },
+    "w0301_toplet_unused.siu":  {
+                                    "exit_code":  0,
+                                    "diag_count":  1,
+                                    "warnings":  1,
+                                    "errors":  0,
+                                    "diags":  [
+                                                  {
+                                                      "code":  "SIU-W0301",
+                                                      "severity":  "warning",
+                                                      "line":  4,
+                                                      "col":  1,
+                                                      "end_line":  4,
+                                                      "end_col":  20,
+                                                      "message":  "变量 “never_read” 声明后从未使用"
+                                                  }
+                                              ]
+                                },
+    "w0301_toplet_used.siu":  {
+                                  "exit_code":  0,
+                                  "diag_count":  0,
+                                  "warnings":  0,
+                                  "errors":  0,
+                                  "diags":  [
+
+                                            ]
+                              },
+    "w0301_underscore_ignored.siu":  {
+                                         "exit_code":  0,
+                                         "diag_count":  0,
+                                         "warnings":  0,
+                                         "errors":  0,
+                                         "diags":  [
+
+                                                   ]
+                                     },
+    "w0302_after_if_block.siu":  {
+                                     "exit_code":  0,
+                                     "diag_count":  0,
+                                     "warnings":  0,
+                                     "errors":  0,
+                                     "diags":  [
+
+                                               ]
+                                 },
+    "w0302_after_return.siu":  {
+                                   "exit_code":  0,
+                                   "diag_count":  1,
+                                   "warnings":  1,
+                                   "errors":  0,
+                                   "diags":  [
+                                                 {
+                                                     "code":  "SIU-W0302",
+                                                     "severity":  "warning",
+                                                     "line":  5,
+                                                     "col":  5,
+                                                     "end_line":  5,
+                                                     "end_col":  27,
+                                                     "message":  "这行代码永远不会执行（前面已经 return）"
+                                                 }
+                                             ]
+                               },
+    "w0302_after_return_blank.siu":  {
+                                         "exit_code":  0,
+                                         "diag_count":  1,
+                                         "warnings":  1,
+                                         "errors":  0,
+                                         "diags":  [
+                                                       {
+                                                           "code":  "SIU-W0302",
+                                                           "severity":  "warning",
+                                                           "line":  8,
+                                                           "col":  5,
+                                                           "end_line":  8,
+                                                           "end_col":  44,
+                                                           "message":  "这行代码永远不会执行（前面已经 return）"
+                                                       }
+                                                   ]
+                                     },
+    "w0302_after_return_let.siu":  {
+                                       "exit_code":  0,
+                                       "diag_count":  2,
+                                       "warnings":  2,
+                                       "errors":  0,
+                                       "diags":  [
+                                                     {
+                                                         "code":  "SIU-W0302",
+                                                         "severity":  "warning",
+                                                         "line":  6,
+                                                         "col":  5,
+                                                         "end_line":  6,
+                                                         "end_col":  21,
+                                                         "message":  "这行代码永远不会执行（前面已经 return）"
+                                                     },
+                                                     {
+                                                         "code":  "SIU-W0302",
+                                                         "severity":  "warning",
+                                                         "line":  7,
+                                                         "col":  5,
+                                                         "end_line":  7,
+                                                         "end_col":  20,
+                                                         "message":  "这行代码永远不会执行（前面已经 return）"
+                                                     }
+                                                 ]
+                                   },
+    "w0302_after_while.siu":  {
+                                  "exit_code":  0,
+                                  "diag_count":  0,
+                                  "warnings":  0,
+                                  "errors":  0,
+                                  "diags":  [
+
+                                            ]
+                              },
+    "w0302_both_branches_return.siu":  {
+                                           "exit_code":  0,
+                                           "diag_count":  0,
+                                           "warnings":  0,
+                                           "errors":  0,
+                                           "diags":  [
+
+                                                     ]
+                                       },
+    "w0302_nested_block_return.siu":  {
+                                          "exit_code":  0,
+                                          "diag_count":  1,
+                                          "warnings":  1,
+                                          "errors":  0,
+                                          "diags":  [
+                                                        {
+                                                            "code":  "SIU-W0302",
+                                                            "severity":  "warning",
+                                                            "line":  7,
+                                                            "col":  9,
+                                                            "end_line":  7,
+                                                            "end_col":  41,
+                                                            "message":  "这行代码永远不会执行（前面已经 return）"
+                                                        }
+                                                    ]
+                                      },
+    "w0302_no_return.siu":  {
+                                "exit_code":  0,
+                                "diag_count":  0,
+                                "warnings":  0,
+                                "errors":  0,
+                                "diags":  [
+
+                                          ]
+                            },
+    "w0302_top_level_return.siu":  {
+                                       "exit_code":  65,
+                                       "diag_count":  1,
+                                       "warnings":  0,
+                                       "errors":  1,
+                                       "diags":  [
+                                                     {
+                                                         "code":  "SIU-E0305",
+                                                         "severity":  "error",
+                                                         "line":  5,
+                                                         "col":  1,
+                                                         "end_line":  5,
+                                                         "end_col":  9,
+                                                         "message":  "“return” 只能出现在函数里"
+                                                     }
+                                                 ]
+                                   },
+    "w0302_while_return.siu":  {
+                                   "exit_code":  0,
+                                   "diag_count":  1,
+                                   "warnings":  1,
+                                   "errors":  0,
+                                   "diags":  [
+                                                 {
+                                                     "code":  "SIU-W0302",
+                                                     "severity":  "warning",
+                                                     "line":  7,
+                                                     "col":  9,
+                                                     "end_line":  7,
+                                                     "end_col":  44,
+                                                     "message":  "这行代码永远不会执行（前面已经 return）"
+                                                 }
+                                             ]
+                               },
+    "w0303_no_shadow.siu":  {
+                                "exit_code":  0,
+                                "diag_count":  0,
+                                "warnings":  0,
+                                "errors":  0,
+                                "diags":  [
+
+                                          ]
+                            },
+    "w0303_shadow.siu":  {
+                             "exit_code":  0,
+                             "diag_count":  1,
+                             "warnings":  1,
+                             "errors":  0,
+                             "diags":  [
+                                           {
+                                               "code":  "SIU-W0303",
+                                               "severity":  "warning",
+                                               "line":  8,
+                                               "col":  9,
+                                               "end_line":  8,
+                                               "end_col":  18,
+                                               "message":  "“x” 遮蔽了外层的同名变量"
+                                           }
+                                       ]
+                         },
+    "w0303_shadow_param.siu":  {
+                                   "exit_code":  0,
+                                   "diag_count":  2,
+                                   "warnings":  2,
+                                   "errors":  0,
+                                   "diags":  [
+                                                 {
+                                                     "code":  "SIU-W0301",
+                                                     "severity":  "warning",
+                                                     "line":  6,
+                                                     "col":  6,
+                                                     "end_line":  6,
+                                                     "end_col":  7,
+                                                     "message":  "变量 “x” 声明后从未使用"
+                                                 },
+                                                 {
+                                                     "code":  "SIU-W0303",
+                                                     "severity":  "warning",
+                                                     "line":  7,
+                                                     "col":  5,
+                                                     "end_line":  7,
+                                                     "end_col":  14,
+                                                     "message":  "“x” 遮蔽了外层的同名变量"
+                                                 }
+                                             ]
+                               }
+}

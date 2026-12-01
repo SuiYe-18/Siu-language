@@ -1,0 +1,3 @@
+// EXPECT: SIU-E0304 (continue 不在循环)  PHASE: resolve  EXIT: 65
+// 触发要点：模块顶层直接写 continue
+continue

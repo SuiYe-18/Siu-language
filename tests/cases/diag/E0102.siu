@@ -1,0 +1,4 @@
+// EXPECT: SIU-E0102 (字符串未闭合)  PHASE: lex  EXIT: 65
+// 触发要点：字符串开了引号但行内没有结束引号
+let s = "未闭合的字符串
+println(s)

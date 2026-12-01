@@ -1,0 +1,4 @@
+// EXPECT: SIU-E0517 (非有限值不能转 int)  PHASE: runtime  EXIT: 70
+// 触发要点：float 值 1e30 有限但远超 int64 范围，int() 拒绝
+let big = 100000000000000000000000000000.0
+println(int(big))

@@ -1,0 +1,4 @@
+// EXPECT: SIU-E0313 (write_bytes 字节值越界)  PHASE: runtime  EXIT: 70
+// 触发要点：bytes 列表中第 0 个元素 = 256，超出 0..255
+import fs
+fs.write_bytes("build/d0313.bin", [256])

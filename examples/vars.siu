@@ -1,0 +1,10 @@
+// examples/vars.siu —— 变量、算术与比较
+let a = 2
+let b = 3
+let sum = a + b
+let ratio = a / b
+println("sum = " .. str(sum))
+println("ratio = " .. str(ratio))
+println("a < b = " .. str(a < b))
+println("a == b = " .. str(a == b))
+println("1 == 1.0 -> " .. str(1 == 1.0))

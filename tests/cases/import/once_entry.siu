@@ -1,0 +1,9 @@
+// tests/cases/import/once_entry.siu —— 两处 import 同一模块，模块体只执行一次
+import "once_left.siu" as l
+import "once_right.siu" as r
+import "once_mod.siu" as m
+
+println("left = " .. str(l.left()))
+println("right = " .. str(r.right()))
+println("same = " .. str(l.left() + r.right()))
+println("val = " .. str(m.val()))

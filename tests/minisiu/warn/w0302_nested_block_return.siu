@@ -1,0 +1,11 @@
+// W0302: return inside an if-block, then another statement in the SAME
+// if-block. The outer statement after the if is reachable.
+// Expect stage0: W0302 only on the inner println, NOT on the outer one.
+fn f(a) {
+    if a > 0 {
+        return 1
+        println("unreachable inside if")
+    }
+    println("after if, reachable")
+}
+println(f(1))
