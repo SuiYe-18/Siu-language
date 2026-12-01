@@ -1,0 +1,84 @@
+// tests/resolver/closures.siu — 闭包捕获六项（a~f），全部断言具体值
+// (a) 计数器工厂：3 个独立实例互不干扰
+fn counter() {
+    let n = 0
+    return fn () {
+        n = n + 1
+        return n
+    }
+}
+let c1 = counter()
+let c2 = counter()
+let c3 = counter()
+assert(c1() == 1, "a: c1 first")
+assert(c1() == 2, "a: c1 second")
+assert(c2() == 1, "a: c2 independent")
+assert(c1() == 3, "a: c1 third after c2")
+assert(c2() == 2, "a: c2 second")
+assert(c3() == 1, "a: c3 fresh instance")
+assert(c3() == 2, "a: c3 second")
+assert(c1() == 4, "a: c1 untouched by c2/c3")
+
+// (b) 循环内创建函数列表，各自捕获不同值
+//     用工厂函数在每次调用时生成新帧，闭包捕获该帧形参（按引用、跨帧存活）。
+fn mkcell(x) {
+    return fn () { return x }
+}
+let cells = [nil, nil, nil]
+for i in range(0, 3) {
+    cells[i] = mkcell(i)
+}
+assert(cells[0]() == 0, "b: cell0 = 0")
+assert(cells[1]() == 1, "b: cell1 = 1")
+assert(cells[2]() == 2, "b: cell2 = 2")
+
+// (c) 嵌套两层闭包：最内层同时捕获外层两层的变量
+let outer = fn () {
+    let x = 1
+    let inner = fn () {
+        let y = 10
+        return fn () { return x + y }
+    }
+    return inner
+}
+let deep = outer()()
+assert(deep() == 11, "c: nested two-level = 11")
+
+// (d) 按引用捕获：闭包创建后外层变量被修改，闭包可见
+let shared = 1
+let reader = fn () { return shared }
+assert(reader() == 1, "d: initial capture")
+shared = 99
+assert(reader() == 99, "d: sees outer mutation by reference")
+// 反向：内层闭包修改外层 let，外层也可见（Lua upvalue 语义）
+let acc = fn () {
+    let total = 0
+    return fn (v) {
+        total = total + v
+        return total
+    }
+}
+let add = acc()
+assert(add(10) == 10, "d: accumulator 10")
+assert(add(5) == 15, "d: accumulator 15")
+assert(add(7) == 22, "d: accumulator 22")
+
+// (e) 捕获的变量在外层作用域结束后仍可用
+fn lifeline() {
+    let secret = "survived"
+    return fn () { return secret }
+}
+let kept = lifeline()
+assert(kept() == "survived", "e: upvalue outlives outer frame")
+
+// (f) 递归闭包（let 先声明占位，RHS 闭包才能引用到自己）
+let fact = fn (n) {
+    if n <= 1 {
+        return 1
+    }
+    return n * fact(n - 1)
+}
+assert(fact(5) == 120, "f: fact(5) = 120")
+assert(fact(10) == 3628800, "f: fact(10) = 3628800")
+
+println("closures: all 6 cases OK")

@@ -1,0 +1,7 @@
+import str as sm
+fn f(c) {
+  let v = ""
+  if c == 110 { v = v .. sm.chr(10) } else if c == 116 { v = v .. sm.chr(9) } else if c == 114 { v = v .. sm.chr(13) } else if c == 48 { v = v .. sm.chr(0) } else if c == 34 { v = v .. sm.chr(34) } else if c == 39 { v = v .. sm.chr(39) } else if c == 92 { v = v .. sm.chr(92) } else { v = v .. sm.chr(c) }
+  return v
+}
+println(str(len(f(65))))

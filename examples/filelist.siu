@@ -1,0 +1,18 @@
+// filelist.siu — walk a directory and count files by extension.
+import fs
+import str as s
+
+let dir = "docs"
+let all = 0
+let markdown = 0
+
+for name in fs.list_dir(dir) {
+    all = all + 1
+    if s.ends_with(name, ".md") {
+        markdown = markdown + 1
+    }
+}
+
+println("dir = " .. dir)
+println("entries = " .. str(all))
+println("markdown = " .. str(markdown))

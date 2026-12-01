@@ -1,0 +1,15 @@
+// CL2: 循环内创建闭包，各捕获各值（工厂函数每次调用产生独立帧/独立上值单元格）
+import list
+fn make_getter(v) {
+    fn get() {
+        return v
+    }
+    return get
+}
+let fns = []
+for i in range(0, 3) {
+    list.push(fns, make_getter(i))
+}
+println(fns[0]())
+println(fns[1]())
+println(fns[2]())

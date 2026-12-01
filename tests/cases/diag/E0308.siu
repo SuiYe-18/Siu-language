@@ -1,0 +1,5 @@
+// EXPECT: SIU-E0308 (export 目标非法)  PHASE: resolve  EXIT: 65
+// 触发要点：export 后面跟非 fn/let（这里是表达式语句）。
+// parser 不再先发 E0202，而是照常解析该语句并包成 N_EXPORT；
+// resolver 在 N_EXPORT 分支（非 fn/let）报 E0308，且不递归进 inner，无连锁错误。
+export 1

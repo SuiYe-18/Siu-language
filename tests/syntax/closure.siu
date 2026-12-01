@@ -1,0 +1,18 @@
+// 闭包（docs/02 §5）：匿名 fn + 按引用捕获外层 let
+fn counter() {
+  let n = 0
+  return fn () {
+    n = n + 1
+    return n
+  }
+}
+let c = counter()
+assert(c() == 1, "闭包第 1 次 == 1")
+assert(c() == 2, "闭包第 2 次 == 2")
+assert(c() == 3, "闭包第 3 次 == 3")
+
+// 立即调用风格的匿名函数
+let double = fn(x) { return x * 2 }
+assert(double(21) == 42, "匿名函数值")
+
+println("closure OK")

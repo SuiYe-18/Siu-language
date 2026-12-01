@@ -1,0 +1,5 @@
+// EXPECT: SIU-E0510 (条件不是 bool)  PHASE: runtime  EXIT: 70
+// 触发要点：if 的条件是 int 而不是 bool
+if 1 {
+    println("yes")
+}

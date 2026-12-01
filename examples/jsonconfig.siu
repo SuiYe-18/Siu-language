@@ -1,0 +1,10 @@
+// jsonconfig.siu — read a JSON config file and print a few fields.
+import json
+import fs
+
+let cfg = json.parse(fs.read_text("examples/config.json"))
+
+println("app = " .. cfg.app)
+println("port = " .. str(cfg.port))
+println("debug = " .. str(cfg.debug))
+println("tags = " .. str(cfg.tags))

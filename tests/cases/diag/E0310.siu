@@ -1,0 +1,4 @@
+// EXPECT: SIU-E0310 (访问未导出名)  PHASE: resolve  EXIT: 65
+// 触发要点：引入 examples/lib/mathx.siu 并访问其未导出的 secret()（复用 bad_export.siu 夹具）
+import "../../../examples/lib/mathx.siu" as mx
+println(mx.secret())

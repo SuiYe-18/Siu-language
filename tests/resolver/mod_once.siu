@@ -1,0 +1,10 @@
+// tests/resolver/mod_once.siu — 同一模块被多个入口/多条路径引入，模块体只执行一次
+// 驱动断言由 run_resolver.ps1 完成：stdout 中 ONCE_MOD_INIT_MARKER 恰好出现 1 次。
+import "mods/once_a.siu" as A
+import "mods/once_b.siu" as B
+import "mods/once_mod.siu" as M
+
+assert(A.aval() == 124, "once_a sees val+1")
+assert(B.bval() == 133, "once_b sees val+10")
+assert(M.val() == 123, "once_mod direct val")
+println("mod_once: values OK")

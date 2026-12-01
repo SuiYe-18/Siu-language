@@ -1,0 +1,25 @@
+// 运算符优先级与结合性（docs/02 §4 EBNF）
+// 每个断言用"结果反推解析结构"。
+assert(1 + 2 * 3 == 7, "1+2*3 == 1+(2*3) == 7")
+assert(2 * 3 + 4 == 10, "2*3+4 == (2*3)+4 == 10")
+assert(1 - 2 - 3 == -4, "减法左结合：(1-2)-3 == -4")
+assert(10 - 6 - 2 == 2, "减法左结合：(10-6)-2 == 2")
+// / 两侧必须同型（docs/02 §3.2），用全浮点验证 / 的左结合
+assert(10.0 / 2.0 / 5.0 == 1.0, "除法左结合：(10.0/2.0)/5.0 == 1.0")
+assert(2 * 3 % 4 == 2, "乘除同层左结合：(2*3)%4 == 2")
+assert(10 % 3 * 2 == 2, "取模同层左结合：(10%3)*2 == 2")
+// 比较低于 ==/!=
+assert(1 < 2 == true, "比较优先级高于 == ：(1<2)==true")
+assert(2 <= 2 and 3 > 1 == true, "and 低于比较：(2<=2) and ((3>1)==true)")
+// not 高于 and 高于 or
+assert(not true or false == false, "(not true) or false == false")
+assert(not (true and false) == true, "not 高于 and")
+assert((false or false and true) == false, "and 高于 or：false or (false and true) == false")
+// 一元 - 高于 *
+assert(-2 * 3 == -6, "(-2)*3 == -6")
+assert(2 * -3 == -6, "2*(-3) == -6")
+assert(- -5 == 5, "一元 - 右结合：-(-5) == 5")
+// 字符串 .. 与 + 同层（additive），左结合
+assert("a" .. "b" .. "c" == "abc", ".. 左结合")
+assert(1 + 2 == 3 and 3 - 1 == 2, "混合加减")
+println("precedence OK")

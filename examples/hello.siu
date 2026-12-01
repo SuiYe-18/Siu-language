@@ -1,0 +1,2 @@
+// examples/hello.siu —— 最小示例
+println("hello, Siu")

@@ -1,0 +1,6 @@
+// EXPECT: SIU-E0506 (参数个数不符)  PHASE: runtime  EXIT: 70
+// 触发要点：只声明 1 个形参，却传 2 个实参（E0506 属运行期 3.5 节，退出码 70）
+fn f(a) {
+    return a
+}
+println(f(1, 2))

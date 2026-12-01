@@ -1,0 +1,7 @@
+// W0302 control: function with no return at all.
+// Expect stage0: no warning, exit 0.
+fn f(a) {
+    let x = a + 1
+    println(x)
+}
+println(f(1))

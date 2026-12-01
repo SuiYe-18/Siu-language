@@ -1,0 +1,30 @@
+// tests/suite/os.siu
+// 覆盖 doc_row 129..133 —— os 模块 5 个函数
+import os
+import fs
+
+// --- doc_row 130 pid ---
+assert(os.pid() > 0, "pid > 0")
+
+// --- doc_row 131 platform ---
+let p = os.platform()
+assert(len(p) > 0, "platform non-empty")
+
+// --- doc_row 132 arch ---
+let a = os.arch()
+assert(len(a) > 0, "arch non-empty")
+
+// --- doc_row 133 run（status 对象，永不抛错）---
+let r = os.run("cmd /c echo hi")
+assert(r.ok == true, "run echo ok")
+assert(r.code == 0, "run echo code 0")
+assert(len(r.stdout) > 0, "run has stdout")
+// docs 语义：失败靠 ok/code 显式表达，ok = (code == 0)。
+let rf = os.run("cmd /c exit 5")
+assert(rf.code == 5, "run exit 5 captured as code=5")
+assert(rf.ok == false, "run exit 5 -> ok=false")
+
+// --- doc_row 129 exit（通过子进程验证：os.exit(n) 以退出码 n 结束，不打印额外内容）---
+fs.write_text("build/suite_tmp/_exit_child.siu", "import os\nos.exit(42)\n")
+let rexit = os.run("build\\siu_suite.exe run --no-warn build\\suite_tmp\\_exit_child.siu")
+assert(rexit.code == 42, "os.exit(42) child code, got=" .. str(rexit.code))

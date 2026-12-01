@@ -320,6 +320,8 @@ Hard limits are fixed and documented, not tuned per run: 1000 call depth, 65535 
 
 Numbers are dynamic. `1 == 1.0` is true, `a / b` produces a float when it doesn't divide evenly. If you want strict numeric behavior, this isn't that language.
 
+The native backend wires a subset of the standard library: the globals, plus most of `str`, `list`, `map`, `math`, `os`, `json`, `fs`, and `fmt`. Not yet on the native route: `time`, `rand`, `hash`, `re`, `env`, `path`, and a few individual functions (`list.push`, `map.from_entries`, `str.lines`, `fs.list_dir`, empty map literals `{}`). Calling any of those with `--emit=native` fails at build time with `E0405` rather than producing a broken binary — use `siu run` or `--emit=siuc` for those. See `examples\README.md` for the current per-function boundary.
+
 ---
 
 ## License

@@ -1,0 +1,4 @@
+import fs
+fs.write_text("build/_sh02.txt", "hello-selfhost")
+let s = fs.read_text("build/_sh02.txt")
+println("sh02 wrote=" .. s)

@@ -1,0 +1,6 @@
+// tests/cases/import/cyc_a.siu —— a↔b 循环引入 → E0307
+import "cyc_b.siu" as b
+
+export fn a() {
+    return 1
+}

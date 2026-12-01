@@ -1,0 +1,3 @@
+// EXPECT: SIU-E0802 (版本不支持)  PHASE: bytecode  EXIT: 70
+// 触发要点（CLI）：siu_diag run --bc build/E0802_bad.sioc（版本字节改成 99）
+println("anchor")

@@ -1,0 +1,5 @@
+// EXPECT: SIU-E0513 (不可迭代)  PHASE: runtime  EXIT: 70
+// 触发要点：for 遍历一个 int
+for x in 5 {
+    println(x)
+}

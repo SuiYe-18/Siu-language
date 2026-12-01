@@ -1,0 +1,10 @@
+// bad/exp_lib.siu — 导出两个名字，留一个未导出的
+export fn alpha() {
+    return 1
+}
+
+export let beta = 2
+
+fn not_exported() {
+    return 99
+}

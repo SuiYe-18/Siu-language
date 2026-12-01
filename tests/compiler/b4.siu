@@ -1,0 +1,9 @@
+let i = 0
+let acc = 0
+while i < 5 {
+    i = i + 1
+    if i == 3 { continue }
+    acc = acc + i
+    if acc > 10 { break }
+}
+print(acc)

@@ -1,0 +1,5 @@
+// EXPECT: SIU-E0512 (字符串不可变)  PHASE: runtime  EXIT: 70
+// 触发要点：按下标给字符串赋值
+let s = "abc"
+s[0] = "x"
+println(s)

@@ -1,0 +1,8 @@
+// W0301: top-level let whose name starts with underscore.
+// stage0 skips names starting with "_".
+// Expect stage0: NO W0301 for _tmp, exit 0.
+let _tmp = 99
+fn f() {
+    return 1
+}
+println(f())

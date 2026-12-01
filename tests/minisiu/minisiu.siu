@@ -1,0 +1,2405 @@
+// minisiu.siu — stage1 最小编译器（用 Siu 本身写成）
+//
+// 用法：siu run minisiu.siu <in.siu> <out.siuc>
+// 职责：词法 -> 递归下降解析 -> 名字解析(作用域/槽位/upvalue/boxed) -> 字节码生成
+//       -> 按 docs/05 §8 容器格式写出 header JSON + payload JSON + CRC32。
+//
+// 未覆盖清单（与 stage0 的已知差异，均不影响 stdout/退出码/诊断码）：
+//   - span 表只放 1 条占位 span（f="",1:1..1:1），所有指令 span=0；不渲染真实行列。
+//   - 不做常量池跨函数去重以外的优化；不做编译期类型检查/警告；不报 E0301/E0302 等静态错。
+//   - 续行/自动分号规则简化：按换行/; 切语句，不实现"行尾是二元运算符才续行"的精确规则。
+//   - 不解析块注释嵌套以外的边角；不支持 1. / .5 写法（语料不使用）。
+//   - header 的 created_at_utc 用固定时间戳；source_root 取入口文件目录。
+//   - map 字面量仅支持标识符/字符串键；list/map 迭代语义由 VM 提供。
+//   - import 只支持 "x.siu" 文件 与 内置模块名 两类；不做循环引入检测。
+
+import env
+import fs
+import list
+import map as mp
+import str as sm
+import time
+import os
+
+// ============ 词法 token kind ============
+let T_IDENT = 1
+let T_INT = 2
+let T_FLOAT = 3
+let T_STR = 4
+let K_LET = 10
+let K_FN = 11
+let K_IF = 12
+let K_ELSE = 13
+let K_WHILE = 14
+let K_FOR = 15
+let K_IN = 16
+let K_RETURN = 17
+let K_BREAK = 18
+let K_CONTINUE = 19
+let K_IMPORT = 20
+let K_EXPORT = 21
+let K_AS = 22
+let T_TRUE = 30
+let T_FALSE = 31
+let T_NIL = 32
+let T_AND = 33
+let T_OR = 34
+let T_NOT = 35
+let O_PLUS = 40
+let O_MINUS = 41
+let O_STAR = 42
+let O_SLASH = 43
+let O_PCT = 44
+let O_DOTDOT = 45
+let O_EQEQ = 46
+let O_NE = 47
+let O_LT = 48
+let O_LE = 49
+let O_GT = 50
+let O_GE = 51
+let O_BAND = 52
+let O_BOR = 53
+let O_BXOR = 54
+let O_BNOT = 55
+let O_SHL = 56
+let O_SHR = 57
+let O_ASSIGN = 58
+let O_LPAREN = 59
+let O_RPAREN = 60
+let O_LBRACK = 61
+let O_RBRACK = 62
+let O_LBRACE = 63
+let O_RBRACE = 64
+let O_COMMA = 65
+let O_SEMI = 66
+let O_COLON = 67
+let O_DOT = 68
+let O_BANG = 69
+let T_EOF = 70
+let T_NL = 71
+
+// opcode 常量
+let OP_HALT = 0
+let OP_CONST = 1
+let OP_LOAD_LOCAL = 2
+let OP_STORE_LOCAL = 3
+let OP_LOAD_UPVAL = 4
+let OP_STORE_UPVAL = 5
+let OP_LOAD_BUILTIN = 6
+let OP_POP = 7
+let OP_MAKE_LIST = 9
+let OP_MAKE_MAP = 10
+let OP_MAKE_CLOSURE = 11
+let OP_GET_FIELD = 12
+let OP_SET_FIELD = 13
+let OP_GET_INDEX = 14
+let OP_SET_INDEX = 15
+let OP_ADD = 16
+let OP_SUB = 17
+let OP_MUL = 18
+let OP_DIV = 19
+let OP_MOD = 20
+let OP_NEG = 21
+let OP_NOT = 22
+let OP_EQ = 23
+let OP_NE = 24
+let OP_LT = 25
+let OP_LE = 26
+let OP_GT = 27
+let OP_GE = 28
+let OP_CONCAT = 29
+let OP_JUMP = 30
+let OP_JUMP_IF_FALSE = 31
+let OP_JUMP_IF_TRUE = 32
+let OP_CALL = 33
+let OP_RETURN = 34
+let OP_RETURN_NIL = 35
+let OP_ITER_NEW = 36
+let OP_ITER_NEXT = 37
+let OP_IMPORT = 38
+let OP_CHECK_BOOL = 39
+let OP_NEWCELL = 41
+let OP_BAND = 42
+let OP_BOR = 43
+let OP_BXOR = 44
+let OP_BNOT = 45
+let OP_SHL = 46
+let OP_SHR = 47
+
+// ============ 全局编译状态 ============
+let toks = []
+let tp = 0
+let src = ""
+let chars = []
+let nsrc = 0
+
+let protos = []
+let modules = []
+let cur = nil
+let stk = 0
+let maxstk = 0
+let frameStack = []
+let breakStack = []
+let contStack = []
+let loopDepth = 0
+// ==== 缺口补齐新增全局状态 ====
+// span 表（payload.spans）：去重，指令按下标引用
+let spansList = []
+let spansTab = {}
+let curFile = ""
+// 行起始码点偏移表（lineOffs[i] = 第 i+1 行首码点偏移）
+let lineOffs = []
+// 每个码点偏移对应的行号（1 基），O(1) 查列
+let lineAtOff = []
+// 循环引入检测：加载栈
+let loadStack = []
+// 代码gen 当前指令应使用的 span 下标
+let genSpanIdx = 0
+// import 关键字 token（在 parseStmt 与 parseImportTail 间传递）
+let impTok = nil
+// 预声明新增函数
+let lineColAt = nil
+let spanIdxOff = nil
+let skipNl = nil
+let isStmtBinop = nil
+let diagErr = nil
+let warnDiag = nil
+let warnSweep = nil
+let jsonDiagMode = 0
+let fnDepthGlobal = 0
+let isIdentName = nil
+// 预声明所有顶层函数（Siu 不支持顶层 fn 前向引用/互递归）
+let isAlpha = nil
+let isDigit = nil
+let isHex = nil
+let hexVal = nil
+let builtinIndex = nil
+let keywordKind = nil
+let lexString = nil
+let lexNumber = nil
+let lex = nil
+let peek = nil
+let peekKind = nil
+let at = nil
+let eat = nil
+let expect = nil
+let parseExpr = nil
+let parseOr = nil
+let parseAnd = nil
+let parseBitor = nil
+let parseBitxor = nil
+let parseBitand = nil
+let parseNot = nil
+let parseEquality = nil
+let parseComparison = nil
+let parseShift = nil
+let parseAdditive = nil
+let parseMul = nil
+let parseUnary = nil
+let parsePostfix = nil
+let parsePrimary = nil
+let parseBlock = nil
+let parseImportTail = nil
+let parseStmt = nil
+let parseProgram = nil
+let newFrame = nil
+let declare = nil
+let pushScope = nil
+let popScope = nil
+let addUpval = nil
+let lookup = nil
+let resolveExpr = nil
+let resolveFn = nil
+let resolveBlock = nil
+let resolveStmt = nil
+let resolveModuleTop = nil
+let dirOf = nil
+let baseNameOf = nil
+let joinPath = nil
+let pushProto = nil
+let saveFrame = nil
+let restoreFrame = nil
+let stackDelta = nil
+let emit = nil
+let patch = nil
+let constKey = nil
+let addConst = nil
+let binOpcode = nil
+let genExpr = nil
+let genBlock = nil
+let genFunction = nil
+let genModuleFunction = nil
+let genStmt = nil
+let loadModule = nil
+let genModule = nil
+let hex2 = nil
+let writeJsonStr = nil
+let jsonStr = nil
+let writeConst = nil
+let writeProto = nil
+let writeModule = nil
+let crc32 = nil
+let strBytes = nil
+let u16Bytes = nil
+let u32Bytes = nil
+// ==== 性能：直接字节写出（避免 1MB 字符串二次 ord 扫描）====
+let bwByte = nil
+let bwLit = nil
+let bwHex2 = nil
+let bwJsonStr = nil
+let writeConstB = nil
+let writeProtoB = nil
+let writeModuleB = nil
+
+
+// ============ 小工具 ============
+fn isAlphaImpl(c) {
+  return (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95
+}
+fn isDigitImpl(c) {
+  return c >= 48 and c <= 57
+}
+fn isHexImpl(c) {
+  return isDigit(c) or (c >= 97 and c <= 102) or (c >= 65 and c <= 70)
+}
+fn hexValImpl(c) {
+  if c <= 57 { return c - 48 }
+  if c >= 97 { return c - 87 }
+  return c - 55
+}
+// ===== 缺口补齐：位置 / span / 诊断 助手 =====
+fn lineColAtImpl(off) {
+  let line = 1
+  if off < 0 { off = 0 }
+  if off >= len(lineAtOff) { off = len(lineAtOff) - 1 }
+  if off < 0 { off = 0 }
+  line = lineAtOff[off]
+  let col = off - lineOffs[line - 1] + 1
+  return [line, col]
+}
+fn spanIdxOffImpl(so, eo) {
+  let a = lineColAt(so)
+  let b = lineColAt(eo)
+  let key = curFile .. "|" .. str(a[0]) .. "|" .. str(a[1]) .. "|" .. str(b[0]) .. "|" .. str(b[1])
+  if mp.has(spansTab, key) { return spansTab[key] }
+  list.push(spansList, { f: curFile, l: a[0], c: a[1], el: b[0], ec: b[1] })
+  let idx = len(spansList) - 1
+  spansTab[key] = idx
+  return idx
+}
+fn isIdentNameImpl(w) {
+  if len(w) == 0 { return false }
+  let c = sm.ord(w, 0)
+  if not ((c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95) { return false }
+  let i = 1
+  while i < len(w) {
+    c = sm.ord(w, i)
+    if not ((c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95 or (c >= 48 and c <= 57)) { return false }
+    i = i + 1
+  }
+  return true
+}
+fn diagErrImpl(code, msg, so, eo, helpMsg) {
+  if jsonDiagMode == 1 {
+    let p1 = lineColAt(so)
+    let p2 = lineColAt(eo)
+    eprintln("{\"code\":\"SIU-" .. code .. "\",\"severity\":\"error\",\"message\":" .. jsonStr(msg) .. ",\"primary\":{\"line\":" .. str(p1[0]) .. ",\"column\":" .. str(p1[1]) .. ",\"end_line\":" .. str(p2[0]) .. ",\"end_column\":" .. str(p2[1]) .. "}}")
+    os.exit(65)
+  }
+  let pos = lineColAt(so)
+  eprintln("error[SIU-" .. code .. "]: " .. msg)
+  eprintln("  --> " .. curFile .. ":" .. str(pos[0]) .. ":" .. str(pos[1]))
+  if helpMsg != "" { eprintln("   = help: " .. helpMsg) }
+  os.exit(65)
+}
+fn warnDiagImpl(code, msg, so, eo) {
+  if jsonDiagMode == 1 {
+    let p1 = lineColAt(so)
+    let p2 = lineColAt(eo)
+    eprintln("{\"code\":\"SIU-" .. code .. "\",\"severity\":\"warning\",\"message\":" .. jsonStr(msg) .. ",\"primary\":{\"line\":" .. str(p1[0]) .. ",\"column\":" .. str(p1[1]) .. ",\"end_line\":" .. str(p2[0]) .. ",\"end_column\":" .. str(p2[1]) .. "}}")
+  } else {
+    let pos = lineColAt(so)
+    eprintln("warning[SIU-" .. code .. "]: " .. msg)
+    eprintln("  --> " .. curFile .. ":" .. str(pos[0]) .. ":" .. str(pos[1]))
+  }
+}
+fn warnSweepImpl(frame) {
+  let k = 0
+  while k < len(frame.decls) {
+    let d = frame.decls[k]
+    if d.chk == 1 and d.used == 0 and sm.ord(d.name, 0) != 95 {
+      warnDiag("W0301", "变量 “" .. d.name .. "” 声明后从未使用", d.so, d.eo)
+    }
+    k = k + 1
+  }
+}
+fn skipNlImpl() {
+  while toks[tp][0] == T_NL { tp = tp + 1 }
+}
+fn isStmtBinopImpl(k) {
+  if k == O_PLUS { return true }
+  if k == O_STAR { return true }
+  if k == O_SLASH { return true }
+  if k == O_PCT { return true }
+  if k == O_DOTDOT { return true }
+  if k == O_EQEQ { return true }
+  if k == O_NE { return true }
+  if k == O_LT { return true }
+  if k == O_LE { return true }
+  if k == O_GT { return true }
+  if k == O_GE { return true }
+  if k == T_AND { return true }
+  if k == T_OR { return true }
+  if k == O_BAND { return true }
+  if k == O_BOR { return true }
+  if k == O_BXOR { return true }
+  if k == O_SHL { return true }
+  if k == O_SHR { return true }
+  return false
+}
+fn builtinIndexImpl(name) {
+  // 与 src/stdlib.c g_builtins 顺序一致
+  if name == "print" { return 0 }
+  if name == "println" { return 1 }
+  if name == "eprint" { return 2 }
+  if name == "eprintln" { return 3 }
+  if name == "len" { return 4 }
+  if name == "type" { return 5 }
+  if name == "str" { return 6 }
+  if name == "int" { return 7 }
+  if name == "float" { return 8 }
+  if name == "range" { return 9 }
+  if name == "assert" { return 10 }
+  if name == "error" { return 11 }
+  return -1
+}
+fn keywordKindImpl(w) {
+  if w == "let" { return K_LET }
+  if w == "fn" { return K_FN }
+  if w == "if" { return K_IF }
+  if w == "else" { return K_ELSE }
+  if w == "while" { return K_WHILE }
+  if w == "for" { return K_FOR }
+  if w == "in" { return K_IN }
+  if w == "return" { return K_RETURN }
+  if w == "break" { return K_BREAK }
+  if w == "continue" { return K_CONTINUE }
+  if w == "import" { return K_IMPORT }
+  if w == "export" { return K_EXPORT }
+  if w == "as" { return K_AS }
+  if w == "true" { return T_TRUE }
+  if w == "false" { return T_FALSE }
+  if w == "nil" { return T_NIL }
+  if w == "and" { return T_AND }
+  if w == "or" { return T_OR }
+  if w == "not" { return T_NOT }
+  return T_IDENT
+}
+
+// ============ 词法分析 ============
+fn lexStringImpl(quote) {
+  let c = 0
+  let cp = 0
+  // p 已越过开引号；收集到闭引号
+  let val = ""
+  while tp < nsrc and chars[tp] != quote {
+    if chars[tp] == 92 { // backslash
+      tp = tp + 1
+      c = chars[tp]
+      if c == 110 { val = val .. sm.chr(10) } else if c == 116 { val = val .. sm.chr(9) } else if c == 114 { val = val .. sm.chr(13) } else if c == 48 { val = val .. sm.chr(0) } else if c == 34 { val = val .. sm.chr(34) } else if c == 39 { val = val .. sm.chr(39) } else if c == 92 { val = val .. sm.chr(92) } else if c == 117 {
+        tp = tp + 1 // skip {
+        cp = 0
+        while tp < nsrc and chars[tp] != 125 {
+          cp = cp * 16 + hexVal(chars[tp])
+          tp = tp + 1
+        }
+        val = val .. sm.chr(cp)
+      } else {
+        val = val .. sm.chr(c)
+      }
+      tp = tp + 1
+    } else {
+      val = val .. sm.chr(chars[tp])
+      tp = tp + 1
+    }
+  }
+  tp = tp + 1 // skip closing quote
+  return val
+}
+
+fn lexNumberImpl() {
+  let val = 0
+  let start = tp
+  let c = chars[tp]
+  // hex
+  if c == 48 and tp + 1 < nsrc and (chars[tp + 1] == 120 or chars[tp + 1] == 88) {
+    tp = tp + 2
+    val = 0
+    while tp < nsrc and isHex(chars[tp]) {
+      val = val * 16 + hexVal(chars[tp])
+      tp = tp + 1
+    }
+    list.push(toks, [T_INT, sm.substring(src, start, tp), val, start, tp])
+    return
+  }
+  // binary
+  if c == 48 and tp + 1 < nsrc and (chars[tp + 1] == 98 or chars[tp + 1] == 66) {
+    tp = tp + 2
+    val = 0
+    while tp < nsrc and (chars[tp] == 48 or chars[tp] == 49) {
+      val = val * 2 + (chars[tp] - 48)
+      tp = tp + 1
+    }
+    list.push(toks, [T_INT, sm.substring(src, start, tp), val, start, tp])
+    return
+  }
+  // decimal / float
+  let isFloat = false
+  while tp < nsrc and isDigit(chars[tp]) { tp = tp + 1 }
+  if tp < nsrc and chars[tp] == 46 {
+    if tp + 1 < nsrc and isDigit(chars[tp + 1]) {
+      isFloat = true
+      tp = tp + 1
+      while tp < nsrc and isDigit(chars[tp]) { tp = tp + 1 }
+    } else {
+      // 1. → E0104（不许静默当 int 1 + dot）
+      let numtext = sm.substring(src, start, tp + 1)
+      diagErr("E0104", "数字字面量 “" .. numtext .. "” 写法不对", start, tp + 1, "小数点后要有数字，如 1.0")
+    }
+  }
+  if tp < nsrc and (chars[tp] == 101 or chars[tp] == 69) {
+    isFloat = true
+    tp = tp + 1
+    if tp < nsrc and (chars[tp] == 43 or chars[tp] == 45) { tp = tp + 1 }
+    while tp < nsrc and isDigit(chars[tp]) { tp = tp + 1 }
+  }
+  let text = sm.substring(src, start, tp)
+  if isFloat {
+    list.push(toks, [T_FLOAT, text, float(text), start, tp])
+  } else {
+    list.push(toks, [T_INT, text, int(text), start, tp])
+  }
+}
+
+fn lexImpl() {
+  let c = 0
+  let start = 0
+  let w = 0
+  let v = 0
+  tp = 0
+  // 跳过 UTF-8 BOM（U+FEFF = 65279）
+  if nsrc > 0 and chars[0] == 65279 { tp = 1 }
+  while tp < nsrc {
+    c = chars[tp]
+    // 空白（空格/制表）
+    if c == 32 or c == 9 { tp = tp + 1; continue }
+    // 换行 → T_NL token
+    if c == 10 {
+      list.push(toks, [T_NL, "\n", 0, tp, tp + 1])
+      tp = tp + 1
+      continue
+    }
+    if c == 13 {
+      if tp + 1 < nsrc and chars[tp + 1] == 10 {
+        list.push(toks, [T_NL, "\n", 0, tp, tp + 2])
+        tp = tp + 2
+      } else {
+        list.push(toks, [T_NL, "\n", 0, tp, tp + 1])
+        tp = tp + 1
+      }
+      continue
+    }
+    // // 行注释
+    if c == 47 and tp + 1 < nsrc and chars[tp + 1] == 47 {
+      while tp < nsrc and chars[tp] != 10 { tp = tp + 1 }
+      continue
+    }
+    // # 行注释
+    if c == 35 {
+      while tp < nsrc and chars[tp] != 10 { tp = tp + 1 }
+      continue
+    }
+    // /* 块注释 */
+    if c == 47 and tp + 1 < nsrc and chars[tp + 1] == 42 {
+      tp = tp + 2
+      while tp + 1 < nsrc and not (chars[tp] == 42 and chars[tp + 1] == 47) { tp = tp + 1 }
+      tp = tp + 2
+      continue
+    }
+    // 标识符 / 关键字
+    if isAlpha(c) {
+      start = tp
+      while tp < nsrc and (isAlpha(chars[tp]) or isDigit(chars[tp])) { tp = tp + 1 }
+      w = sm.substring(src, start, tp)
+      list.push(toks, [keywordKind(w), w, 0, start, tp])
+      continue
+    }
+    // 数字
+    if isDigit(c) { lexNumber(); continue }
+    // 字符串
+    if c == 34 or c == 39 {
+      start = tp
+      tp = tp + 1
+      v = lexString(c)
+      list.push(toks, [T_STR, v, 0, start, tp])
+      continue
+    }
+    // .5 → E0104（小数点前要有数字）
+    if c == 46 and tp + 1 < nsrc and isDigit(chars[tp + 1]) {
+      diagErr("E0104", "数字字面量 “" .. sm.substring(src, tp, tp + 2) .. "” 写法不对", tp, tp + 2, "小数点前要有数字，如 0.5")
+    }
+    // 双字符运算符
+    if c == 46 and tp + 1 < nsrc and chars[tp + 1] == 46 { list.push(toks, [O_DOTDOT, "..", 0, tp, tp + 2]); tp = tp + 2; continue }
+    if c == 61 and tp + 1 < nsrc and chars[tp + 1] == 61 { list.push(toks, [O_EQEQ, "==", 0, tp, tp + 2]); tp = tp + 2; continue }
+    if c == 33 and tp + 1 < nsrc and chars[tp + 1] == 61 { list.push(toks, [O_NE, "!=", 0, tp, tp + 2]); tp = tp + 2; continue }
+    if c == 60 and tp + 1 < nsrc and chars[tp + 1] == 61 { list.push(toks, [O_LE, "<=", 0, tp, tp + 2]); tp = tp + 2; continue }
+    if c == 62 and tp + 1 < nsrc and chars[tp + 1] == 61 { list.push(toks, [O_GE, ">=", 0, tp, tp + 2]); tp = tp + 2; continue }
+    if c == 60 and tp + 1 < nsrc and chars[tp + 1] == 60 { list.push(toks, [O_SHL, "<<", 0, tp, tp + 2]); tp = tp + 2; continue }
+    if c == 62 and tp + 1 < nsrc and chars[tp + 1] == 62 { list.push(toks, [O_SHR, ">>", 0, tp, tp + 2]); tp = tp + 2; continue }
+    // 单字符
+    if c == 43 { list.push(toks, [O_PLUS, "+", 0, tp, tp + 1]); tp = tp + 1; continue }
+    if c == 45 { list.push(toks, [O_MINUS, "-", 0, tp, tp + 1]); tp = tp + 1; continue }
+    if c == 42 { list.push(toks, [O_STAR, "*", 0, tp, tp + 1]); tp = tp + 1; continue }
+    if c == 47 { list.push(toks, [O_SLASH, "/", 0, tp, tp + 1]); tp = tp + 1; continue }
+    if c == 37 { list.push(toks, [O_PCT, "%", 0, tp, tp + 1]); tp = tp + 1; continue }
+    if c == 61 { list.push(toks, [O_ASSIGN, "=", 0, tp, tp + 1]); tp = tp + 1; continue }
+    if c == 60 { list.push(toks, [O_LT, "<", 0, tp, tp + 1]); tp = tp + 1; continue }
+    if c == 62 { list.push(toks, [O_GT, ">", 0, tp, tp + 1]); tp = tp + 1; continue }
+    if c == 38 { list.push(toks, [O_BAND, "&", 0, tp, tp + 1]); tp = tp + 1; continue }
+    if c == 124 { list.push(toks, [O_BOR, "|", 0, tp, tp + 1]); tp = tp + 1; continue }
+    if c == 94 { list.push(toks, [O_BXOR, "^", 0, tp, tp + 1]); tp = tp + 1; continue }
+    if c == 126 { list.push(toks, [O_BNOT, "~", 0, tp, tp + 1]); tp = tp + 1; continue }
+    if c == 40 { list.push(toks, [O_LPAREN, "(", 0, tp, tp + 1]); tp = tp + 1; continue }
+    if c == 41 { list.push(toks, [O_RPAREN, ")", 0, tp, tp + 1]); tp = tp + 1; continue }
+    if c == 91 { list.push(toks, [O_LBRACK, "[", 0, tp, tp + 1]); tp = tp + 1; continue }
+    if c == 93 { list.push(toks, [O_RBRACK, "]", 0, tp, tp + 1]); tp = tp + 1; continue }
+    if c == 123 { list.push(toks, [O_LBRACE, "{", 0, tp, tp + 1]); tp = tp + 1; continue }
+    if c == 125 { list.push(toks, [O_RBRACE, "}", 0, tp, tp + 1]); tp = tp + 1; continue }
+    if c == 44 { list.push(toks, [O_COMMA, ",", 0, tp, tp + 1]); tp = tp + 1; continue }
+    if c == 59 { list.push(toks, [O_SEMI, ";", 0, tp, tp + 1]); tp = tp + 1; continue }
+    if c == 58 { list.push(toks, [O_COLON, ":", 0, tp, tp + 1]); tp = tp + 1; continue }
+    if c == 46 { list.push(toks, [O_DOT, ".", 0, tp, tp + 1]); tp = tp + 1; continue }
+    if c == 33 { list.push(toks, [O_BANG, "!", 0, tp, tp + 1]); tp = tp + 1; continue }
+    // 未知字符，跳过
+    tp = tp + 1
+  }
+  list.push(toks, [T_EOF, "", 0, tp, tp])
+}
+
+// ============ 解析器 ============
+fn peekImpl() { return toks[tp] }
+fn peekKindImpl() { return toks[tp][0] }
+fn atImpl(k) { return toks[tp][0] == k }
+fn eatImpl() { let t = toks[tp]; tp = tp + 1; return t }
+fn expectImpl(k) {
+  if toks[tp][0] != k { error("minisiu: 语法错误，期望 token") }
+  return eat()
+}
+
+fn parseExprImpl() { return parseOr() }
+
+fn parseOrImpl() {
+  let b = 0
+  let a = parseAnd()
+  while at(T_OR) {
+    eat()
+    skipNl()
+    b = parseAnd()
+    a = { t: "bin", op: T_OR, a: a, b: b, so: a.so, eo: b.eo }
+  }
+  return a
+}
+fn parseAndImpl() {
+  let b = 0
+  let a = parseBitor()
+  while at(T_AND) {
+    eat()
+    skipNl()
+    b = parseBitor()
+    a = { t: "bin", op: T_AND, a: a, b: b, so: a.so, eo: b.eo }
+  }
+  return a
+}
+fn parseBitorImpl() {
+  let b = 0
+  let a = parseBitxor()
+  while at(O_BOR) {
+    eat()
+    skipNl()
+    b = parseBitxor()
+    a = { t: "bin", op: O_BOR, a: a, b: b, so: a.so, eo: b.eo }
+  }
+  return a
+}
+fn parseBitxorImpl() {
+  let b = 0
+  let a = parseBitand()
+  while at(O_BXOR) {
+    eat()
+    skipNl()
+    b = parseBitand()
+    a = { t: "bin", op: O_BXOR, a: a, b: b, so: a.so, eo: b.eo }
+  }
+  return a
+}
+fn parseBitandImpl() {
+  let b = 0
+  let a = parseNot()
+  while at(O_BAND) {
+    eat()
+    skipNl()
+    b = parseNot()
+    a = { t: "bin", op: O_BAND, a: a, b: b, so: a.so, eo: b.eo }
+  }
+  return a
+}
+fn parseNotImpl() {
+  let opTok = 0
+  let a = 0
+  if at(T_NOT) or at(O_BANG) {
+    opTok = eat()
+    skipNl()
+    a = parseNot()
+    return { t: "un", op: opTok[0], a: a, so: opTok[3], eo: a.eo }
+  }
+  return parseEquality()
+}
+fn parseEqualityImpl() {
+  let op = 0
+  let b = 0
+  let a = parseComparison()
+  while at(O_EQEQ) or at(O_NE) {
+    op = eat()[0]
+    skipNl()
+    b = parseComparison()
+    a = { t: "bin", op: op, a: a, b: b, so: a.so, eo: b.eo }
+  }
+  return a
+}
+fn parseComparisonImpl() {
+  let op = 0
+  let b = 0
+  let a = parseShift()
+  while at(O_LT) or at(O_LE) or at(O_GT) or at(O_GE) {
+    op = eat()[0]
+    skipNl()
+    b = parseShift()
+    a = { t: "bin", op: op, a: a, b: b, so: a.so, eo: b.eo }
+  }
+  return a
+}
+fn parseShiftImpl() {
+  let op = 0
+  let b = 0
+  let a = parseAdditive()
+  while at(O_SHL) or at(O_SHR) {
+    op = eat()[0]
+    skipNl()
+    b = parseAdditive()
+    a = { t: "bin", op: op, a: a, b: b, so: a.so, eo: b.eo }
+  }
+  return a
+}
+fn parseAdditiveImpl() {
+  let op = 0
+  let b = 0
+  let a = parseMul()
+  while at(O_PLUS) or at(O_MINUS) or at(O_DOTDOT) {
+    op = eat()[0]
+    skipNl()
+    b = parseMul()
+    a = { t: "bin", op: op, a: a, b: b, so: a.so, eo: b.eo }
+  }
+  return a
+}
+fn parseMulImpl() {
+  let op = 0
+  let b = 0
+  let a = parseUnary()
+  while at(O_STAR) or at(O_SLASH) or at(O_PCT) {
+    op = eat()[0]
+    skipNl()
+    b = parseUnary()
+    a = { t: "bin", op: op, a: a, b: b, so: a.so, eo: b.eo }
+  }
+  return a
+}
+fn parseUnaryImpl() {
+  let opTok = 0
+  let a = 0
+  if at(O_MINUS) or at(O_BNOT) {
+    opTok = eat()
+    skipNl()
+    a = parseUnary()
+    return { t: "un", op: opTok[0], a: a, so: opTok[3], eo: a.eo }
+  }
+  return parsePostfix()
+}
+fn parsePostfixImpl() {
+  let args = 0
+  let idx = 0
+  let name = 0
+  let rp = 0
+  let e = parsePrimary()
+  while true {
+    if at(O_LPAREN) {
+      eat()
+      args = []
+      if not at(O_RPAREN) {
+        list.push(args, parseExpr())
+        while at(O_COMMA) { eat(); list.push(args, parseExpr()) }
+      }
+      rp = expect(O_RPAREN)
+      e = { t: "call", callee: e, args: args, so: e.so, eo: rp[4] }
+    } else if at(O_LBRACK) {
+      eat()
+      idx = parseExpr()
+      rp = expect(O_RBRACK)
+      e = { t: "idx", obj: e, key: idx, so: e.so, eo: rp[4] }
+    } else if at(O_DOT) {
+      eat()
+      let nm = expect(T_IDENT)
+      e = { t: "field", obj: e, name: nm[1], so: e.so, eo: nm[4] }
+    } else {
+      break
+    }
+  }
+  return e
+}
+fn parsePrimaryImpl() {
+  let v = 0
+  let name = 0
+  let e = 0
+  let items = 0
+  let kt = 0
+  let kn = 0
+  let kv = 0
+  let kt2 = 0
+  let kn2 = 0
+  let kv2 = 0
+  let params = 0
+  let body = 0
+  let tok = 0
+  let lp = 0
+  let rp = 0
+  let pspans2 = []
+  let k = peekKind()
+  if k == T_INT {
+    tok = eat()
+    return { t: "lit", lit: { t: "int", v: tok[2] }, so: tok[3], eo: tok[4] }
+  }
+  if k == T_FLOAT {
+    tok = eat()
+    return { t: "lit", lit: { t: "float", v: tok[2] }, so: tok[3], eo: tok[4] }
+  }
+  if k == T_STR {
+    tok = eat()
+    return { t: "lit", lit: { t: "str", v: tok[1] }, so: tok[3], eo: tok[4] }
+  }
+  if k == T_TRUE { tok = eat(); return { t: "lit", lit: { t: "bool", v: true }, so: tok[3], eo: tok[4] } }
+  if k == T_FALSE { tok = eat(); return { t: "lit", lit: { t: "bool", v: false }, so: tok[3], eo: tok[4] } }
+  if k == T_NIL { tok = eat(); return { t: "lit", lit: { t: "nil" }, so: tok[3], eo: tok[4] } }
+  if k == T_IDENT {
+    tok = eat()
+    return { t: "ident", name: tok[1], sk: "", si: 0, so: tok[3], eo: tok[4] }
+  }
+  if k == O_LPAREN {
+    lp = eat()
+    e = parseExpr()
+    rp = expect(O_RPAREN)
+    e.so = lp[3]
+    e.eo = rp[4]
+    return e
+  }
+  if k == O_LBRACK {
+    lp = eat()
+    skipNl()
+    items = []
+    if not at(O_RBRACK) {
+      list.push(items, parseExpr())
+      while at(O_COMMA) {
+        eat()
+        skipNl()
+        if not at(O_RBRACK) { list.push(items, parseExpr()) }
+      }
+    }
+    skipNl()
+    rp = expect(O_RBRACK)
+    return { t: "list", items: items, so: lp[3], eo: rp[4] }
+  }
+  if k == O_LBRACE {
+    lp = eat()
+    skipNl()
+    items = []
+    if not at(O_RBRACE) {
+      // entry: key (IDENT or STR) ":" value
+      kt = peekKind()
+      if kt == T_IDENT {
+        let ktok = eat()
+        kn = ktok[1]
+        expect(O_COLON)
+        list.push(items, { t: "lit", lit: { t: "str", v: kn }, so: ktok[3], eo: ktok[4] })
+        list.push(items, parseExpr())
+      } else {
+        let ktok = eat()
+        kv = ktok[1]
+        expect(O_COLON)
+        list.push(items, { t: "lit", lit: { t: "str", v: kv }, so: ktok[3], eo: ktok[4] })
+        list.push(items, parseExpr())
+      }
+      while at(O_COMMA) {
+        eat()
+        skipNl()
+        if not at(O_RBRACE) {
+          kt2 = peekKind()
+          if kt2 == T_IDENT {
+            let ktok2 = eat()
+            kn2 = ktok2[1]
+            expect(O_COLON)
+            list.push(items, { t: "lit", lit: { t: "str", v: kn2 }, so: ktok2[3], eo: ktok2[4] })
+            list.push(items, parseExpr())
+          } else {
+            let ktok2 = eat()
+            kv2 = ktok2[1]
+            expect(O_COLON)
+            list.push(items, { t: "lit", lit: { t: "str", v: kv2 }, so: ktok2[3], eo: ktok2[4] })
+            list.push(items, parseExpr())
+          }
+        }
+      }
+    }
+    skipNl()
+    rp = expect(O_RBRACE)
+    return { t: "map", items: items, so: lp[3], eo: rp[4] }
+  }
+  if k == K_FN {
+    let fntok = eat()
+    expect(O_LPAREN)
+    params = []
+    pspans2 = []
+    if not at(O_RPAREN) {
+      let pt0 = eat()
+      list.push(params, pt0[1])
+      list.push(pspans2, { so: pt0[3], eo: pt0[4] })
+      while at(O_COMMA) {
+        eat()
+        let pt1 = eat()
+        list.push(params, pt1[1])
+        list.push(pspans2, { so: pt1[3], eo: pt1[4] })
+      }
+    }
+    expect(O_RPAREN)
+    skipNl()
+    body = parseBlock()
+    return { t: "fn", name: "", params: params, pspans: pspans2, body: body, slot: -1, fninfo: nil, isexp: false, so: fntok[3], eo: body.eo }
+  }
+  error("minisiu: 无法解析表达式")
+}
+fn parseBlockImpl() {
+  let lp = expect(O_LBRACE)
+  let stmts = []
+  while true {
+    skipNl()
+    if at(O_RBRACE) or at(T_EOF) { break }
+    if isStmtBinop(peekKind()) {
+      let t = eat()
+      diagErr("E0210", "语句不能以 “" .. t[1] .. "” 开头", t[3], t[4], "把 “" .. t[1] .. "” 移到上一行行尾，或合并成一条语句")
+    }
+    list.push(stmts, parseStmt())
+    if at(O_SEMI) { eat() }
+  }
+  let rp = expect(O_RBRACE)
+  return { t: "block", stmts: stmts, so: lp[3], eo: rp[4] }
+}
+fn parseImportTailImpl() {
+  let p = 0
+  let mn = 0
+  // 已吃过 import（impTok 由 parseStmt 传入）
+  let node = { t: "import", modName: "", path: "", resolved: "", asName: "", slot: -1, so: impTok[3], eo: impTok[4] }
+  if peekKind() == T_STR {
+    p = eat()
+    node.path = p[1]
+    node.eo = p[4]
+  } else {
+    mn = expect(T_IDENT)
+    node.modName = mn[1]
+    node.eo = mn[4]
+  }
+  if at(K_AS) {
+    let astTok = eat()
+    let an = expect(T_IDENT)
+    node.asName = an[1]
+    node.eo = an[4]
+  }
+  return node
+}
+fn parseStmtImpl() {
+  let name = 0
+  let v = 0
+  let params = 0
+  let body = 0
+  let cond = 0
+  let thenb = 0
+  let els = 0
+  let varname = 0
+  let iter = 0
+  let inner = 0
+  let kw = 0
+  let pspans = 0
+  let k = peekKind()
+  if k == K_LET {
+    kw = eat()
+    name = expect(T_IDENT)[1]
+    expect(O_ASSIGN)
+    v = parseExpr()
+    return { t: "let", name: name, value: v, slot: -1, isexp: false, so: kw[3], eo: v.eo }
+  }
+  if k == K_FN {
+    kw = eat()
+    name = expect(T_IDENT)[1]
+    expect(O_LPAREN)
+    params = []
+    pspans = []
+    if not at(O_RPAREN) {
+      let pt0 = eat()
+      list.push(params, pt0[1])
+      list.push(pspans, { so: pt0[3], eo: pt0[4] })
+      while at(O_COMMA) {
+        eat()
+        let pt1 = eat()
+        list.push(params, pt1[1])
+        list.push(pspans, { so: pt1[3], eo: pt1[4] })
+      }
+    }
+    expect(O_RPAREN)
+    skipNl()
+    body = parseBlock()
+    return { t: "fn", name: name, params: params, pspans: pspans, body: body, slot: -1, fninfo: nil, isexp: false, so: kw[3], eo: body.eo }
+  }
+  if k == K_IF {
+    kw = eat()
+    cond = parseExpr()
+    skipNl()
+    thenb = parseBlock()
+    els = nil
+    skipNl()
+    if at(K_ELSE) {
+      eat()
+      skipNl()
+      if at(K_IF) {
+        let innerIf = parseStmt()
+        els = { t: "block", stmts: [innerIf], so: innerIf.so, eo: innerIf.eo }
+      } else {
+        els = parseBlock()
+      }
+    }
+    return { t: "if", cond: cond, then: thenb, els: els, so: kw[3], eo: thenb.eo }
+  }
+  if k == K_WHILE {
+    kw = eat()
+    cond = parseExpr()
+    skipNl()
+    body = parseBlock()
+    return { t: "while", cond: cond, body: body, so: kw[3], eo: body.eo }
+  }
+  if k == K_FOR {
+    kw = eat()
+    varname = expect(T_IDENT)[1]
+    expect(K_IN)
+    iter = parseExpr()
+    skipNl()
+    body = parseBlock()
+    return { t: "for", var: varname, iter: iter, body: body, slot: -1, so: kw[3], eo: body.eo }
+  }
+  if k == K_RETURN {
+    kw = eat()
+    v = nil
+    if not at(O_SEMI) and not at(O_RBRACE) and not at(T_EOF) and not at(T_NL) { v = parseExpr() }
+    let eo = kw[4]
+    if v != nil { eo = v.eo }
+    return { t: "return", value: v, so: kw[3], eo: eo }
+  }
+  if k == K_BREAK { kw = eat(); return { t: "break", so: kw[3], eo: kw[4] } }
+  if k == K_CONTINUE { kw = eat(); return { t: "continue", so: kw[3], eo: kw[4] } }
+  if k == K_IMPORT { impTok = eat(); return parseImportTail() }
+  if k == K_EXPORT {
+    kw = eat()
+    inner = parseStmt()
+    inner.isexp = true
+    inner.so = kw[3]
+    return inner
+  }
+  if k == O_LBRACE {
+    return parseBlock()
+  }
+  // 表达式语句 / 赋值
+  let e = parseExpr()
+  if at(O_ASSIGN) {
+    let eq = eat()
+    v = parseExpr()
+    return { t: "assign", target: e, value: v, so: e.so, eo: v.eo }
+  }
+  return { t: "estmt", expr: e, so: e.so, eo: e.eo }
+}
+fn parseProgramImpl() {
+  let stmts = []
+  while true {
+    skipNl()
+    if at(T_EOF) { break }
+    if isStmtBinop(peekKind()) {
+      let t = eat()
+      diagErr("E0210", "语句不能以 “" .. t[1] .. "” 开头", t[3], t[4], "把 “" .. t[1] .. "” 移到上一行行尾，或合并成一条语句")
+    }
+    list.push(stmts, parseStmt())
+    if at(O_SEMI) { eat() }
+  }
+  return { t: "block", stmts: stmts }
+}
+
+// ============ 名字解析 ============
+// frame: {parent, scopes:[map], nextSlot, upvals:[{fl,idx}], boxed:[0/1]}
+let curModExports = []
+
+fn newFrameImpl(parent) {
+  return { parent: parent, scopes: [{}], nextSlot: 0, upvals: [], boxed: [], decls: [], isMod: 0 }
+}
+fn declareImpl(frame, name, so, eo, checkable) {
+  let slot = frame.nextSlot
+  frame.nextSlot = frame.nextSlot + 1
+  list.push(frame.boxed, 0)
+  frame.scopes[len(frame.scopes) - 1][name] = slot
+  list.push(frame.decls, { name: name, used: 0, so: so, eo: eo, chk: checkable })
+  return slot
+}
+fn pushScopeImpl(frame) { list.push(frame.scopes, {}) }
+fn popScopeImpl(frame) { list.pop(frame.scopes) }
+
+fn addUpvalImpl(frame, fl, idx) {
+  let i = 0
+  while i < len(frame.upvals) {
+    if frame.upvals[i].fl == fl and frame.upvals[i].index == idx { return i }
+    i = i + 1
+  }
+  list.push(frame.upvals, { fl: fl, index: idx })
+  return len(frame.upvals) - 1
+}
+
+fn lookupImpl(frame, name) {
+  let r = 0
+  let uv = 0
+  let uv2 = 0
+  // 本函数内作用域
+  let si = len(frame.scopes) - 1
+  while si >= 0 {
+    if mp.has(frame.scopes[si], name) {
+      let found = frame.scopes[si][name]
+      frame.decls[found].used = 1
+      return { kind: "local", idx: found }
+    }
+    si = si - 1
+  }
+  if frame.parent != nil {
+    r = lookup(frame.parent, name)
+    if r.kind == "local" {
+      frame.parent.boxed[r.idx] = 1
+      frame.parent.decls[r.idx].used = 1
+      uv = addUpval(frame, true, r.idx)
+      return { kind: "upval", idx: uv }
+    }
+    if r.kind == "upval" {
+      uv2 = addUpval(frame, false, r.idx)
+      return { kind: "upval", idx: uv2 }
+    }
+    return r
+  }
+  let bi = builtinIndex(name)
+  if bi >= 0 { return { kind: "builtin", idx: bi } }
+  return { kind: "unresolved", idx: 0 }
+}
+
+fn resolveExprImpl(frame, e) {
+  let r = 0
+  let i = 0
+  if e == nil { return }
+  if e.t == "ident" {
+    r = lookup(frame, e.name)
+    e.sk = r.kind
+    e.si = r.idx
+    return
+  }
+  if e.t == "lit" { return }
+  if e.t == "bin" {
+    resolveExpr(frame, e.a)
+    resolveExpr(frame, e.b)
+    return
+  }
+  if e.t == "un" {
+    resolveExpr(frame, e.a)
+    return
+  }
+  if e.t == "call" {
+    resolveExpr(frame, e.callee)
+    i = 0
+    while i < len(e.args) {
+      resolveExpr(frame, e.args[i])
+      i = i + 1
+    }
+    return
+  }
+  if e.t == "idx" {
+    resolveExpr(frame, e.obj)
+    resolveExpr(frame, e.key)
+    return
+  }
+  if e.t == "field" {
+    resolveExpr(frame, e.obj)
+    return
+  }
+  if e.t == "list" or e.t == "map" {
+    i = 0
+    while i < len(e.items) {
+      resolveExpr(frame, e.items[i])
+      i = i + 1
+    }
+    return
+  }
+  if e.t == "fn" {
+    resolveFn(frame, e)
+    return
+  }
+}
+
+fn resolveFnImpl(parent, fnnode) {
+  let slot = 0
+  let frame = newFrame(parent)
+  let i = 0
+  fnDepthGlobal = fnDepthGlobal + 1
+  while i < len(fnnode.params) {
+    slot = declare(frame, fnnode.params[i], fnnode.pspans[i].so, fnnode.pspans[i].eo, 1)
+    i = i + 1
+  }
+  resolveBlock(frame, fnnode.body)
+  fnDepthGlobal = fnDepthGlobal - 1
+  warnSweep(frame)
+  fnnode.fninfo = {
+    nparams: len(fnnode.params),
+    nlocals: frame.nextSlot,
+    upvals: frame.upvals,
+    boxed: frame.boxed
+  }
+}
+
+fn resolveBlockImpl(frame, b) {
+  pushScope(frame)
+  let seen = 0
+  let i = 0
+  while i < len(b.stmts) {
+    if seen == 1 {
+      warnDiag("W0302", "这行代码永远不会执行（前面已经 return）", b.stmts[i].so, b.stmts[i].eo)
+    }
+    resolveStmt(frame, b.stmts[i])
+    if b.stmts[i].t == "return" { seen = 1 }
+    i = i + 1
+  }
+  popScope(frame)
+}
+
+fn resolveStmtImpl(frame, s) {
+  let slot = 0
+  let bound = 0
+  let chk = 0
+  let si = 0
+  let nsc = 0
+  if s.t == "let" {
+    chk = 0
+    if frame.isMod == 1 and s.isexp == false { chk = 1 }
+    slot = declare(frame, s.name, s.so, s.eo, chk)
+    s.slot = slot
+    nsc = len(frame.scopes)
+    si = 0
+    while si < nsc - 1 {
+      if mp.has(frame.scopes[si], s.name) {
+        warnDiag("W0303", "“" .. s.name .. "” 遮蔽了外层的同名变量", s.so, s.eo)
+      }
+      si = si + 1
+    }
+    resolveExpr(frame, s.value)
+    if s.isexp { list.push(curModExports, { name: s.name, slot: slot }) }
+    return
+  }
+  if s.t == "fn" {
+    chk = 0
+    if frame.isMod == 1 and s.isexp == false { chk = 1 }
+    slot = declare(frame, s.name, s.so, s.eo, chk)
+    s.slot = slot
+    resolveFn(frame, s)
+    if s.isexp { list.push(curModExports, { name: s.name, slot: slot }) }
+    return
+  }
+  if s.t == "block" {
+    resolveBlock(frame, s)
+    return
+  }
+  if s.t == "if" {
+    resolveExpr(frame, s.cond)
+    resolveBlock(frame, s.then)
+    if s.els != nil {
+      if s.els.t == "block" { resolveBlock(frame, s.els) } else { resolveStmt(frame, s.els) }
+    }
+    return
+  }
+  if s.t == "while" {
+    resolveExpr(frame, s.cond)
+    resolveBlock(frame, s.body)
+    return
+  }
+  if s.t == "for" {
+    pushScope(frame)
+    slot = declare(frame, s.var, 0, 0, 0)
+    s.slot = slot
+    resolveExpr(frame, s.iter)
+    resolveBlock(frame, s.body)
+    popScope(frame)
+    return
+  }
+  if s.t == "return" {
+    if fnDepthGlobal == 0 {
+      diagErr("E0305", "“return” 只能出现在函数里", s.so, s.eo, "把 return 移进函数体里")
+    }
+    resolveExpr(frame, s.value)
+    return
+  }
+  if s.t == "break" or s.t == "continue" { return }
+  if s.t == "import" {
+    bound = s.asName
+    if s.path != "" {
+      // 文件型引入：无 as 时按文件名 stem 绑定（对齐 stage0 探针：circular 无 as 仍加载并检测环）
+      if bound == "" {
+        bound = baseNameOf(s.path)
+        if not isIdentName(bound) {
+          diagErr("E0306", "引入名 “" .. bound .. "” 不是合法标识符", s.so, s.eo, "用 as 显式指定一个合法绑定名，例如 import \"x.siu\" as x")
+        }
+      }
+    } else {
+      // 内置模块引入：无 as 时绑定模块名本身
+      if bound == "" { bound = s.modName }
+    }
+    // 与当前作用域已有声明冲突 → E0312
+    let innermost = frame.scopes[len(frame.scopes) - 1]
+    if mp.has(innermost, bound) {
+      diagErr("E0312", "引入名 “" .. bound .. "” 与已有声明冲突", s.so, s.eo, "换一个 as 名字")
+    }
+    slot = declare(frame, bound, s.so, s.eo, 0)
+    s.slot = slot
+    return
+  }
+  if s.t == "assign" {
+    resolveExpr(frame, s.target)
+    resolveExpr(frame, s.value)
+    return
+  }
+  if s.t == "estmt" {
+    resolveExpr(frame, s.expr)
+    return
+  }
+}
+
+fn resolveModuleTopImpl(mod) {
+  curModExports = []
+  curFile = mod.path
+  lineOffs = mod.lineOffs
+  lineAtOff = mod.lineAtOff
+  let frame = newFrame(nil)
+  frame.isMod = 1
+  resolveBlock(frame, mod.ast)
+  warnSweep(frame)
+  mod.exports = curModExports
+  mod.fninfo = {
+    nparams: 0,
+    nlocals: frame.nextSlot,
+    upvals: frame.upvals,
+    boxed: frame.boxed
+  }
+  mod.ast.fninfo = mod.fninfo
+}
+
+// ============ 路径工具 ============
+fn dirOfImpl(p) {
+  let c = 0
+  let i = len(p) - 1
+  while i >= 0 {
+    c = sm.ord(p, i)
+    if c == 47 or c == 92 { return sm.substring(p, 0, i) }
+    i = i - 1
+  }
+  return "."
+}
+fn baseNameOfImpl(p) {
+  let c = 0
+  let i = len(p) - 1
+  let cut = 0
+  while i >= 0 {
+    c = sm.ord(p, i)
+    if c == 47 or c == 92 { cut = i + 1; break }
+    i = i - 1
+  }
+  let b = sm.substring(p, cut, len(p))
+  // 去掉 .siu
+  if len(b) > 4 and sm.substring(b, len(b) - 4, len(b)) == ".siu" {
+    return sm.substring(b, 0, len(b) - 4)
+  }
+  return b
+}
+fn joinPathImpl(dir, rel) {
+  // rel 是否绝对（盘符或开头斜杠）
+  if len(rel) >= 2 and sm.ord(rel, 1) == 58 { return rel }
+  if sm.ord(rel, 0) == 47 or sm.ord(rel, 0) == 92 { return rel }
+  return dir .. "/" .. rel
+}
+
+// ============ 代码生成 ============
+fn pushProtoImpl(name, info) {
+  let p = {
+    name: name,
+    arity: info.nparams,
+    nlocals: info.nlocals,
+    max_stack: 0,
+    params: [],
+    boxed: info.boxed,
+    upvals: info.upvals,
+    exports: [],
+    consts: [],
+    consttab: {},
+    code: []
+  }
+  list.push(protos, p)
+  return len(protos) - 1
+}
+
+fn saveFrameImpl() {
+  list.push(frameStack, [cur, stk, maxstk])
+}
+fn restoreFrameImpl() {
+  let s = list.pop(frameStack)
+  cur = s[0]
+  stk = s[1]
+  maxstk = s[2]
+}
+
+fn stackDeltaImpl(op, arg) {
+  if op == OP_CONST or op == OP_LOAD_LOCAL or op == OP_LOAD_UPVAL or op == OP_LOAD_BUILTIN or op == OP_MAKE_CLOSURE or op == OP_IMPORT { return 1 }
+  if op == OP_STORE_LOCAL or op == OP_STORE_UPVAL or op == OP_POP { return -1 }
+  if op == OP_MAKE_LIST { return 1 - arg }
+  if op == OP_MAKE_MAP { return 1 - 2 * arg }
+  if op == OP_CALL { return -arg }
+  if op == OP_RETURN { return -1 }
+  if op == OP_SET_INDEX { return -3 }
+  if op == OP_SET_FIELD { return -2 }
+  if op == OP_JUMP_IF_FALSE or op == OP_JUMP_IF_TRUE { return -1 }
+  if op == OP_ITER_NEXT { return 1 }
+  return 0
+}
+
+fn emitImpl(op, arg) {
+  list.push(cur.code, [op, arg, genSpanIdx])
+  stk = stk + stackDelta(op, arg)
+  if stk > maxstk { maxstk = stk }
+  return len(cur.code) - 1
+}
+fn patchImpl(idx, target) {
+  cur.code[idx][1] = target - (idx + 1)
+}
+
+fn constKeyImpl(v) {
+  if v.t == "nil" { return "n:" }
+  if v.t == "bool" {
+    if v.v { return "b:true" }
+    return "b:false"
+  }
+  if v.t == "int" { return "i:" .. str(v.v) }
+  if v.t == "float" { return "f:" .. str(v.v) }
+  return "s:" .. v.v
+}
+fn addConstImpl(v) {
+  let key = constKey(v)
+  if mp.has(cur.consttab, key) { return cur.consttab[key] }
+  list.push(cur.consts, v)
+  let idx = len(cur.consts) - 1
+  cur.consttab[key] = idx
+  return idx
+}
+
+fn binOpcodeImpl(op) {
+  if op == O_PLUS { return OP_ADD }
+  if op == O_MINUS { return OP_SUB }
+  if op == O_STAR { return OP_MUL }
+  if op == O_SLASH { return OP_DIV }
+  if op == O_PCT { return OP_MOD }
+  if op == O_EQEQ { return OP_EQ }
+  if op == O_NE { return OP_NE }
+  if op == O_LT { return OP_LT }
+  if op == O_LE { return OP_LE }
+  if op == O_GT { return OP_GT }
+  if op == O_GE { return OP_GE }
+  if op == O_DOTDOT { return OP_CONCAT }
+  if op == O_BAND { return OP_BAND }
+  if op == O_BOR { return OP_BOR }
+  if op == O_BXOR { return OP_BXOR }
+  if op == O_SHL { return OP_SHL }
+  if op == O_SHR { return OP_SHR }
+  return OP_ADD
+}
+
+fn genExprImpl(e) {
+  let k = 0
+  let js = 0
+  let je = 0
+  let i = 0
+  let pi = 0
+  if e == nil { return }
+  genSpanIdx = spanIdxOff(e.so, e.eo)
+  if e.t == "lit" {
+    k = addConst(e.lit)
+    emit(OP_CONST, k)
+    return
+  }
+  if e.t == "ident" {
+    if e.sk == "local" { emit(OP_LOAD_LOCAL, e.si) } else if e.sk == "upval" { emit(OP_LOAD_UPVAL, e.si) } else if e.sk == "builtin" { emit(OP_LOAD_BUILTIN, e.si) } else { emit(OP_LOAD_LOCAL, e.si) }
+    return
+  }
+  if e.t == "bin" {
+    if e.op == T_AND or e.op == T_OR {
+      genExpr(e.a)
+      genSpanIdx = spanIdxOff(e.so, e.eo)
+      emit(OP_CHECK_BOOL, -1)
+      js = 0
+      if e.op == T_AND { js = emit(OP_JUMP_IF_FALSE, -1) } else { js = emit(OP_JUMP_IF_TRUE, -1) }
+      genExpr(e.b)
+      genSpanIdx = spanIdxOff(e.so, e.eo)
+      emit(OP_CHECK_BOOL, -1)
+      je = emit(OP_JUMP, -1)
+      patch(js, len(cur.code))
+      if e.op == T_AND { emit(OP_CONST, addConst({ t: "bool", v: false })) } else { emit(OP_CONST, addConst({ t: "bool", v: true })) }
+      patch(je, len(cur.code))
+      return
+    }
+    genExpr(e.a)
+    genExpr(e.b)
+    genSpanIdx = spanIdxOff(e.so, e.eo)
+    emit(binOpcode(e.op), -1)
+    return
+  }
+  if e.t == "un" {
+    genExpr(e.a)
+    genSpanIdx = spanIdxOff(e.so, e.eo)
+    if e.op == O_MINUS { emit(OP_NEG, -1) } else if e.op == O_BNOT { emit(OP_BNOT, -1) } else { emit(OP_NOT, -1) }
+    return
+  }
+  if e.t == "call" {
+    genExpr(e.callee)
+    i = 0
+    while i < len(e.args) {
+      genExpr(e.args[i])
+      i = i + 1
+    }
+    genSpanIdx = spanIdxOff(e.so, e.eo)
+    emit(OP_CALL, len(e.args))
+    return
+  }
+  if e.t == "idx" {
+    genExpr(e.obj)
+    genExpr(e.key)
+    genSpanIdx = spanIdxOff(e.so, e.eo)
+    emit(OP_GET_INDEX, -1)
+    return
+  }
+  if e.t == "field" {
+    genExpr(e.obj)
+    k = addConst({ t: "str", v: e.name })
+    genSpanIdx = spanIdxOff(e.so, e.eo)
+    emit(OP_GET_FIELD, k)
+    return
+  }
+  if e.t == "list" {
+    i = 0
+    while i < len(e.items) {
+      genExpr(e.items[i])
+      i = i + 1
+    }
+    genSpanIdx = spanIdxOff(e.so, e.eo)
+    emit(OP_MAKE_LIST, len(e.items))
+    return
+  }
+  if e.t == "map" {
+    i = 0
+    while i < len(e.items) {
+      genExpr(e.items[i])
+      i = i + 1
+    }
+    genSpanIdx = spanIdxOff(e.so, e.eo)
+    emit(OP_MAKE_MAP, int(len(e.items) / 2))
+    return
+  }
+  if e.t == "fn" {
+    pi = genFunction(e)
+    genSpanIdx = spanIdxOff(e.so, e.eo)
+    emit(OP_MAKE_CLOSURE, pi)
+    return
+  }
+}
+
+fn genBlockImpl(b) {
+  let i = 0
+  while i < len(b.stmts) {
+    genStmt(b.stmts[i])
+    i = i + 1
+  }
+}
+
+fn genFunctionImpl(fnnode) {
+  let info = fnnode.fninfo
+  saveFrame()
+  let pi = pushProto("<anonymous>", info)
+  cur = protos[pi]
+  // params 名字
+  let i = 0
+  while i < len(fnnode.params) {
+    list.push(cur.params, fnnode.params[i])
+    i = i + 1
+  }
+  stk = 0
+  maxstk = 0
+  genBlock(fnnode.body)
+  emit(OP_RETURN_NIL, -1)
+  cur.max_stack = maxstk
+  restoreFrame()
+  return pi
+}
+
+fn genModuleFunctionImpl(fnnode, protoName) {
+  let info = fnnode.fninfo
+  saveFrame()
+  let pi = pushProto(protoName, info)
+  cur = protos[pi]
+  let i = 0
+  while i < len(fnnode.params) {
+    list.push(cur.params, fnnode.params[i])
+    i = i + 1
+  }
+  stk = 0
+  maxstk = 0
+  genBlock(fnnode.body)
+  return pi
+}
+
+fn genStmtImpl(s) {
+  let pi = 0
+  let jel = 0
+  let je = 0
+  let top = 0
+  let back = 0
+  let end = 0
+  let brks = 0
+  let i = 0
+  let cnts = 0
+  let jn = 0
+  let after = 0
+  let idx = 0
+  let key = 0
+  let k = 0
+  let tgt = 0
+  let sspan = spanIdxOff(s.so, s.eo)
+  if s.t == "let" {
+    genExpr(s.value)
+    genSpanIdx = sspan
+    if loopDepth > 0 and s.slot >= 0 and s.slot < len(cur.boxed) and cur.boxed[s.slot] == 1 {
+      emit(OP_NEWCELL, s.slot)
+    }
+    emit(OP_STORE_LOCAL, s.slot)
+    return
+  }
+  if s.t == "fn" {
+    genSpanIdx = sspan
+    pi = genFunction(s)
+    emit(OP_MAKE_CLOSURE, pi)
+    emit(OP_STORE_LOCAL, s.slot)
+    return
+  }
+  if s.t == "block" {
+    genBlock(s)
+    return
+  }
+  if s.t == "if" {
+    genExpr(s.cond)
+    genSpanIdx = sspan
+    emit(OP_CHECK_BOOL, -1)
+    jel = emit(OP_JUMP_IF_FALSE, -1)
+    genBlock(s.then)
+    if s.els != nil {
+      genSpanIdx = sspan
+      je = emit(OP_JUMP, -1)
+      patch(jel, len(cur.code))
+      if s.els.t == "block" { genBlock(s.els) } else { genStmt(s.els) }
+      genSpanIdx = sspan
+      patch(je, len(cur.code))
+    } else {
+      patch(jel, len(cur.code))
+    }
+    return
+  }
+  if s.t == "while" {
+    top = len(cur.code)
+    genExpr(s.cond)
+    genSpanIdx = sspan
+    emit(OP_CHECK_BOOL, -1)
+    jel = emit(OP_JUMP_IF_FALSE, -1)
+    list.push(breakStack, [])
+    list.push(contStack, [])
+    loopDepth = loopDepth + 1
+    genBlock(s.body)
+    loopDepth = loopDepth - 1
+    genSpanIdx = sspan
+    back = emit(OP_JUMP, 0)
+    patch(back, top)
+    end = len(cur.code)
+    patch(jel, end)
+    brks = list.pop(breakStack)
+    i = 0
+    while i < len(brks) { patch(brks[i], end); i = i + 1 }
+    cnts = list.pop(contStack)
+    i = 0
+    while i < len(cnts) { patch(cnts[i], top); i = i + 1 }
+    return
+  }
+  if s.t == "for" {
+    genExpr(s.iter)
+    genSpanIdx = sspan
+    emit(OP_ITER_NEW, -1)
+    top = len(cur.code)
+    jn = emit(OP_ITER_NEXT, -1)
+    if s.slot >= 0 and s.slot < len(cur.boxed) and cur.boxed[s.slot] == 1 {
+      emit(OP_NEWCELL, s.slot)
+    }
+    emit(OP_STORE_LOCAL, s.slot)
+    list.push(breakStack, [])
+    list.push(contStack, [])
+    loopDepth = loopDepth + 1
+    genBlock(s.body)
+    loopDepth = loopDepth - 1
+    genSpanIdx = sspan
+    back = emit(OP_JUMP, 0)
+    patch(back, top)
+    end = len(cur.code)
+    after = end + 1
+    patch(jn, after)
+    emit(OP_POP, -1)
+    brks = list.pop(breakStack)
+    i = 0
+    while i < len(brks) { patch(brks[i], end); i = i + 1 }
+    cnts = list.pop(contStack)
+    i = 0
+    while i < len(cnts) { patch(cnts[i], top); i = i + 1 }
+    return
+  }
+  if s.t == "return" {
+    if s.value != nil {
+      genExpr(s.value)
+      genSpanIdx = sspan
+      emit(OP_RETURN, -1)
+    } else {
+      genSpanIdx = sspan
+      emit(OP_RETURN_NIL, -1)
+    }
+    return
+  }
+  if s.t == "break" {
+    genSpanIdx = sspan
+    idx = emit(OP_JUMP, -1)
+    list.push(breakStack[len(breakStack) - 1], idx)
+    return
+  }
+  if s.t == "continue" {
+    genSpanIdx = sspan
+    idx = emit(OP_JUMP, -1)
+    list.push(contStack[len(contStack) - 1], idx)
+    return
+  }
+  if s.t == "import" {
+    key = ""
+    if s.path != "" { key = s.resolved } else { key = s.modName }
+    genSpanIdx = sspan
+    k = addConst({ t: "str", v: key })
+    emit(OP_IMPORT, k)
+    emit(OP_STORE_LOCAL, s.slot)
+    return
+  }
+  if s.t == "assign" {
+    tgt = s.target
+    if tgt.t == "ident" {
+      genExpr(s.value)
+      genSpanIdx = sspan
+      if tgt.sk == "local" { emit(OP_STORE_LOCAL, tgt.si) }
+      else { emit(OP_STORE_UPVAL, tgt.si) }
+    } else if tgt.t == "idx" {
+      genExpr(tgt.obj)
+      genExpr(tgt.key)
+      genExpr(s.value)
+      genSpanIdx = sspan
+      emit(OP_SET_INDEX, -1)
+    } else if tgt.t == "field" {
+      genExpr(tgt.obj)
+      genExpr(s.value)
+      genSpanIdx = sspan
+      k = addConst({ t: "str", v: tgt.name })
+      emit(OP_SET_FIELD, k)
+    }
+    return
+  }
+  if s.t == "estmt" {
+    genExpr(s.expr)
+    genSpanIdx = sspan
+    emit(OP_POP, -1)
+    return
+  }
+}
+
+// ============ 模块加载 ============
+let modList = []
+let visitedMods = {}
+
+fn indexInStack(p) {
+  let i = 0
+  while i < len(loadStack) {
+    if loadStack[i] == p { return i }
+    i = i + 1
+  }
+  return -1
+}
+
+fn loadModuleImpl(path, isEntry, impStmt) {
+  let s = 0
+  let childPath = 0
+  // 循环引入检测必须先于 visitedMods 早返回：path 已在加载栈里 → E0307
+  let k = indexInStack(path)
+  if k >= 0 {
+    let top = loadStack[len(loadStack) - 1]
+    let chain = []
+    list.push(chain, top)
+    let m = k
+    while m < len(loadStack) {
+      list.push(chain, loadStack[m])
+      m = m + 1
+    }
+    let msg = "检测到循环引入：" .. str(chain[0])
+    m = 1
+    while m < len(chain) {
+      msg = msg .. " → " .. str(chain[m])
+      m = m + 1
+    }
+    if impStmt != nil {
+      diagErr("E0307", msg, impStmt.so, impStmt.eo, "去掉任一引入，或把公共部分拆成第三个文件")
+    } else {
+      diagErr("E0307", msg, 0, 0, "去掉任一引入，或把公共部分拆成第三个文件")
+    }
+  }
+  if mp.has(visitedMods, path) { return }
+  list.push(loadStack, path)
+  let source = fs.read_text(path)
+  src = source
+  curFile = path
+  chars = []
+  let i = 0
+  while i < len(source) {
+    list.push(chars, sm.ord(source, i))
+    i = i + 1
+  }
+  nsrc = len(chars)
+  // 行首码点偏移表（供 lineColAt）
+  lineOffs = [0]
+  lineAtOff = []
+  i = 0
+  let curLine = 1
+  while i < nsrc {
+    list.push(lineAtOff, curLine)
+    if chars[i] == 10 {
+      list.push(lineOffs, i + 1)
+      curLine = curLine + 1
+    }
+    i = i + 1
+  }
+  toks = []
+  tp = 0
+  lex()
+  tp = 0
+  let ast = parseProgram()
+  let rec = {
+    path: path,
+    name: baseNameOf(path),
+    ast: ast,
+    exports: [],
+    isEntry: isEntry,
+    dir: dirOf(path),
+    fninfo: nil,
+    lineOffs: lineOffs,
+    lineAtOff: lineAtOff
+  }
+  if isEntry { rec.name = "main" }
+  visitedMods[path] = rec
+  list.push(modList, rec)
+  // 解析本模块顶层 import（仅文件型需要递归加载）
+  let j = 0
+  while j < len(ast.stmts) {
+    s = ast.stmts[j]
+    if s.t == "import" and s.path != "" {
+      childPath = joinPath(rec.dir, s.path)
+      s.resolved = childPath
+      loadModule(childPath, false, s)
+    }
+    j = j + 1
+  }
+  list.pop(loadStack)
+}
+
+fn genModuleImpl(rec) {
+  let info = rec.fninfo
+  curFile = rec.path
+  lineOffs = rec.lineOffs
+  lineAtOff = rec.lineAtOff
+  saveFrame()
+  let pi = pushProto(rec.name, info)
+  cur = protos[pi]
+  cur.exports = rec.exports
+  stk = 0
+  maxstk = 0
+  genBlock(rec.ast)
+  if rec.isEntry { emit(OP_HALT, -1) } else { emit(OP_RETURN_NIL, -1) }
+  cur.max_stack = maxstk
+  restoreFrame()
+  list.push(modules, { path: rec.path, name: rec.name, proto: pi, is_entry: rec.isEntry })
+  return pi
+}
+
+// ============ JSON 写出 ============
+fn hex2Impl(c) {
+  let digits = "0123456789abcdef"
+  let hi = (c >> 4) & 15
+  let lo = c & 15
+  return sm.chr(sm.ord(digits, hi)) .. sm.chr(sm.ord(digits, lo))
+}
+fn writeJsonStrImpl(chunks, s) {
+  let c = 0
+  list.push(chunks, "\"")
+  let i = 0
+  while i < len(s) {
+    c = sm.ord(s, i)
+    if c == 34 { list.push(chunks, "\\\"") } else if c == 92 { list.push(chunks, "\\\\") } else if c == 10 { list.push(chunks, "\\n") } else if c == 9 { list.push(chunks, "\\t") } else if c == 13 { list.push(chunks, "\\r") } else if c < 32 {
+      list.push(chunks, "\\u00")
+      list.push(chunks, hex2(c))
+    } else if c > 127 {
+      list.push(chunks, "\\u")
+      list.push(chunks, hex2((c >> 8) & 255))
+      list.push(chunks, hex2(c & 255))
+    } else {
+      list.push(chunks, sm.chr(c))
+    }
+    i = i + 1
+  }
+  list.push(chunks, "\"")
+}
+fn jsonStrImpl(s) {
+  let r = "\""
+  let i = 0
+  let c = 0
+  while i < len(s) {
+    c = sm.ord(s, i)
+    if c == 34 { r = r .. "\\\"" } else if c == 92 { r = r .. "\\\\" } else if c == 10 { r = r .. "\\n" } else if c == 9 { r = r .. "\\t" } else if c == 13 { r = r .. "\\r" } else if c < 32 {
+      r = r .. "\\u00" .. hex2(c)
+    } else if c > 127 {
+      r = r .. "\\u" .. hex2((c >> 8) & 255) .. hex2(c & 255)
+    } else { r = r .. sm.chr(c) }
+    i = i + 1
+  }
+  r = r .. "\""
+  return r
+}
+fn writeConstImpl(chunks, v) {
+  if v.t == "nil" { list.push(chunks, "{\"t\":\"nil\"}"); return }
+  if v.t == "bool" {
+    if v.v { list.push(chunks, "{\"t\":\"bool\",\"v\":true}") } else { list.push(chunks, "{\"t\":\"bool\",\"v\":false}") }
+    return
+  }
+  if v.t == "int" {
+    list.push(chunks, "{\"t\":\"int\",\"v\":\"")
+    list.push(chunks, str(v.v))
+    list.push(chunks, "\"}")
+    return
+  }
+  if v.t == "float" {
+    list.push(chunks, "{\"t\":\"float\",\"v\":")
+    list.push(chunks, str(v.v))
+    list.push(chunks, "}")
+    return
+  }
+  list.push(chunks, "{\"t\":\"str\",\"v\":")
+  writeJsonStr(chunks, v.v)
+  list.push(chunks, "}")
+}
+fn writeProtoImpl(chunks, p) {
+  list.push(chunks, "{\"name\":")
+  writeJsonStr(chunks, p.name)
+  list.push(chunks, ",\"arity\":")
+  list.push(chunks, str(p.arity))
+  list.push(chunks, ",\"nlocals\":")
+  list.push(chunks, str(p.nlocals))
+  list.push(chunks, ",\"max_stack\":")
+  list.push(chunks, str(p.max_stack))
+  list.push(chunks, ",\"params\":[")
+  let i = 0
+  while i < len(p.params) {
+    if i > 0 { list.push(chunks, ",") }
+    writeJsonStr(chunks, p.params[i])
+    i = i + 1
+  }
+  list.push(chunks, "],\"boxed\":[")
+  i = 0
+  while i < len(p.boxed) {
+    if i > 0 { list.push(chunks, ",") }
+    if p.boxed[i] == 1 { list.push(chunks, "1") } else { list.push(chunks, "0") }
+    i = i + 1
+  }
+  list.push(chunks, "],\"upvals\":[")
+  i = 0
+  while i < len(p.upvals) {
+    if i > 0 { list.push(chunks, ",") }
+    if p.upvals[i].fl { list.push(chunks, "{\"from_local\":true,\"index\":") } else { list.push(chunks, "{\"from_local\":false,\"index\":") }
+    list.push(chunks, str(p.upvals[i].index))
+    list.push(chunks, "}")
+    i = i + 1
+  }
+  list.push(chunks, "],\"exports\":[")
+  i = 0
+  while i < len(p.exports) {
+    if i > 0 { list.push(chunks, ",") }
+    list.push(chunks, "{\"name\":")
+    writeJsonStr(chunks, p.exports[i].name)
+    list.push(chunks, ",\"slot\":")
+    list.push(chunks, str(p.exports[i].slot))
+    list.push(chunks, "}")
+    i = i + 1
+  }
+  list.push(chunks, "],\"consts\":[")
+  i = 0
+  while i < len(p.consts) {
+    if i > 0 { list.push(chunks, ",") }
+    writeConst(chunks, p.consts[i])
+    i = i + 1
+  }
+  list.push(chunks, "],\"code\":[")
+  i = 0
+  while i < len(p.code) {
+    if i > 0 { list.push(chunks, ",") }
+    list.push(chunks, "{\"op\":")
+    list.push(chunks, str(p.code[i][0]))
+    list.push(chunks, ",\"arg\":")
+    if p.code[i][1] == -1 { list.push(chunks, "null") } else { list.push(chunks, str(p.code[i][1])) }
+    list.push(chunks, ",\"span\":")
+    list.push(chunks, str(p.code[i][2]))
+    list.push(chunks, "}")
+    i = i + 1
+  }
+  list.push(chunks, "]}")
+}
+fn writeModuleImpl(chunks, m) {
+  list.push(chunks, "{\"path\":")
+  writeJsonStr(chunks, m.path)
+  list.push(chunks, ",\"name\":")
+  writeJsonStr(chunks, m.name)
+  list.push(chunks, ",\"proto\":")
+  list.push(chunks, str(m.proto))
+  list.push(chunks, ",\"is_entry\":")
+  if m.is_entry { list.push(chunks, "true") } else { list.push(chunks, "false") }
+  list.push(chunks, "}")
+}
+
+// ============ CRC32 与二进制组装 ============
+fn crc32Impl(data) {
+  let c = 0
+  let k = 0
+  let idx = 0
+  let table = []
+  let i = 0
+  while i < 256 {
+    c = i
+    k = 0
+    while k < 8 {
+      if (c & 1) != 0 { c = (0xEDB88320 ^ (c >> 1)) & 0xFFFFFFFF } else { c = (c >> 1) & 0xFFFFFFFF }
+      k = k + 1
+    }
+    list.push(table, c)
+    i = i + 1
+  }
+  let crc = 0xFFFFFFFF
+  let j = 0
+  while j < len(data) {
+    idx = (crc ^ data[j]) & 0xFF
+    crc = (table[idx] ^ (crc >> 8)) & 0xFFFFFFFF
+    j = j + 1
+  }
+  return (crc ^ 0xFFFFFFFF) & 0xFFFFFFFF
+}
+fn strBytesImpl(s, out) {
+  let i = 0
+  while i < len(s) {
+    list.push(out, sm.ord(s, i))
+    i = i + 1
+  }
+}
+fn u16BytesImpl(v, out) {
+  list.push(out, v & 0xFF)
+  list.push(out, (v >> 8) & 0xFF)
+}
+fn u32BytesImpl(v, out) {
+  list.push(out, v & 0xFF)
+  list.push(out, (v >> 8) & 0xFF)
+  list.push(out, (v >> 16) & 0xFF)
+  list.push(out, (v >> 24) & 0xFF)
+}
+
+// ===== 性能优化：直接往字节表 bw（list<int>）写出 ASCII/转义字节 =====
+// 与旧 writeJsonStr/jsonStr 产出逐字节一致，但不经过中间字符串，消除 1MB strBytes 二次扫描。
+fn bwByteImpl(bw, b) {
+  list.push(bw, b)
+}
+fn bwHex2Impl(bw, c) {
+  let hi = (c >> 4) & 15
+  let lo = c & 15
+  if hi < 10 { list.push(bw, 48 + hi) } else { list.push(bw, 87 + hi) }
+  if lo < 10 { list.push(bw, 48 + lo) } else { list.push(bw, 87 + lo) }
+}
+fn bwLitImpl(bw, s) {
+  let i = 0
+  while i < len(s) {
+    list.push(bw, sm.ord(s, i))
+    i = i + 1
+  }
+}
+fn bwJsonStrImpl(bw, s) {
+  let i = 0
+  let c = 0
+  list.push(bw, 34)
+  while i < len(s) {
+    c = sm.ord(s, i)
+    if c == 34 { list.push(bw, 92); list.push(bw, 34) }
+    else if c == 92 { list.push(bw, 92); list.push(bw, 92) }
+    else if c == 10 { list.push(bw, 92); list.push(bw, 110) }
+    else if c == 9 { list.push(bw, 92); list.push(bw, 116) }
+    else if c == 13 { list.push(bw, 92); list.push(bw, 114) }
+    else if c < 32 {
+      list.push(bw, 92); list.push(bw, 117); list.push(bw, 48); list.push(bw, 48)
+      bwHex2(bw, c)
+    } else if c > 127 {
+      list.push(bw, 92); list.push(bw, 117)
+      bwHex2(bw, (c >> 8) & 255)
+      bwHex2(bw, c & 255)
+    } else {
+      list.push(bw, c)
+    }
+    i = i + 1
+  }
+  list.push(bw, 34)
+}
+fn writeConstBImpl(bw, v) {
+  if v.t == "nil" { bwLit(bw, "{\"t\":\"nil\"}"); return }
+  if v.t == "bool" {
+    if v.v { bwLit(bw, "{\"t\":\"bool\",\"v\":true}") } else { bwLit(bw, "{\"t\":\"bool\",\"v\":false}") }
+    return
+  }
+  if v.t == "int" {
+    bwLit(bw, "{\"t\":\"int\",\"v\":\"")
+    bwLit(bw, str(v.v))
+    bwLit(bw, "\"}")
+    return
+  }
+  if v.t == "float" {
+    bwLit(bw, "{\"t\":\"float\",\"v\":")
+    bwLit(bw, str(v.v))
+    bwLit(bw, "}")
+    return
+  }
+  bwLit(bw, "{\"t\":\"str\",\"v\":")
+  bwJsonStr(bw, v.v)
+  bwLit(bw, "}")
+}
+fn writeProtoBImpl(bw, p) {
+  let i = 0
+  bwLit(bw, "{\"name\":")
+  bwJsonStr(bw, p.name)
+  bwLit(bw, ",\"arity\":")
+  bwLit(bw, str(p.arity))
+  bwLit(bw, ",\"nlocals\":")
+  bwLit(bw, str(p.nlocals))
+  bwLit(bw, ",\"max_stack\":")
+  bwLit(bw, str(p.max_stack))
+  bwLit(bw, ",\"params\":[")
+  i = 0
+  while i < len(p.params) {
+    if i > 0 { list.push(bw, 44) }
+    bwJsonStr(bw, p.params[i])
+    i = i + 1
+  }
+  bwLit(bw, "],\"boxed\":[")
+  i = 0
+  while i < len(p.boxed) {
+    if i > 0 { list.push(bw, 44) }
+    if p.boxed[i] == 1 { list.push(bw, 49) } else { list.push(bw, 48) }
+    i = i + 1
+  }
+  bwLit(bw, "],\"upvals\":[")
+  i = 0
+  while i < len(p.upvals) {
+    if i > 0 { list.push(bw, 44) }
+    if p.upvals[i].fl { bwLit(bw, "{\"from_local\":true,\"index\":") } else { bwLit(bw, "{\"from_local\":false,\"index\":") }
+    bwLit(bw, str(p.upvals[i].index))
+    bwLit(bw, "}")
+    i = i + 1
+  }
+  bwLit(bw, "],\"exports\":[")
+  i = 0
+  while i < len(p.exports) {
+    if i > 0 { list.push(bw, 44) }
+    bwLit(bw, "{\"name\":")
+    bwJsonStr(bw, p.exports[i].name)
+    bwLit(bw, ",\"slot\":")
+    bwLit(bw, str(p.exports[i].slot))
+    bwLit(bw, "}")
+    i = i + 1
+  }
+  bwLit(bw, "],\"consts\":[")
+  i = 0
+  while i < len(p.consts) {
+    if i > 0 { list.push(bw, 44) }
+    writeConstB(bw, p.consts[i])
+    i = i + 1
+  }
+  bwLit(bw, "],\"code\":[")
+  i = 0
+  while i < len(p.code) {
+    if i > 0 { list.push(bw, 44) }
+    bwLit(bw, "{\"op\":")
+    bwLit(bw, str(p.code[i][0]))
+    bwLit(bw, ",\"arg\":")
+    if p.code[i][1] == -1 { bwLit(bw, "null") } else { bwLit(bw, str(p.code[i][1])) }
+    bwLit(bw, ",\"span\":")
+    bwLit(bw, str(p.code[i][2]))
+    bwLit(bw, "}")
+    i = i + 1
+  }
+  bwLit(bw, "]}")
+}
+fn writeModuleBImpl(bw, m) {
+  bwLit(bw, "{\"path\":")
+  bwJsonStr(bw, m.path)
+  bwLit(bw, ",\"name\":")
+  bwJsonStr(bw, m.name)
+  bwLit(bw, ",\"proto\":")
+  bwLit(bw, str(m.proto))
+  bwLit(bw, ",\"is_entry\":")
+  if m.is_entry { bwLit(bw, "true") } else { bwLit(bw, "false") }
+  bwLit(bw, "}")
+}
+
+// 绑定函数实现
+isAlpha = isAlphaImpl
+isDigit = isDigitImpl
+isHex = isHexImpl
+hexVal = hexValImpl
+builtinIndex = builtinIndexImpl
+keywordKind = keywordKindImpl
+lexString = lexStringImpl
+lexNumber = lexNumberImpl
+lex = lexImpl
+peek = peekImpl
+peekKind = peekKindImpl
+at = atImpl
+eat = eatImpl
+expect = expectImpl
+parseExpr = parseExprImpl
+parseOr = parseOrImpl
+parseAnd = parseAndImpl
+parseBitor = parseBitorImpl
+parseBitxor = parseBitxorImpl
+parseBitand = parseBitandImpl
+parseNot = parseNotImpl
+parseEquality = parseEqualityImpl
+parseComparison = parseComparisonImpl
+parseShift = parseShiftImpl
+parseAdditive = parseAdditiveImpl
+parseMul = parseMulImpl
+parseUnary = parseUnaryImpl
+parsePostfix = parsePostfixImpl
+parsePrimary = parsePrimaryImpl
+parseBlock = parseBlockImpl
+parseImportTail = parseImportTailImpl
+parseStmt = parseStmtImpl
+parseProgram = parseProgramImpl
+newFrame = newFrameImpl
+declare = declareImpl
+pushScope = pushScopeImpl
+popScope = popScopeImpl
+addUpval = addUpvalImpl
+lookup = lookupImpl
+resolveExpr = resolveExprImpl
+resolveFn = resolveFnImpl
+resolveBlock = resolveBlockImpl
+resolveStmt = resolveStmtImpl
+resolveModuleTop = resolveModuleTopImpl
+dirOf = dirOfImpl
+baseNameOf = baseNameOfImpl
+joinPath = joinPathImpl
+pushProto = pushProtoImpl
+saveFrame = saveFrameImpl
+restoreFrame = restoreFrameImpl
+stackDelta = stackDeltaImpl
+emit = emitImpl
+patch = patchImpl
+constKey = constKeyImpl
+addConst = addConstImpl
+binOpcode = binOpcodeImpl
+genExpr = genExprImpl
+genBlock = genBlockImpl
+genFunction = genFunctionImpl
+genModuleFunction = genModuleFunctionImpl
+genStmt = genStmtImpl
+loadModule = loadModuleImpl
+genModule = genModuleImpl
+hex2 = hex2Impl
+writeJsonStr = writeJsonStrImpl
+jsonStr = jsonStrImpl
+writeConst = writeConstImpl
+writeProto = writeProtoImpl
+writeModule = writeModuleImpl
+crc32 = crc32Impl
+strBytes = strBytesImpl
+u16Bytes = u16BytesImpl
+u32Bytes = u32BytesImpl
+bwByte = bwByteImpl
+bwLit = bwLitImpl
+bwHex2 = bwHex2Impl
+bwJsonStr = bwJsonStrImpl
+writeConstB = writeConstBImpl
+writeProtoB = writeProtoBImpl
+writeModuleB = writeModuleBImpl
+lineColAt = lineColAtImpl
+spanIdxOff = spanIdxOffImpl
+skipNl = skipNlImpl
+isStmtBinop = isStmtBinopImpl
+diagErr = diagErrImpl
+warnDiag = warnDiagImpl
+warnSweep = warnSweepImpl
+isIdentName = isIdentNameImpl
+
+// ============ 主流程 ============
+let args = env.args()
+let inpath = ""
+let outpath = ""
+let isCheck = 0
+let ai = 0
+while ai < len(args) {
+  let a = args[ai]
+  if a == "check" {
+    isCheck = 1
+  } else if a == "--json" {
+    jsonDiagMode = 1
+  } else {
+    if inpath == "" { inpath = a } else { outpath = a }
+  }
+  ai = ai + 1
+}
+if isCheck == 0 { eprintln("minisiu: in=" .. inpath .. " out=" .. outpath) }
+loadModule(inpath, true, nil)
+if isCheck == 0 { eprintln("minisiu: loaded modules=" .. str(len(modList))) }
+{
+  let i = 0
+  while i < len(modList) {
+    resolveModuleTop(modList[i])
+    i = i + 1
+  }
+  if isCheck == 1 { os.exit(0) }
+  i = 0
+  while i < len(modList) {
+    genModule(modList[i])
+    i = i + 1
+  }
+  let insCount = 0
+  i = 0
+  while i < len(protos) {
+    insCount = insCount + len(protos[i].code)
+    i = i + 1
+  }
+  // header 字节表（小，先算好长度）
+  let hbuf = []
+  bwLit(hbuf, "{\"format\":\"siuc\",\"version\":1,\"compiler\":\"siu 0.1.0\",\"author\":\"SuiYe_TR\",\"created_at_utc\":")
+  bwJsonStr(hbuf, time.iso())
+  bwLit(hbuf, ",\"entry\":")
+  bwJsonStr(hbuf, inpath)
+  bwLit(hbuf, ",\"source_root\":")
+  bwJsonStr(hbuf, "")
+  bwLit(hbuf, ",\"module_count\":")
+  bwLit(hbuf, str(len(modules)))
+  bwLit(hbuf, ",\"instruction_count\":")
+  bwLit(hbuf, str(insCount))
+  bwByte(hbuf, 125)
+  // 文件体：magic + ver + flags + hlen + header + [plen占位] + payload + crc
+  let out = []
+  strBytes("SIUC", out)
+  u16Bytes(1, out)
+  u16Bytes(0, out)
+  u32Bytes(len(hbuf), out)
+  i = 0
+  while i < len(hbuf) { list.push(out, hbuf[i]); i = i + 1 }
+  let plenOff = len(out)
+  u32Bytes(0, out)
+  // payload 直接写入 out（一次成型：无 1MB 中间字符串、无 strBytes 二次 ord 扫描）
+  bwLit(out, "{\"spans\":[")
+  i = 0
+  while i < len(spansList) {
+    if i > 0 { list.push(out, 44) }
+    let sp = spansList[i]
+    bwLit(out, "{\"f\":")
+    bwJsonStr(out, sp.f)
+    bwLit(out, ",\"l\":")
+    bwLit(out, str(sp.l))
+    bwLit(out, ",\"c\":")
+    bwLit(out, str(sp.c))
+    bwLit(out, ",\"el\":")
+    bwLit(out, str(sp.el))
+    bwLit(out, ",\"ec\":")
+    bwLit(out, str(sp.ec))
+    list.push(out, 125)
+    i = i + 1
+  }
+  bwLit(out, "],\"protos\":[")
+  i = 0
+  while i < len(protos) {
+    if i > 0 { list.push(out, 44) }
+    writeProtoB(out, protos[i])
+    i = i + 1
+  }
+  bwLit(out, "],\"modules\":[")
+  i = 0
+  while i < len(modules) {
+    if i > 0 { list.push(out, 44) }
+    writeModuleB(out, modules[i])
+    i = i + 1
+  }
+  bwLit(out, "]}")
+  // 回填 payload 长度小端
+  let plen = len(out) - plenOff - 4
+  out[plenOff] = plen & 0xFF
+  out[plenOff + 1] = (plen >> 8) & 0xFF
+  out[plenOff + 2] = (plen >> 16) & 0xFF
+  out[plenOff + 3] = (plen >> 24) & 0xFF
+  let crc = crc32(out)
+  u32Bytes(crc, out)
+  fs.write_bytes(outpath, out)
+}

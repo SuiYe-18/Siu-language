@@ -1,0 +1,4 @@
+// EXPECT: SIU-E0702 (缺少参数)  PHASE: cli  EXIT: 64
+// 触发要点（CLI，非本文件）：siu_diag run  （不给源文件）
+// 本文件仅作锚点
+println("anchor")

@@ -1,0 +1,4 @@
+// EXPECT: SIU-E0701 (未知选项)  PHASE: cli  EXIT: 64
+// 触发要点（CLI，非本文件）：siu_diag run --nope <任意.siu>
+// 本文件仅作锚点；真正的触发命令见 tools/run_diag.ps1
+println("anchor")

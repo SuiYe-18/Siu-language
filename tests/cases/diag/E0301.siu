@@ -1,0 +1,4 @@
+// EXPECT: SIU-E0301 (未定义变量)  PHASE: resolve  EXIT: 65
+// 触发要点：用了一个从未声明、且拼错的变量名 cownt（邻近 count）
+let count = 3
+println(cownt)

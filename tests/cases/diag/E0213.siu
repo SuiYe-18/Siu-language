@@ -1,0 +1,4 @@
+// EXPECT: SIU-E0213 (import 后内容非法)  PHASE: parse  EXIT: 65
+// 触发要点：import 后面既不是字符串路径也不是标识符，而是运算符 +
+import +
+println("x")

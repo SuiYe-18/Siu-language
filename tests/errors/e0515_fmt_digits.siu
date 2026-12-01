@@ -1,0 +1,2 @@
+﻿import fmt
+fmt.fixed(1.5, 99)

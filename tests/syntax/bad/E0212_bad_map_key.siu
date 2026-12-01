@@ -1,0 +1,3 @@
+// EXPECT: SIU-E0212 EXIT: 65
+// map 的键必须是字符串或标识符
+let m = {a: 1, 2: "x"}

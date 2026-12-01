@@ -1,0 +1,57 @@
+{
+  "name": "siu-language",
+  "displayName": "Siu Language",
+  "description": "Siu 语言语法高亮、括号匹配、注释与代码片段（.siu）",
+  "icon": "icon.png",
+  "version": "0.1.2",
+  "publisher": "suiye-tr",
+  "author": {
+    "name": "SuiYe_TR"
+  },
+  "private": true,
+  "engines": {
+    "vscode": "^1.70.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets"
+  ],
+  "keywords": [
+    "siu",
+    "language",
+    "compiler",
+    "syntax"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "siu",
+        "aliases": [
+          "Siu",
+          "siu"
+        ],
+        "extensions": [
+          ".siu"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icons/siu-light.png",
+          "dark": "./icons/siu-dark.png"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "siu",
+        "scopeName": "source.siu",
+        "path": "./syntaxes/siu.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "siu",
+        "path": "./snippets/siu.json"
+      }
+    ]
+  }
+}

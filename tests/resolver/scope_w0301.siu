@@ -1,0 +1,12 @@
+// tests/resolver/scope_w0301.siu — W0301 精确性：
+//   * 导出名（exported_only）即便本模块未用，也不得报 W0301；
+//   * 被读取的局部变量不报；
+//   * 下划线前缀局部变量不报。
+// 运行时不得在输出里看到任何 "W0301"。
+import "mods/w0301_lib.siu" as W
+
+let used_local = 5
+let _ignored = 999
+assert(W.exported_only() == 7, "exported fn usable")
+assert(used_local == 5, "used local read")
+println("w0301 precision OK")

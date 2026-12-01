@@ -1,0 +1,5 @@
+// EXPECT: SIU-E0301 EXIT: 65
+// 赋值给从未声明的变量 cownt（接近 count）→ E0301 且 help 含"是不是想写 count"
+let count = 3
+cownt = 5
+println(count)

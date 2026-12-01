@@ -1,0 +1,6 @@
+// EXPECT: SIU-E0516 (递归过深)  PHASE: runtime  EXIT: 70
+// 触发要点：没有基准条件的无限递归，直到调用层数超限
+fn loop(n) {
+    return loop(n + 1)
+}
+println(loop(0))

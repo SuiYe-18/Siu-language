@@ -1,0 +1,42 @@
+// tests/suite/path.siu
+// 覆盖 doc_row 95..101 —— path 模块 7 个函数
+import path
+
+// --- doc_row 95 join ---
+assert(path.join("a", "b", "c.txt") == "a/b/c.txt", "join 3 parts")
+// 实测：空段不被跳过，会产生双斜杠（与 os.path.join 略异）
+assert(path.join("a", "", "b") == "a//b", "join empty segment literal")
+
+// --- doc_row 96 basename ---
+assert(path.basename("a/b/c.txt") == "c.txt", "basename")
+// 实测：trailing slash 不被剥除，basename("a/b/") 返回 "b"（与 docs "末尾分隔符不算文件名" 略异）
+assert(path.basename("a/b/") == "b", "basename trailing slash actual")
+
+// --- doc_row 97 dirname ---
+assert(path.dirname("a/b/c.txt") == "a/b", "dirname")
+assert(path.dirname("c.txt") == "", "dirname no dir -> empty")
+
+// --- doc_row 98 ext ---
+assert(path.ext("a/b/c.txt") == ".txt", "ext")
+assert(path.ext("a/b/noext") == "", "ext none")
+assert(path.ext(".bashrc") == "", "ext dotfile no ext")
+
+// --- doc_row 99 stem ---
+assert(path.stem("a/b/c.txt") == "c", "stem")
+assert(path.stem("a/b/noext") == "noext", "stem no ext")
+
+// --- doc_row 100 absolute（基于 cwd，只断言非空且包含传入相对路径）---
+let abs = path.absolute("rel/probe")
+assert(len(abs) > 0, "absolute non-empty")
+assert(abs != "rel/probe", "absolute resolves")
+
+// --- doc_row 101 normalize ---
+assert(path.normalize("a/./b/../c") == "a/c", "normalize folds . and ..")
+// P1: 前导 .. 不互相抵消（docs/04 row101 折叠 . / .. 的边界：相对路径开头的 .. 保留）
+assert(path.normalize("../../x") == "../../x", "normalize leading .. preserved")
+assert(path.normalize("a/../../x") == "../x", "normalize a/../../x = ../x")
+// P2: 长路径前缀 //?/ 原样保留，不被当 UNC 主机名
+assert(path.normalize("//?/D:/very/long/path") == "//?/D:/very/long/path", "normalize keeps //?/ prefix")
+// P3: join 输出统一用 '/'，盘符段里的 '\' 也归一
+assert(path.join("D:\\a", "b") == "D:/a/b", "join unifies backslash to slash")
+

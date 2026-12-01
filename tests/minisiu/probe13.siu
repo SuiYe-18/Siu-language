@@ -1,0 +1,14 @@
+let tp = 0
+let nsrc = 5
+let chars = [65, 66, 67, 68, 34]
+fn lexString(quote) {
+  let val = 0
+  while tp < nsrc and chars[tp] != quote {
+    let c = chars[tp]
+    val = val + c
+    tp = tp + 1
+  }
+  tp = tp + 1
+  return val
+}
+println("ok " .. str(lexString(34)))

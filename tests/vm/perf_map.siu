@@ -1,0 +1,17 @@
+import map
+let m = {}
+let i = 0
+while i < 100000 {
+    let k = "k" .. str(i)
+    m[k] = i
+    i = i + 1
+}
+let total = 0
+let j = 0
+while j < 100000 {
+    let k = "k" .. str(j)
+    total = total + m[k]
+    j = j + 1
+}
+println(len(m))
+println(total)

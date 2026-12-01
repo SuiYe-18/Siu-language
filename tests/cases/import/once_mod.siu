@@ -1,0 +1,6 @@
+// tests/cases/import/once_mod.siu —— 只在被第一次引入时执行一次
+println("once_mod 初始化")
+
+export fn val() {
+    return 7
+}

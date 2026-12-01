@@ -1,0 +1,4 @@
+// examples/bad_type.siu —— 反例：int 与 str 用 “+” 相加（期望 SIU-E0501）
+let count = 3
+let total = count + " items"
+println(str(total))

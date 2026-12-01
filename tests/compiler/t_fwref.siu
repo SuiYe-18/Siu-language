@@ -1,0 +1,4 @@
+// forward reference: fn body calls a later-declared fn
+fn a() { return b() }
+fn b() { return 1 }
+println(a())

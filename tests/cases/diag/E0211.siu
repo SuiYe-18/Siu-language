@@ -1,0 +1,6 @@
+// EXPECT: SIU-E0211 (裸块当表达式)  PHASE: parse  EXIT: 65
+// 触发要点：把 {} 块直接当作右值赋值
+let x = {
+    1
+}
+println(x)

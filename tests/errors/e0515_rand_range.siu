@@ -1,0 +1,2 @@
+﻿import rand
+rand.int(5, 1)

@@ -1,0 +1,41 @@
+# Build output and artifacts
+/build/
+build/*.exe
+*.exe
+*.siuc
+*.o
+*.obj
+*.lib
+*.pdb
+*.ilk
+*.raw
+
+# Backups and step snapshots
+*.bak
+*.bak_*
+*.bak-v*
+nativegen_step*.c
+nativegen_v*_start.c
+
+# Local scratch left in the repository root
+/a.exe
+/a.exe.s
+/t_ref.*
+/test_clo*.siu
+/test_fn.siu
+/test_local.siu
+/Siu-验收汇报.*
+D*Siubuild*
+*.posix.exit
+*.posix.stdout
+*.posix.stderr
+gate_verify_*.txt
+
+# Editor and OS noise
+.vs/
+.vscode/.history/
+*.swp
+Thumbs.db
+desktop_*.png
+task_view.png
+powershell_*.png

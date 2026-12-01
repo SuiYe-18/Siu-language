@@ -1,0 +1,3 @@
+// EXPECT: SIU-E0508 (断言失败)  PHASE: runtime  EXIT: 70
+// 触发要点：assert 条件为假
+assert(1 == 2, "1 不等于 2")

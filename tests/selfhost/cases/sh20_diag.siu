@@ -1,0 +1,3 @@
+import diag
+diag.warn("sh20-probe-warning")
+println("sh20 after-warn")

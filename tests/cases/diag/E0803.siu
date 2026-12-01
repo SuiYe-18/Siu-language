@@ -1,0 +1,3 @@
+// EXPECT: SIU-E0803 (CRC 失败)  PHASE: bytecode  EXIT: 70
+// 触发要点（CLI）：siu_diag run --bc build/E0803_bad.sioc（翻转 payload 一字节）
+println("anchor")

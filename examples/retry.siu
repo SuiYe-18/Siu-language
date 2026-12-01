@@ -1,0 +1,33 @@
+// Retry a command until it succeeds, with a cap on attempts.
+import os
+import time
+
+fn run_with_code(n) {
+    return os.run("cmd /c exit " .. str(n))
+}
+
+let attempt = 0
+let ok = false
+while attempt < 5 {
+    attempt = attempt + 1
+
+    // Pretend the first two attempts fail and the third works.
+    let code = 1
+    if attempt >= 3 {
+        code = 0
+    }
+
+    let r = run_with_code(code)
+    if r.ok {
+        println("succeeded on attempt " .. str(attempt))
+        ok = true
+        break
+    }
+
+    println("attempt " .. str(attempt) .. " failed, code=" .. str(r.code))
+    time.sleep_ms(300)
+}
+
+if not ok {
+    println("gave up after " .. str(attempt) .. " attempts")
+}

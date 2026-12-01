@@ -1,0 +1,22 @@
+// while/for + break/continue
+let i = 0
+while i < 10 {
+  i = i + 1
+  if i == 3 { continue }
+  if i == 6 { break }
+  print(i)
+  print(" ")
+}
+println("")
+
+for x in [10, 20, 30] {
+  print(x)
+  print(" ")
+}
+println("")
+
+let s = 0
+for y in range(1, 5) {
+  s = s + y
+}
+println("sum=" .. str(s))

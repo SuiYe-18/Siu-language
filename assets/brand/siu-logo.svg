@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Siu brand logo — "墨方负形 S / 字节流 S"
+  外形: 圆角方形 (squircle) rx=22.5%
+  主体: 折线构成的 S, 像字节码控制流
+  入口: 朱红实心点 = 程序执行入口
+  配色: 深墨 #141414 / 纸白 #F4F0E6 / 朱红 #C8402F
+  安全区: 80% (内容中心 820x820)
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- 底板: 深墨圆角方形 -->
+  <rect x="0" y="0" width="1024" height="1024" rx="230" ry="230" fill="#141414"/>
+
+  <!-- S 字节流折线 (纸白)
+       路径: 入口(左上) → 右 → 折下 → 左 → 折下 → 右(终点)
+       线宽 100px @1024 = ~1.56px @16px -->
+  <path d="M 292 232
+           H 792
+           V 512
+           H 232
+           V 792
+           H 792"
+        fill="none"
+        stroke="#F4F0E6"
+        stroke-width="100"
+        stroke-linecap="butt"
+        stroke-linejoin="miter"/>
+
+  <!-- 朱红执行入口点: S 起点 (左上) -->
+  <circle cx="232" cy="232" r="56" fill="#C8402F"/>
+</svg>

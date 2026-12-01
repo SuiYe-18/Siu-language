@@ -1,0 +1,95 @@
+{
+  "Function declaration": {
+    "prefix": "fn",
+    "body": [
+      "fn ${1:name}(${2:args}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "声明一个 Siu 函数"
+  },
+  "Function expression": {
+    "prefix": "fnx",
+    "body": [
+      "fn (${1:args}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "匿名函数表达式（闭包）"
+  },
+  "Let declaration": {
+    "prefix": "let",
+    "body": [
+      "let ${1:name} = ${2:value}"
+    ],
+    "description": "声明局部变量"
+  },
+  "If": {
+    "prefix": "if",
+    "body": [
+      "if ${1:condition} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if 条件分支（条件必须是 bool）"
+  },
+  "If else": {
+    "prefix": "ife",
+    "body": [
+      "if ${1:condition} {",
+      "\t${2}",
+      "} else {",
+      "\t$0",
+      "}"
+    ],
+    "description": "if / else 分支"
+  },
+  "While": {
+    "prefix": "while",
+    "body": [
+      "while ${1:condition} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "while 循环"
+  },
+  "For in": {
+    "prefix": "forin",
+    "body": [
+      "for ${1:item} in ${2:items} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "for ... in 迭代"
+  },
+  "Import module": {
+    "prefix": "import",
+    "body": [
+      "import ${1:module}${2: as ${3:alias}}"
+    ],
+    "description": "引入内置模块或 .siu 文件"
+  },
+  "Export function": {
+    "prefix": "expfn",
+    "body": [
+      "export fn ${1:name}(${2:args}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "导出顶层函数"
+  },
+  "Map literal": {
+    "prefix": "map",
+    "body": [
+      "{${1:key}: ${2:value}}$0"
+    ],
+    "description": "map 字面量（键只能是 str）"
+  },
+  "List literal": {
+    "prefix": "list",
+    "body": [
+      "[${1:items}]$0"
+    ],
+    "description": "list 字面量"
+  }
+}

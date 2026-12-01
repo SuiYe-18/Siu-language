@@ -1,0 +1,7 @@
+// EXPECT: SIU-E0602 (读取失败)  PHASE: io  EXIT: 65
+// 触发方式：siu run CON
+//   _wfopen("CON","rb") 成功（打开控制台输入设备），
+//   但 fseek(SEEK_END) 对字符设备立即失败 → resolver.c read_whole 抛 E0602。
+//   不调用 fread，因此不会阻塞等待键盘输入。
+// 本文件本身不作为输入跑；tools\run_diag.ps1 与 tools\verify.ps1 G3 对 E0602
+// 特判为 `siu run CON`。

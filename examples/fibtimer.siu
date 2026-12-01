@@ -1,0 +1,16 @@
+// fibtimer.siu — recursion plus wall-clock timing.
+import time
+
+fn fib(n) {
+    if n < 2 {
+        return n
+    }
+    return fib(n - 1) + fib(n - 2)
+}
+
+let t0 = time.now_ms()
+let r = fib(22)
+let t1 = time.now_ms()
+
+println("fib(22) = " .. str(r))
+println("elapsed = " .. str(t1 - t0) .. " ms")

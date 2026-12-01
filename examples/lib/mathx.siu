@@ -1,0 +1,15 @@
+// examples/lib/mathx.siu —— 被 examples/imports.siu 引入的模块
+import fmt
+
+export fn greet(name) {
+    return "hello, " .. name
+}
+
+export fn fixed(x, digits) {
+    return fmt.fixed(x, digits)
+}
+
+// 未导出的函数：外部不能访问
+fn secret() {
+    return 42
+}

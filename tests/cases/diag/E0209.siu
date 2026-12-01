@@ -1,0 +1,5 @@
+// EXPECT: SIU-E0209 (fn 后缺函数名)  PHASE: parse  EXIT: 65
+// 触发要点：语句位置出现 fn 但后面没有函数名（匿名函数只能当表达式）
+fn () {
+    return 1
+}

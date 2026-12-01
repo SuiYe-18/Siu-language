@@ -1,0 +1,13 @@
+import list
+fn build() {
+    let xs = []
+    for i in range(0, 5) {
+        let s = "v" .. str(i)
+        list.push(xs, s)
+    }
+    return xs
+}
+let r = build()
+println(r[0])
+println(r[4])
+println(len(r))

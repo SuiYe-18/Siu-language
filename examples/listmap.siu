@@ -1,0 +1,15 @@
+// examples/listmap.siu —— list 与 map 组合
+import list
+import map
+
+let xs = [3, 1, 2, 1]
+println("sorted = " .. str(list.sort(xs)))
+println("unique = " .. str(list.unique(xs)))
+println("doubled = " .. str(list.map(xs, fn (v) { return v * 2 })))
+println("filtered = " .. str(list.filter(xs, fn (v) { return v > 1 })))
+println("sum = " .. str(list.reduce(xs, fn (acc, v) { return acc + v }, 0)))
+
+let m = {name: "siu", ver: 1}
+println("keys = " .. str(map.keys(m)))
+println("has name = " .. str(map.has(m, "name")))
+println("merged = " .. str(map.merge(m, {ver: 2, ok: true})))

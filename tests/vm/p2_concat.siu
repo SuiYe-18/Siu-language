@@ -1,0 +1,5 @@
+// P2: 拼接但不打印
+for i in range(0, 1000) {
+    let s = "x" .. str(i)
+}
+println("done")

@@ -1,0 +1,20 @@
+// Read a CSV of "name,amount" rows and sum the amount column.
+import fs
+import fmt
+import str as s
+
+let path = "examples/data.csv"
+let total = 0
+let rows = 0
+
+for line in s.lines(s.trim(fs.read_text(path))) {
+    let cell = s.split(line, ",")
+    if len(cell) >= 2 {
+        total = total + int(cell[1])
+        rows = rows + 1
+    }
+}
+
+println("rows = " .. str(rows))
+println("total = " .. str(total))
+println("avg = " .. fmt.fixed(total / rows, 1))

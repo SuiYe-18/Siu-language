@@ -1,0 +1,30 @@
+// tests/suite/rand.siu
+// 覆盖 doc_row 110..114 —— rand 模块 5 个函数
+// 用 rand.seed(n) 固定序列后断言确定性结果（已通过 probe 验证）。
+import rand
+
+// --- doc_row 114 seed（先种）---
+rand.seed(42)
+
+// --- doc_row 110 int（半开区间 [lo,hi)，确定性序列）---
+assert(rand.int(0, 100) == 13, "rand.int deterministic #1")
+assert(rand.int(0, 100) == 91, "rand.int deterministic #2")
+
+// --- doc_row 111 float（[0,1)）---
+let f = rand.float()
+assert(f >= 0.0, "rand.float >= 0")
+assert(f < 1.0, "rand.float < 1")
+
+// --- doc_row 112 choice（从列表取一个）---
+let c = rand.choice([10, 20, 30])
+assert(c == 10, "rand.choice deterministic, got=" .. str(c))
+
+// --- doc_row 113 shuffle（返回新列表，不改入参；确定性序列）---
+let src = [1, 2, 3, 4]
+let sh = rand.shuffle(src)
+assert(sh == [4, 2, 1, 3], "rand.shuffle deterministic, got=" .. str(sh))
+assert(src == [1, 2, 3, 4], "rand.shuffle does not mutate input")
+
+// 再种一次验证序列可复现
+rand.seed(42)
+assert(rand.int(0, 100) == 13, "seed reproduces first int")

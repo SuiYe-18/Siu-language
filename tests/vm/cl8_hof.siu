@@ -1,0 +1,19 @@
+// CL8: 闭包作为参数与返回值
+fn apply(f, x) {
+    return f(x)
+}
+fn double(v) {
+    return v * 2
+}
+println(apply(double, 21))
+fn compose(f, g) {
+    fn h(x) {
+        return f(g(x))
+    }
+    return h
+}
+fn inc(v) {
+    return v + 1
+}
+let h = compose(double, inc)
+println(h(10))

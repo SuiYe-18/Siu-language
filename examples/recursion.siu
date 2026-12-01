@@ -1,0 +1,11 @@
+// examples/recursion.siu —— 递归
+fn fib(n) {
+    if n < 2 {
+        return n
+    }
+    return fib(n - 1) + fib(n - 2)
+}
+
+for i in range(0, 10) {
+    println("fib(" .. str(i) .. ") = " .. str(fib(i)))
+}

@@ -1,0 +1,4 @@
+// EXPECT: SIU-E0104 (非法数字)  PHASE: lex  EXIT: 65
+// 触发要点：数字字面量写法不对（两个小数点）
+let x = 1.2.3
+println(x)

@@ -1,0 +1,2 @@
+﻿import map as M
+M.get({"a": 1}, "nope")

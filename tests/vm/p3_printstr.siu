@@ -1,0 +1,4 @@
+// P3: 打印 str(i)（原生 print 借参）
+for i in range(0, 1000) {
+    println(str(i))
+}

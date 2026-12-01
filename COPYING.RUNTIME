@@ -1,0 +1,36 @@
+Siu Runtime Library Exception
+
+Copyright (C) 2026 SuiYe_TR
+
+This exception is an additional permission granted under section 7 of the
+GNU General Public License version 3, as incorporated by the GNU Lesser
+General Public License version 3.
+
+As a special exception, the copyright holder of Siu gives you permission to
+combine, link, and redistribute the Siu runtime library code that the Siu
+compiler includes in its output, together with any other code, under terms
+of your own choosing, without that combined work being subject to the
+LGPL-3.0-only.
+
+This exception is subject to the following conditions:
+
+  (a) You must still comply with LGPL-3.0-only with respect to the source
+      code of the runtime library itself, including the requirement to
+      make that source available.
+
+  (b) The exception applies only to code that the Siu compiler places into
+      its output. It does not apply to the runtime library source code,
+      and it does not license the runtime library source code for
+      redistribution under other terms.
+
+  (c) You must not remove or alter any copyright notice in the runtime
+      library code, and you must not claim that SuiYe_TR endorses your
+      use of the code.
+
+  (d) If you modify the runtime library source code, this exception no
+      longer applies to the modified portions, and you must mark them as
+      changed.
+
+Programs produced by `siu build --emit=native` contain no runtime library
+code at all, so this exception does not apply to them. They are entirely
+the result of code generation and carry no license obligations from Siu.

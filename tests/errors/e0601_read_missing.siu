@@ -1,0 +1,2 @@
+﻿import fs
+fs.read_text("no_such_file_xyz_42.siu")

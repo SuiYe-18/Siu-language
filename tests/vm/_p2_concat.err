@@ -1,0 +1,13 @@
+﻿siu.exe : warning[SIU-W0301]: 变量 “s” 声明后从未使用
+所在位置 行:1 字符: 137
++ ... 't2_push'){ & $exe run "tests\vm\$f.siu" 1>"tests\vm\_$f.out" 2>"test ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning[SIU-W0301]: 变量 “s” 声明后从未使用:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  --> tests\vm\p2_concat.siu:3:5
+  | 
+ 3 |     let s = "x" .. str(i)
+  |     ^^^^^^^^^^^^^^^^^^^^^
+  | 
+SIU_MEM_STATS: allocs=6117 frees=6110 live=7 live_bytes=207999

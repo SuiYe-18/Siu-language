@@ -1,0 +1,10 @@
+// examples/os_run.siu —— os.run 的显式状态对象（不抛错）
+import os
+import str as s
+
+let r = os.run("cmd /c exit 3")
+println("ok=" .. str(r.ok) .. " code=" .. str(r.code))
+
+let r2 = os.run("cmd /c echo hi")
+println("ok=" .. str(r2.ok))
+println("stdout=" .. s.trim(r2.stdout))

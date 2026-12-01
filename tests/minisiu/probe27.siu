@@ -1,0 +1,8 @@
+fn f(x) {
+  if x > 0 {
+    let y = x + 1
+    return y
+  }
+  return 0
+}
+println(str(f(5)))

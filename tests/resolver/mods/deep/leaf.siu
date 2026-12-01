@@ -1,0 +1,6 @@
+// tests/resolver/mods/deep/leaf.siu — 用 ".." 回到上一级引入 lib_base
+import "../lib_base.siu" as B
+
+export fn leafval() {
+    return B.tag() .. "/" .. str(B.version)
+}

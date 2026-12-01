@@ -1,0 +1,2 @@
+import fmt
+println("sh19 hex(255)=" .. fmt.hex(255))

@@ -1,0 +1,7 @@
+// EXPECT: SIU-E0307 EXIT: 65
+// 与 cyc_b.siu 互相引入，构成环 E0307（消息打印完整 a→b→a）
+import "cyc_b.siu" as b
+
+export fn from_entry() {
+    return 1
+}

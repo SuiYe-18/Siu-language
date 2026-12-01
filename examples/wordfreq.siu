@@ -1,0 +1,35 @@
+// Count word frequencies and report the most common word.
+import str as s
+import list
+import map
+
+let text = "the quick brown fox jumps over the lazy dog the fox"
+let words = []
+for p in s.split(s.lower(text), " ") {
+    if len(p) > 0 {
+        list.push(words, p)
+    }
+}
+
+let counts = map.from_entries([])
+for w in words {
+    if map.has(counts, w) {
+        map.set(counts, w, map.get(counts, w) + 1)
+    } else {
+        map.set(counts, w, 1)
+    }
+}
+
+let top = ""
+let topn = 0
+for k in counts {
+    let n = map.get(counts, k)
+    if n > topn {
+        topn = n
+        top = k
+    }
+}
+
+println("words = " .. str(len(words)))
+println("distinct = " .. str(len(map.keys(counts))))
+println("top = " .. top .. " (" .. str(topn) .. ")")

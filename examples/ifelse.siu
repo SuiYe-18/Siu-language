@@ -1,0 +1,16 @@
+// examples/ifelse.siu —— 条件分支
+let n = 7
+if n % 2 == 0 {
+    println("even")
+} else {
+    println("odd")
+}
+
+let score = 82
+if score >= 90 {
+    println("A")
+} else if score >= 80 {
+    println("B")
+} else {
+    println("C")
+}
