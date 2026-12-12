@@ -1,0 +1,166 @@
+// snake.siu —— 回合制贪吃蛇
+// 跑法：siu run examples\games\snake.siu
+//
+// 棋盘 20x12。每回合输入一项：
+//   w / a / s / d   转向并走一步
+//   1~9             按当前方向连走几步
+//   直接回车         按当前方向走一步
+//   q               退出
+// 撞墙或咬到自己就结束。
+//
+// 为了 VM 和原生后端都能跑，这里不用 list.contains / list.remove_at /
+// str.substring / str.repeat 这些原生还没实现的函数，改用自己写的循环和常量。
+
+import io as i
+import str as s
+import list
+import rand
+import re
+
+let W = 20
+let H = 12
+let DASHES_W = "----------------------"   // 和 W + 2 等宽
+
+fn blank_lines(n) {
+    let k = 0
+    while k < n {
+        i.writeln("")
+        k = k + 1
+    }
+}
+
+fn cell_of(x, y) { return y * W + x }
+
+fn in_snake(body, k) {
+    let j = 0
+    while j < len(body) {
+        if body[j] == k { return true }
+        j = j + 1
+    }
+    return false
+}
+
+fn drop_head(body) {
+    let out = []
+    let j = 1
+    while j < len(body) {
+        list.push(out, body[j])
+        j = j + 1
+    }
+    return out
+}
+
+fn draw(body, food, score, dir) {
+    blank_lines(20)
+    i.writeln("  Siu 贪吃蛇    长度 " .. str(len(body)) .. "    得分 " .. str(score) .. "    方向 " .. dir)
+    i.writeln("  " .. DASHES_W)
+    let y = 0
+    while y < H {
+        let row = "  |"
+        let x = 0
+        while x < W {
+            let k = cell_of(x, y)
+            if in_snake(body, k) {
+                if k == body[len(body) - 1] { row = row .. "@" } else { row = row .. "o" }
+            } else if k == food {
+                row = row .. "*"
+            } else {
+                row = row .. "."
+            }
+            x = x + 1
+        }
+        i.writeln(row .. "|")
+        y = y + 1
+    }
+    i.writeln("  " .. DASHES_W)
+}
+
+fn new_food(body) {
+    let k = rand.int(0, W * H - 1)
+    let guard = 0
+    while in_snake(body, k) and guard < 300 {
+        k = rand.int(0, W * H - 1)
+        guard = guard + 1
+    }
+    return k
+}
+
+fn dir_vec(d) {
+    if d == "w" { return {x: 0, y: -1} }
+    if d == "s" { return {x: 0, y: 1} }
+    if d == "a" { return {x: -1, y: 0} }
+    return {x: 1, y: 0}
+}
+
+let body = [cell_of(8, 6), cell_of(9, 6), cell_of(10, 6), cell_of(11, 6)]
+let dir = "d"
+let food = new_food(body)
+let score = 0
+let alive = true
+
+i.writeln("输入 w/a/s/d 转向，数字表示连走几步，回车走一步，q 退出。")
+
+while alive {
+    draw(body, food, score, dir)
+    i.write("> ")
+    let line = i.read_line()
+    let stop = false
+    let steps = 1
+
+    if type(line) == "nil" {
+        stop = true
+    } else {
+        let cmd = s.lower(s.trim(line))
+        if cmd == "q" or cmd == "quit" {
+            stop = true
+        } else if len(cmd) > 0 {
+            if re.test("^w", cmd) { dir = "w" }
+            else if re.test("^a", cmd) { dir = "a" }
+            else if re.test("^s", cmd) { dir = "s" }
+            else if re.test("^d", cmd) { dir = "d" }
+            else if re.test("^[1-9]$", cmd) { steps = int(cmd) }
+            else {
+                i.writeln("看不懂，用 w/a/s/d 或 1~9。")
+                continue
+            }
+        }
+    }
+
+    if stop { break }
+
+    let step = 0
+    while step < steps and alive {
+        step = step + 1
+        let v = dir_vec(dir)
+        let head = body[len(body) - 1]
+        let hx = head % W
+        let hy = int(head / W)
+        let nx = hx + v.x
+        let ny = hy + v.y
+
+        if nx < 0 or nx >= W or ny < 0 or ny >= H {
+            i.writeln("撞墙了。得分 " .. str(score) .. "，蛇长 " .. str(len(body)) .. "。")
+            alive = false
+            break
+        }
+
+        let nk = cell_of(nx, ny)
+        let tail = body[0]
+        if in_snake(body, nk) and nk != tail {
+            i.writeln("咬到自己了。得分 " .. str(score) .. "，蛇长 " .. str(len(body)) .. "。")
+            alive = false
+            break
+        }
+
+        list.push(body, nk)
+        if nk == food {
+            score = score + 10
+            food = new_food(body)
+        } else {
+            body = drop_head(body)
+        }
+    }
+}
+
+draw(body, food, score, dir)
+i.writeln("游戏结束。最终得分 " .. str(score) .. "，蛇长 " .. str(len(body)) .. "。")

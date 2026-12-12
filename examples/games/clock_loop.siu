@@ -1,0 +1,62 @@
+// clock_loop.siu —— 循环显示时间
+// 跑法：siu run examples\games\clock_loop.siu          （一直刷新，Ctrl+C 退出）
+//       siu run examples\games\clock_loop.siu 10      （只跑 10 秒）
+//
+// 每 500ms 重画一次，显示 ISO 时间、毫秒时间戳、单调时钟和已运行秒数。
+// 刷屏用空行滚动，不依赖 ANSI 转义，所以 VM 和原生后端都能跑。
+
+import io as i
+import str as s
+import time
+import env
+import re
+
+fn blank_lines(n) {
+    let k = 0
+    while k < n {
+        i.writeln("")
+        k = k + 1
+    }
+}
+
+fn arg_int(idx, fallback) {
+    let a = env.args()
+    if len(a) <= idx { return fallback }
+    let v = s.trim(a[idx])
+    if not re.test("^[0-9]+$", v) { return fallback }
+    return int(v)
+}
+
+// env.args() 里只有脚本名之后的参数，所以第一个参数是下标 0
+let secs = arg_int(0, 0)      // 0 = 不限时
+let start = time.now_ms()
+let frames = 0
+
+while true {
+    frames = frames + 1
+    let now = time.now_ms()
+    let elapsed = now - start
+
+    blank_lines(18)
+    i.writeln("+----------------------------+")
+    i.writeln("|      Siu  循 环 时 钟      |")
+    i.writeln("+----------------------------+")
+    i.writeln("")
+    i.writeln("  本地时间   " .. time.iso())
+    i.writeln("  时间戳     " .. str(now) .. " ms")
+    i.writeln("  单调时钟   " .. str(time.monotonic()) .. " ms")
+    i.writeln("  已运行     " .. str(int(elapsed / 1000)) .. " s")
+    i.writeln("  刷新次数   " .. str(frames))
+    i.writeln("")
+    if secs > 0 {
+        i.writeln("  (" .. str(secs) .. " 秒后自动退出，Ctrl+C 可提前中断)")
+    } else {
+        i.writeln("  (Ctrl+C 退出)")
+    }
+
+    if secs > 0 and elapsed >= secs * 1000 { break }
+    time.sleep_ms(500)
+}
+
+blank_lines(18)
+i.writeln("时钟已停止，共刷新 " .. str(frames) .. " 次，运行 " .. str(int((time.now_ms() - start) / 1000)) .. " 秒。")

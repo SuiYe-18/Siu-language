@@ -1,0 +1,115 @@
+// light_keeper.siu —— 文字冒险：守灯人
+// 跑法：siu run examples\games\light_keeper.siu
+//
+// 海岬上的灯塔只有你一个人守着。今晚雾大，补给船不会来。
+// 每到一个岔口，输入编号选择；输入 q 退出。
+
+import io as i
+import str as s
+import list
+import os
+import time
+import re
+
+fn say(t) { i.writeln(t) }
+fn blank() { i.writeln("") }
+fn pause(ms) { time.sleep_ms(ms) }
+
+fn ask(question, options) {
+    if len(question) > 0 { say(question) }
+    let k = 0
+    while k < len(options) {
+        say("  " .. str(k + 1) .. ". " .. options[k])
+        k = k + 1
+    }
+    while true {
+        i.write("> ")
+        let line = i.read_line()
+        if type(line) == "nil" { return -1 }
+        let cmd = s.trim(line)
+        if cmd == "q" or cmd == "quit" { return -1 }
+        if len(cmd) == 0 { continue }
+        if re.test("^[1-9]$", cmd) {
+            let n = int(cmd)
+            if n >= 1 and n <= len(options) { return n }
+        }
+        say("请输入 1 到 " .. str(len(options)) .. " 之间的编号，或 q 退出。")
+    }
+}
+
+say("========================")
+say("        守 灯 人")
+say("========================")
+blank()
+say("雾从三点钟开始起。到四点，海面已经看不见了。")
+say("你在海岬的灯塔里，油还剩两桶半。天亮前不会有船来。")
+pause(400)
+blank()
+
+let oil = 3
+let log = []
+
+let c1 = ask("先检查哪一处？", ["灯室的透镜（有异响）", "油泵（压力表的针在抖）", "无线电（昨晚就没信号）"])
+if c1 < 0 {
+    say("你放下手里的活，离开了灯塔。")
+    os.exit(0)
+}
+
+if c1 == 1 {
+    say("透镜的齿圈里卡了一只死蛾。你把它挑出来，光柱重新转得顺了。")
+    list.push(log, "透镜已清")
+} else if c1 == 2 {
+    say("油泵的密封圈老化，你换了备件。压力表稳住了。")
+    oil = oil + 1
+    list.push(log, "油泵已修")
+} else {
+    say("无线电只有沙沙声。你按下通话键，喊了三遍，没人应答。")
+    list.push(log, "无线电无声")
+}
+blank()
+
+say("雾里出现了一点桅灯，正朝礁石方向走。")
+let c2 = ask("海面上有船。", ["把光柱压到最低，扫向礁石", "按老规矩，每四秒一次闪光", "关灯，让对方自己看见礁石的白浪"])
+if c2 < 0 {
+    say("你退回值班室，把门关上。")
+    os.exit(0)
+}
+
+if c2 == 1 {
+    say("光柱贴着浪扫过去。那条船猛地转舵，桅灯晃了两下，绕开了礁石。")
+    list.push(log, "救了一条船")
+} else if c2 == 2 {
+    say("你按规程闪灯。十几次之后，桅灯终于改了方向。慢，但稳。")
+    list.push(log, "按规程行事")
+} else {
+    say("灯灭了。你在黑暗里听见木头碎裂的声音，很远，又很近。")
+    oil = oil - 1
+    list.push(log, "礁石上多了一条船")
+}
+blank()
+
+say("天快亮了。油只够撑到日出，或者够你走到码头打个电话。")
+let c3 = ask("最后一件事。", ["守住灯，等天亮", "熄灯，走去码头"])
+if c3 < 0 {
+    say("你就这么站着，直到雾自己散了。")
+    os.exit(0)
+}
+
+if c3 == 1 {
+    say("你留了下来。五点四十，雾开始退。第一缕光落在透镜上，像一层薄盐。")
+    list.push(log, "守到天亮")
+} else {
+    say("你走下台阶，雾里全是咸味。回头时，灯塔已经看不见了。")
+    list.push(log, "离开了灯塔")
+}
+
+blank()
+say("--------------------------------")
+say("这一夜你做了 " .. str(len(log)) .. " 件事")
+let k = 0
+while k < len(log) {
+    say("  - " .. log[k])
+    k = k + 1
+}
+say("剩余油量：" .. str(oil) .. " 桶")
+say("--------------------------------")

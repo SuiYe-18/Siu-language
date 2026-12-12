@@ -175,6 +175,7 @@ typedef struct {
     /* 槽所有权追踪（解释器式回收）：vown[slot]=1 表示该槽当前装着本帧新分配、
      * 且没有被别名/容器/返回值接走的标量 V，覆盖时可以把旧值还回空闲链表。 */
     unsigned char vown[128];
+    int maxnloc;   /* 本函数生成过程中 nloc 的峰值（决定真实栈帧大小） */
     int vyfresh;   /* 刚刚生成的表达式结果是否是新建的托管 V */
     int vnosave;   /* 1=结果只被消费（算术/比较/条件），0=可能被保存 */
     int gflag_off; /* .data 里 64B：每个全局槽是否曾被函数读到（读到就永久放弃回收） */
@@ -237,7 +238,9 @@ static int  scope_add(G *g,const char *name){
     if(g->nloc>=g->cloc){ g->cloc=g->cloc?g->cloc*2:16; g->loc=realloc(g->loc,sizeof(g->loc[0])*(size_t)g->cloc);}
     g->loc[g->nloc].name=name; g->loc[g->nloc].slot=g->nloc;
     if(g->nloc<128) g->vown[g->nloc]=0;   /* 新槽：内容不可信，不参与回收 */
-    return g->nloc++;
+    int slot=g->nloc++;
+    if(g->nloc>g->maxnloc) g->maxnloc=g->nloc;
+    return slot;
 }
 static int  scope_find(G *g,const char *name){
     for(int i=g->nloc-1;i>=0;i--) if(strcmp(g->loc[i].name,name)==0) return g->loc[i].slot;
@@ -548,11 +551,12 @@ static int emit_lambda(G *g, Node *lam){
     g->env_slot=scope_add(g,"~env");
     int np=lam->nitems;
     for(int p=0;p<np;p++) scope_add(g,lam->items[p]->name);
-    int frame=(int)align_up((size_t)(8*g->nloc),16);
-    if(frame<0x20) frame=0x20;
+    int saved_maxnloc=g->maxnloc; g->maxnloc=g->nloc;
     b8(&g->text,0x55); b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xE5);
-    if(frame<=127){ b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC); b8(&g->text,(unsigned char)frame); }
-    else { b8(&g->text,0x48);b8(&g->text,0x81);b8(&g->text,0xEC); b32(&g->text,(uint32_t)frame); }
+    /* 帧大小只能等函数体全部生成完才知道（局部变量和临时槽都在里面分配），
+     * 这里先占位一个足够大的空间，函数体生成完再回填真实值。 */
+    b8(&g->text,0x48);b8(&g->text,0x81);b8(&g->text,0xEC);
+    int frame_pos=(int)g->text.len; b32(&g->text,0x200);
     spill_param(g,0,g->env_slot);               /* rcx=env → env_slot */
     /* closure ABI: env=rcx, func=r8, arg0=rdx, arg1=r9, arg2=r8 (arg1 must be r9:
      * r8 is reloaded with func after the pops, so it cannot hold a live arg). */
@@ -567,6 +571,16 @@ static int emit_lambda(G *g, Node *lam){
     scope_pop(g);
     emit_nil(g);
     epilogue(g);
+    /* 回填真实帧大小：按生成过程中 nloc 的峰值算，16 对齐，最小 0x20 */
+    {
+        int real=(int)align_up((size_t)(8*(size_t)g->maxnloc),16);
+        if(real<0x20) real=0x20;
+        g->text.p[frame_pos+0]=(unsigned char)(real&0xFF);
+        g->text.p[frame_pos+1]=(unsigned char)((real>>8)&0xFF);
+        g->text.p[frame_pos+2]=(unsigned char)((real>>16)&0xFF);
+        g->text.p[frame_pos+3]=(unsigned char)((real>>24)&0xFF);
+    }
+    g->maxnloc=saved_maxnloc;
     g->nloc=saved_nloc; g->nmarks=saved_nmarks;
     g->cur_fn=saved_cur; g->env_slot=saved_env;
     /* Restore parent loc entries */
@@ -832,10 +846,12 @@ static void c_expr(G *g,Node *e){
         int n=e->nitems;
         if(n>4){ derr(g,e,"native(M2): max 4 args"); return; }
         for(int i=n-1;i>=0;i--){ c_expr(g,e->items[i]); b8(&g->text,0x50); }
+        /* arg registers must match spill_param's map: arg0->rcx, arg1->rdx,
+         * arg2->r10, arg3->r11 (spill_param uses REX.R for which>=2). */
         if(n>0) b8(&g->text,0x59);
         if(n>1) b8(&g->text,0x5A);
-        if(n>2){ b8(&g->text,0x41);b8(&g->text,0x58); }
-        if(n>3){ b8(&g->text,0x41);b8(&g->text,0x59); }
+        if(n>2){ b8(&g->text,0x41);b8(&g->text,0x5A); }
+        if(n>3){ b8(&g->text,0x41);b8(&g->text,0x5B); }
         call_user(g,fi);
         return;
     }
@@ -887,6 +903,8 @@ static void c_expr(G *g,Node *e){
         b8(&g->text,0x58);                      /* rax=obj */
         b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1); /* rcx=obj */
         call_rt(g,RT_IDX_GET);
+        /* 取到的是容器内部的元素，不是新对象：不能被当成"本帧新分配"的槽回收 */
+        g->vyfresh=0;
         return;
     }
     case N_FIELD:{
@@ -903,6 +921,8 @@ static void c_expr(G *g,Node *e){
         b8(&g->text,0x58);                      /* rax=obj */
         b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1); /* rcx=obj */
         call_rt(g,RT_IDX_GET);
+        /* map 的成员同样是容器内部值，不算本帧新建 */
+        g->vyfresh=0;
         return;
     }
     case N_FN_EXPR:{
@@ -2454,6 +2474,8 @@ static void emit_rt_to_int(G *g){
 static void emit_rt_concat(G *g){
     g->rt_off[RT_CONCAT]=(int)g->text.len;
     prologue(g);
+    /* 再下移 0x40，让 [rbp-0x40] 之类的临时槽避开 callee 的 32B shadow space。 */
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x40);
     /* slots: [rbp-10]=a V*, [rbp-18]=b V*, [rbp-20]=total, [rbp-28]=new */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x4D);b8(&g->text,0xF0); /* mov [rbp-10],rcx=a */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x55);b8(&g->text,0xE8); /* mov [rbp-18],rdx=b */
@@ -2612,10 +2634,11 @@ static void emit_rt_format_float(G *g){
 /* siu_rt_to_str(rcx=v)->V* STR */
 static void emit_rt_to_str(G *g){
     g->rt_off[RT_TO_STR]=(int)g->text.len;
-    /* custom prologue: sub rsp,0x60 to fit 32B buf above shadow */
+    /* custom prologue: sub rsp,0x80 so the 32B buf at [rbp-0x60] sits *above*
+     * the 32B shadow space a callee may clobber (shadow=[rbp-0x80..rbp-0x61]). */
     b8(&g->text,0x55);                           /* push rbp */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xE5); /* mov rbp,rsp */
-    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x60); /* sub rsp,0x60 */
+    b8(&g->text,0x48);b8(&g->text,0x81);b8(&g->text,0xEC); b32(&g->text,0x80); /* sub rsp,0x80 (imm8 0x80 means -128, so imm32) */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x01);
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xF8);b8(&g->text,0x00);
     int je_int=jcc_rel(g,0x84);
@@ -7358,17 +7381,28 @@ static void emit_user_fn(G *g,Node *fn){
     g->cur_fn=fn->fninfo; g->env_slot=-1; g->in_main=0;
     for(int p=0;p<fn->nitems;p++) scope_add(g,fn->items[p]->name);
     int np=fn->nitems;
-    int frame=(int)align_up((size_t)(8*g->nloc),16);
-    if(frame<0x40) frame=0x40;  /* room for body locals; frame only counted params */
+    int saved_maxnloc=g->maxnloc; g->maxnloc=g->nloc;
     b8(&g->text,0x55); b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xE5);
-    if(frame<=127){ b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC); b8(&g->text,(unsigned char)frame); }
-    else { b8(&g->text,0x48);b8(&g->text,0x81);b8(&g->text,0xEC); b32(&g->text,(uint32_t)frame); }
+    /* 帧大小只能等函数体生成完才知道（局部变量和临时槽都在里面分配），
+     * 这里先占位一个足够大的空间，函数体生成完再回填真实值。 */
+    b8(&g->text,0x48);b8(&g->text,0x81);b8(&g->text,0xEC);
+    int frame_pos=(int)g->text.len; b32(&g->text,0x200);
     for(int p=0;p<np;p++) spill_param(g,p,p);
     scope_push(g);
     for(int i=0;i<fn->b->nitems;i++) c_stmt(g,fn->b->items[i]);
     scope_pop(g);
     emit_nil(g);
     epilogue(g);
+    /* 回填真实帧大小：按生成过程中 nloc 的峰值算，16 对齐，最小 0x40 */
+    {
+        int real=(int)align_up((size_t)(8*(size_t)g->maxnloc),16);
+        if(real<0x40) real=0x40;
+        g->text.p[frame_pos+0]=(unsigned char)(real&0xFF);
+        g->text.p[frame_pos+1]=(unsigned char)((real>>8)&0xFF);
+        g->text.p[frame_pos+2]=(unsigned char)((real>>16)&0xFF);
+        g->text.p[frame_pos+3]=(unsigned char)((real>>24)&0xFF);
+    }
+    g->maxnloc=saved_maxnloc;
     g->in_main=1;   /* back in the main body */
 }
 
@@ -7736,14 +7770,23 @@ bool siu_native_build(const char *entry_path,DiagList *diags,const char *out_exe
         emit_user_fn(&g,g.fns[i].node);
     }
     g.root_off=(int)g.text.len;
-    g.nloc=0; g.nmarks=0;
+    g.nloc=0; g.nmarks=0; g.maxnloc=0;
     g.cur_fn=NULL; g.env_slot=-1; g.in_main=1;
     b8(&g.text,0x55); b8(&g.text,0x48);b8(&g.text,0x89);b8(&g.text,0xE5);
-    b8(&g.text,0x48);b8(&g.text,0x81);b8(&g.text,0xEC); b32(&g.text,0x200);
+    b8(&g.text,0x48);b8(&g.text,0x81);b8(&g.text,0xEC);
+    int root_frame_pos=(int)g.text.len; b32(&g.text,0x200);   /* 占位，body 生成完回填 */
     for(int i=0;i<root->nitems;i++){
         Node *it=root->items[i];
         if(it->kind==N_FN_DECL) continue;
         c_stmt(&g,it);
+    }
+    {
+        int real=(int)align_up((size_t)(8*(size_t)g.maxnloc),16);
+        if(real<0x40) real=0x40;
+        g.text.p[root_frame_pos+0]=(unsigned char)(real&0xFF);
+        g.text.p[root_frame_pos+1]=(unsigned char)((real>>8)&0xFF);
+        g.text.p[root_frame_pos+2]=(unsigned char)((real>>16)&0xFF);
+        g.text.p[root_frame_pos+3]=(unsigned char)((real>>24)&0xFF);
     }
     b8(&g.text,0x48);b8(&g.text,0x89);b8(&g.text,0xEC); b8(&g.text,0x5D); b8(&g.text,0xC3);
 
