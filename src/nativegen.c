@@ -1008,19 +1008,25 @@ static void c_for(G *g,Node *s){
     Node *it=s->a;
     if(!(it && it->kind==N_CALL && it->a && it->a->kind==N_IDENT &&
          strcmp(it->a->name,"range")==0 && it->nitems==2)){
-        c_for_iter(g,s); return;
+        c_for_iter(g,s);
+        return;
     }
     scope_push(g);
     int slot_i=scope_add(g,s->name);
     c_expr(g,it->items[0]); store_local(g,slot_i);        /* i = start */
-    int ls=(int)g->text.len;
+    if(slot_i>=0 && slot_i<128) g->vown[slot_i]=(unsigned char)(g->vyfresh?1:0);
     int bs=g->nbrk, cs=g->ncnt;
     g->loop_depth++;
+    /* end 只求值一次（VM 里 range 也是先建好上界再进循环），存进 scratch 槽，
+     * 否则字面量上界每轮都会新分配一个 V。 */
+    int se=scope_add(g,"~frE");
+    c_expr(g,it->items[1]); store_local(g,se);
     /* condition: i < end -> BOOL in rax */
+    int ls=(int)g->text.len;
     load_local(g,slot_i);
     b8(&g->text,0x50);                                       /* push i */
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x08); /* sub rsp,8 */
-    c_expr(g,it->items[1]);                                  /* rax = end */
+    load_local(g,se);                                        /* rax = end */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC2); /* rdx = end */
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC4);b8(&g->text,0x08); /* add rsp,8 */
     b8(&g->text,0x58);                                       /* rax = i */
@@ -1030,7 +1036,9 @@ static void c_for(G *g,Node *s){
     int jz=jcc_rel(g,0x84);
     c_block(g,s->b);
     int cont_off=(int)g->text.len;                           /* continue target */
-    /* i = i + 1 */
+    /* i = i + 1：两个操作数各占一个 scratch 槽，运算完把字面量 1 和旧 i 还回池子 */
+    int sa=scope_add(g,"~frA");
+    int sb=scope_add(g,"~frB");
     load_local(g,slot_i);
     b8(&g->text,0x50);
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x08);
@@ -1038,10 +1046,27 @@ static void c_for(G *g,Node *s){
     call_rt(g,RT_INT);                                       /* rax = 1 (INT) */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC2); /* rdx = 1 */
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC4);b8(&g->text,0x08);
+    store_local(g,sb);                                       /* [sb] = 1V */
     b8(&g->text,0x58);                                       /* rax = i */
+    store_local(g,sa);                                       /* [sa] = iV */
+    load_local(g,sa);
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1); /* rcx = i */
+    load_local(g,sb);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC2); /* rdx = 1 */
     call_rt(g,RT_ADD);
+    g->nloc-=2;
+    b8(&g->text,0x50);                                       /* push 结果 */
+    if(slot_i>=0 && slot_i<128 && g->vown[slot_i]){
+        load_local(g,sa);
+        b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
+        call_rt(g,RT_VREL);
+    }
+    load_local(g,sb);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
+    call_rt(g,RT_VREL);
+    b8(&g->text,0x58);                                       /* pop 结果 → rax */
     store_local(g,slot_i);
+    if(slot_i>=0 && slot_i<128) g->vown[slot_i]=1;
     emit_jmp_to(g,ls);
     int exit_off=(int)g->text.len;
     patch_here(g,jz);
@@ -1382,7 +1407,17 @@ static void c_stmt(G *g,Node *s){
         c_expr(g,s->b);
         if(s->a->sym_kind==SYM_UPVAL && g->env_slot>=0){
             int ui=s->a->sym_index;
-            b8(&g->text,0x48);b8(&g->text,0x50);        /* push new V* */
+            b8(&g->text,0x50);                          /* push new V* */
+            /* env cell 覆盖：没被函数读过就把旧值还回空闲链表（与全局槽同一套 gflag） */
+            if(ui>=0 && ui<64){
+                b8(&g->text,0x80);b8(&g->text,0x3D); rip_ref32(g,5,g->gflag_off+ui); b8(&g->text,0x00); /* cmp byte[flag],0 */
+                int j_uk=jcc_rel(g,0x85);               /* jne 跳过回收 */
+                load_local(g,g->env_slot);
+                b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x40); b8(&g->text,(unsigned char)(ui*8)); /* rax=cell */
+                b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x08); /* rcx=旧值 */
+                call_rt(g,RT_VREL);
+                patch_here(g,j_uk);
+            }
             load_local(g,g->env_slot);
             b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x40); b8(&g->text,(unsigned char)(ui*8)); /* rax=cell */
             b8(&g->text,0x59);                          /* pop rcx=new V* */
@@ -1513,7 +1548,7 @@ static void store_magic_off(G *g,int disp){
  * .data 布局：[vbump_off]=8B bump（0=未初始化），[vend_off]=8B end。 */
 static void emit_valloc(G *g){
     g->rt_off[RT_VALLOC]=(int)g->text.len;
-    prologue(g);                                                        /* 0x40 帧 */
+    prologue(g);
     /* 先取已归还的槽；空闲链表为空再走 bump */
     b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x05); rip_ref32(g,5,g->vfree_off); /* rax=&vfree */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x08);              /* rcx=[vfree] */
