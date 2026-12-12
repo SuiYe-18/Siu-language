@@ -58,6 +58,7 @@ enum {
     IAT_M2W, IAT_GFPATHW, IAT_GETCMDLW, IAT_GETLASTERR,
     IAT_CREATEPROC, IAT_WAITOBJ, IAT_GETEXITCODE, IAT_CLOSEHANDLE,
     IAT_CREATEFILE, IAT_GETSTDH, IAT_SETHINFO,
+    IAT_CREATEPROCW,
     IAT_N
 };
 
@@ -91,6 +92,7 @@ enum {
     RT_RAND_SEED, RT_RAND_INT, RT_RAND_FLOAT, RT_RAND_CHOICE, RT_RAND_SHUFFLE,
     RT_RE_TEST, RT_RE_MATCH, RT_RE_FIND_ALL, RT_RE_REPLACE, RT_RE_INIT, RT_RE_FAIL,
     RT_IO_READ_LINE, RT_IO_READ_ALL, RT_TYPE, RT_VEQ,
+    RT_VALLOC, RT_RDALL,
     RT_N
 };
 
@@ -118,7 +120,8 @@ static const char *rt_names[RT_N] = {
     "RT_HEX","RT_B64_ENC","RT_B64_DEC","RT_MD5","RT_SHA1","RT_SHA256","RT_RAISE_E0515",
     "RT_RAND_SEED","RT_RAND_INT","RT_RAND_FLOAT","RT_RAND_CHOICE","RT_RAND_SHUFFLE",
     "RT_RE_TEST","RT_RE_MATCH","RT_RE_FIND_ALL","RT_RE_REPLACE","RT_RE_INIT","RT_RE_FAIL",
-    "RT_IO_READ_LINE","RT_IO_READ_ALL","RT_TYPE","RT_VEQ"
+    "RT_IO_READ_LINE","RT_IO_READ_ALL","RT_TYPE","RT_VEQ",
+    "RT_VALLOC","RT_RDALL"
 };
 
 /* ---- data ref ids (fixup kind 2). Named refs 0..6; fmtg table 7..23; then bases. ---- */
@@ -184,6 +187,7 @@ typedef struct {
     int re_used;               /* 程序引用 re.* 时置 1：只有这时才把引擎块放进 .text */
     int re_tbl_off;            /* .data 里 12*8 字节 api 表偏移 */
     int re_base;               /* 引擎块在 .text 中的起始偏移 */
+    int vbump_off, vend_off;   /* .data 里 slab 分配器的 bump / end 指针（各 8B） */
     const char **gnames; int *goffs; int nglb, cglb;
 } G;
 
@@ -1416,12 +1420,53 @@ static void store0_off(G *g,int disp){
     b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x40);b8(&g->text,(unsigned char)disp); b32(&g->text,0);
 }
 
+/* RT_VALLOC() -> rax = 32B V 槽（未初始化，调用方自己写 tag/payload/len/cap）。
+ * slab 分配器：bump 指针在 .data 里，满了就 malloc 一整块 1MB 再从中切片。
+ * 目的是把每个 V 的 malloc(32) 换成"指针递增 + cmp"。V 仍然不做回收
+ * （运行时没有 GC），但省掉每次 malloc 的头开销和碎片。
+ * .data 布局：[vbump_off]=8B bump（0=未初始化），[vend_off]=8B end。 */
+static void emit_valloc(G *g){
+    g->rt_off[RT_VALLOC]=(int)g->text.len;
+    prologue(g);                                                        /* 0x40 帧 */
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x05); rip_ref32(g,5,g->vbump_off); /* rax=&bump */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x08);              /* rcx=[bump] */
+    b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC9);              /* test rcx,rcx */
+    int j_empty=jcc_rel(g,0x84);                                        /* je slab */
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x15); rip_ref32(g,5,g->vend_off); /* rdx=&end */
+    b8(&g->text,0x48);b8(&g->text,0x3B);b8(&g->text,0x0A);              /* cmp rcx,[rdx] */
+    int j_full=jcc_rel(g,0x83);                                         /* jae slab */
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x51);b8(&g->text,0x20); /* lea rdx,[rcx+32] */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x10);              /* [bump]=rdx */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC8);              /* rax=rcx */
+    epilogue(g);
+    /* slab：malloc 1MB，bump=blk+32，end=blk+1MB，返回 blk */
+    patch_here(g,j_empty);
+    patch_here(g,j_full);
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,0x100000);
+    call_iat(g,IAT_MALLOC);
+    b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0);              /* test rax,rax */
+    int j_oom=jcc_rel(g,0x84);                                          /* je tiny */
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x50);b8(&g->text,0x20); /* lea rdx,[rax+32] newbump */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x55);b8(&g->text,0xF0); /* [rbp-10]=newbump */
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x90); b32(&g->text,0x100000); /* lea rdx,[rax+1MB] */
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x0D); rip_ref32(g,5,g->vend_off); /* rcx=&end */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x11);              /* [end]=rdx */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xF0); /* rdx=newbump */
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x0D); rip_ref32(g,5,g->vbump_off); /* rcx=&bump */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x11);              /* [bump]=rdx */
+    epilogue(g);
+    /* 兜底：1MB 分配失败就退回单次 malloc(32) */
+    patch_here(g,j_oom);
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,32);
+    call_iat(g,IAT_MALLOC);
+    epilogue(g);
+}
+
 static void emit_rt_int(G *g){
     g->rt_off[RT_INT]=(int)g->text.len;
     prologue(g);
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x4D);b8(&g->text,0xF0); /* mov [rbp-10],rcx save value */
-    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,32);
-    call_iat(g,IAT_MALLOC);
+    call_rt(g,RT_VALLOC);
     b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x00); b32(&g->text,0);
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xF0); /* rdx = saved value */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x50);b8(&g->text,0x08);
@@ -1434,8 +1479,7 @@ static void emit_rt_float(G *g){
     b8(&g->text,0xF2);b8(&g->text,0x0F);b8(&g->text,0x11);b8(&g->text,0x45);b8(&g->text,0xF0); /* movsd [rbp-10],xmm0 */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xF0); /* rdx = f bits */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x55);b8(&g->text,0xE8); /* save rdx to [rbp-18] across malloc */
-    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,32);
-    call_iat(g,IAT_MALLOC);
+    call_rt(g,RT_VALLOC);
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xE8); /* rdx = saved f bits */
     b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x00); b32(&g->text,1);
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x50);b8(&g->text,0x08);
@@ -1446,8 +1490,7 @@ static void emit_rt_bool(G *g){
     g->rt_off[RT_BOOL]=(int)g->text.len;
     prologue(g);
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x4D);b8(&g->text,0xF0); /* mov [rbp-10],rcx save */
-    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,32);
-    call_iat(g,IAT_MALLOC);
+    call_rt(g,RT_VALLOC);
     b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x00); b32(&g->text,2);
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xF0); /* rdx = saved */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x50);b8(&g->text,0x08);
@@ -1474,8 +1517,7 @@ static void emit_rt_str_new(G *g){
     /* save buf on stack (above shadow space) */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xF8); /* mov [rbp-8],rax buf */
     /* build V */
-    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,32);
-    call_iat(g,IAT_MALLOC);                                   /* rax=V */
+    call_rt(g,RT_VALLOC);                                     /* rax=V（32B 槽，未初始化） */
     b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x00); b32(&g->text,3);
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF8); /* mov rcx,[rbp-8] */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x48);b8(&g->text,0x08); /* [rax+8]=rcx */
@@ -5858,7 +5900,6 @@ static void emit_idx_get(G *g){
 static void emit_os_run(G *g){
     g->rt_off[RT_OS_RUN]=(int)g->text.len;
     int dr_r=add_string(g,"r",1); (void)dr_r;
-    int dr_rb=add_string(g,"rb",2);
     int dr_ok=add_string(g,"ok",2);
     int dr_code=add_string(g,"code",4);
     int dr_std=add_string(g,"stdout",6);
@@ -5868,6 +5909,9 @@ static void emit_os_run(G *g){
     int dr_suf_o=add_string(g,"\\siu_ro.bin",11);
     int dr_suf_e=add_string(g,"\\siu_re.bin",11);
     int dr_p0=add_string(g,"cmd /c ",7);
+    /* 与 VM 源码 src/mod_os.c 完全一致：启动失败时 map 里额外带 error 键 */
+    int dr_ekey=add_string(g,"error",5);
+    int dr_erfmt=add_string(g,"CreateProcess 失败：GetLastError=%lu",39);
     /* 0x100 frame; shadow=[rbp-0x100..rbp-0xE0).
      * Slots: F8 code, F0 fout, E8 buf, E0 total, D8 temp, D0 outpath,
      *        C8 errpath, C0 cmdcopy, B8 map, B0 ferr, A8 ebuf, A0 etotal,
@@ -5879,6 +5923,7 @@ static void emit_os_run(G *g){
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xE5);
     b8(&g->text,0x48);b8(&g->text,0x81);b8(&g->text,0xEC); b32(&g->text,0x100);
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x4D);b8(&g->text,0xF8); /* [F8]=cmdV */
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x45);b8(&g->text,0xF0); b32(&g->text,0); /* [F0]=0 无 error */
     /* temp=getenv("TEMP"), fallback "." */
     lea_rcx_data(g,dr_temp);
     call_iat(g,IAT_GETENV);
@@ -5920,8 +5965,12 @@ static void emit_os_run(G *g){
     b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,11);
     b8(&g->text,0xF3);b8(&g->text,0xA4);
     b8(&g->text,0xC6);b8(&g->text,0x07);b8(&g->text,0x00);
-    /* cmdcopy = "cmd /c " + <cmd> */
-    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,4096);
+    /* cmdcopy = "cmd /c " + <cmd>：按命令实际长度分配（旧版固定 4096，超长命令会堆溢出） */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xF8); /* rax=cmdV */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x48);b8(&g->text,0x08); /* rcx=[rax+8] data */
+    call_iat(g,IAT_STRLEN);                                                  /* rax=命令字节数 */
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC0);b8(&g->text,0x10); /* add rax,16（"cmd /c " 7 + NUL + 余量） */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);                   /* rcx=总长度 */
     call_iat(g,IAT_MALLOC);
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xC0);
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x7D);b8(&g->text,0xC0);
@@ -5993,9 +6042,31 @@ static void emit_os_run(G *g){
     b8(&g->text,0x31);b8(&g->text,0xC0);
     b8(&g->text,0xB9); b32(&g->text,6);
     b8(&g->text,0xF3);b8(&g->text,0xAB);
-    /* CreateProcessA(NULL,cmdcopy,NULL,NULL,TRUE,CREATE_NO_WINDOW,NULL,NULL,si,pi) */
+    /* wcmd = UTF-8 -> UTF-16，与 VM 的 utf8_to_wide 完全同路径；
+     * 用 CreateProcessW 才能让中文命令与错误码（如超长时 206）和 VM 一致。
+     * 布局要求：所有 call 先做完，最后一次性填参数再 call M2W，
+     * 否则被调者的 shadow space 会覆盖 [rsp+0x20]/[rsp+0x28]。 */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xF8); /* rax=cmdV */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x48);b8(&g->text,0x08); /* rcx=命令 data */
+    call_iat(g,IAT_STRLEN);
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC0);b8(&g->text,0x10); /* +16 = cch */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xA0); /* [A0]=cch（暂存） */
+    b8(&g->text,0x48);b8(&g->text,0xD1);b8(&g->text,0xE0);                   /* *2 字节 */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
+    call_iat(g,IAT_MALLOC);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xB0); /* [B0]=wbuf */
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,65001); /* CP_UTF8 */
+    b8(&g->text,0x31);b8(&g->text,0xD2);                                     /* rdx=0 flags */
+    b8(&g->text,0x4C);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xC0); /* r8=cmdcopy */
+    b8(&g->text,0x49);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,0xFFFFFFFF); /* r9=-1 */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xA0); /* rax=cch */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x44);b8(&g->text,0x24);b8(&g->text,0x28); /* 第6参 */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xB0); /* rax=wbuf */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x44);b8(&g->text,0x24);b8(&g->text,0x20); /* 第5参 */
+    call_iat(g,IAT_M2W);
+    /* CreateProcessW(NULL,wbuf,NULL,NULL,TRUE,CREATE_NO_WINDOW,NULL,NULL,si,pi) */
     b8(&g->text,0x31);b8(&g->text,0xC9);
-    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xC0);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xB0);
     b8(&g->text,0x45);b8(&g->text,0x31);b8(&g->text,0xC0);
     b8(&g->text,0x45);b8(&g->text,0x31);b8(&g->text,0xC9);
     b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x44);b8(&g->text,0x24);b8(&g->text,0x20); b32(&g->text,1);
@@ -6006,7 +6077,7 @@ static void emit_os_run(G *g){
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x44);b8(&g->text,0x24);b8(&g->text,0x40);
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0x90);
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x44);b8(&g->text,0x24);b8(&g->text,0x48);
-    call_iat(g,IAT_CREATEPROC);
+    call_iat(g,IAT_CREATEPROCW);
     b8(&g->text,0x85);b8(&g->text,0xC0);
     int j_fail=jcc_rel(g,0x84);
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0x90);
@@ -6026,69 +6097,34 @@ static void emit_os_run(G *g){
     call_iat(g,IAT_CLOSEHANDLE);
     int j_spawnok=emit_jmp_placeholder(g);
     patch_here(g,j_fail);
-    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x45);b8(&g->text,0xF8); b32(&g->text,0xFFFFFFFF);
+    /* 启动失败：error = "CreateProcess 失败：GetLastError=%lu"（与 VM 同文案） */
+    call_iat(g,IAT_GETLASTERR);                                              /* eax = 错误码 */
+    b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0x98);                   /* [rbp-0x98]=errcode */
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,160);
+    call_iat(g,IAT_MALLOC);                                                  /* rax=ebuf */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xF0); /* [F0]=ebuf */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);                   /* rcx=ebuf */
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC2); b32(&g->text,160); /* rdx=160 */
+    b8(&g->text,0x4C);b8(&g->text,0x8D);b8(&g->text,0x05); rip_ref32(g,2,dr_erfmt); /* r8=fmt（dr_erfmt 是 DREF 编号） */
+    b8(&g->text,0x44);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0x98); /* r9d=errcode */
+    call_iat(g,IAT_SNPRINTF);
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x45);b8(&g->text,0xF8); b32(&g->text,0xFFFFFFFF); /* code=-1 */
     patch_here(g,j_spawnok);
     /* close file handles (child done) */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0x88);
     call_iat(g,IAT_CLOSEHANDLE);
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0x80);
     call_iat(g,IAT_CLOSEHANDLE);
-    /* read stdout file */
-    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,0x10000);
-    call_iat(g,IAT_MALLOC);
-    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xE8);
-    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x45);b8(&g->text,0xE0); b32(&g->text,0);
-    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xD0);
-    lea_rdx_data(g,dr_rb);
-    call_iat(g,IAT_FOPEN);
-    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xF0);
-    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xF0);
-    b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0);
-    int j_noout=jcc_rel(g,0x84);
-    int rl=(int)g->text.len;
-    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xE8);
-    b8(&g->text,0x48);b8(&g->text,0x03);b8(&g->text,0x4D);b8(&g->text,0xE0);
-    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC2); b32(&g->text,1);
-    b8(&g->text,0x49);b8(&g->text,0xC7);b8(&g->text,0xC0); b32(&g->text,0x10000);
-    b8(&g->text,0x4C);b8(&g->text,0x2B);b8(&g->text,0x45);b8(&g->text,0xE0);
-    b8(&g->text,0x4C);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF0);
-    call_iat(g,IAT_FREAD);
-    b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0);
-    int jrd=jcc_rel(g,0x84);
-    b8(&g->text,0x48);b8(&g->text,0x01);b8(&g->text,0x45);b8(&g->text,0xE0);
-    patch_dp(g,emit_jmp_placeholder(g),rl);
-    patch_here(g,jrd);
-    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF0);
-    call_iat(g,IAT_FCLOSE);
-    patch_here(g,j_noout);
-    /* read stderr file */
-    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,0x10000);
-    call_iat(g,IAT_MALLOC);
-    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xA8);
-    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x45);b8(&g->text,0xA0); b32(&g->text,0);
-    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xC8);
-    lea_rdx_data(g,dr_rb);
-    call_iat(g,IAT_FOPEN);
-    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xB0);
-    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xB0);
-    b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0);
-    int j_noerr=jcc_rel(g,0x84);
-    int el=(int)g->text.len;
-    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xA8);
-    b8(&g->text,0x48);b8(&g->text,0x03);b8(&g->text,0x4D);b8(&g->text,0xA0);
-    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC2); b32(&g->text,1);
-    b8(&g->text,0x49);b8(&g->text,0xC7);b8(&g->text,0xC0); b32(&g->text,0x10000);
-    b8(&g->text,0x4C);b8(&g->text,0x2B);b8(&g->text,0x45);b8(&g->text,0xA0);
-    b8(&g->text,0x4C);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xB0);
-    call_iat(g,IAT_FREAD);
-    b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0);
-    int jer=jcc_rel(g,0x84);
-    b8(&g->text,0x48);b8(&g->text,0x01);b8(&g->text,0x45);b8(&g->text,0xA0);
-    patch_dp(g,emit_jmp_placeholder(g),el);
-    patch_here(g,jer);
-    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xB0);
-    call_iat(g,IAT_FCLOSE);
-    patch_here(g,j_noerr);
+    /* stdout：整文件读（RT_RDALL，缓冲满时 2 倍 realloc），无 64KB 上限 */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xD0); /* rcx=outpath */
+    call_rt(g,RT_RDALL);                                                     /* rax=buf rdx=len */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xE8); /* [E8]=buf */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x55);b8(&g->text,0xE0); /* [E0]=len */
+    /* stderr：同样整文件读，无 64KB 上限 */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xC8); /* rcx=errpath */
+    call_rt(g,RT_RDALL);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xA8); /* [A8]=buf */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x55);b8(&g->text,0xA0); /* [A0]=len */
     /* remove temp files */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xD0);
     call_iat(g,IAT_REMOVE);
@@ -6138,7 +6174,79 @@ static void emit_os_run(G *g){
     b8(&g->text,0x49);b8(&g->text,0x89);b8(&g->text,0xC0);
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xB8);
     call_rt(g,RT_MAP_SET);
+    /* 只有启动失败才追加 error 键（与 VM 一致） */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xF0); /* rax=[F0] */
+    b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0);                   /* test rax,rax */
+    int j_noer=jcc_rel(g,0x84);
+    lea_rcx_data(g,dr_ekey); b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC2); b32(&g->text,5);
+    call_rt(g,RT_STR_NEW);
+    b8(&g->text,0x50);                                                       /* push keyV */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF0); /* rcx=[F0]=ebuf */
+    call_iat(g,IAT_STRLEN);                                                  /* rax=len */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC2);                   /* rdx=len */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF0); /* rcx=[F0]=ebuf */
+    call_rt(g,RT_STR_NEW);
+    b8(&g->text,0x5A);                                                       /* pop rdx=keyV */
+    b8(&g->text,0x49);b8(&g->text,0x89);b8(&g->text,0xC0);                   /* r8=valV */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xB8); /* rcx=map */
+    call_rt(g,RT_MAP_SET);
+    patch_here(g,j_noer);
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xB8);
+    epilogue(g);
+}
+
+/* RT_RDALL(rcx=char* path) -> rax=buf (malloc'd), rdx=len, r8=cap.
+ * Reads the whole file with an fread loop that doubles the buffer whenever it
+ * fills up, so there is no fixed upper bound (the old per-caller loops silently
+ * truncated at 64KB). Missing file => len 0. */
+static void emit_rdall(G *g){
+    g->rt_off[RT_RDALL]=(int)g->text.len;
+    int drb=add_string(g,"rb",2);
+    /* 0x60 frame; shadow=[rbp-0x60..rbp-0x40).
+     * Slots: F8 path, F0 file, E8 buf, E0 len, D8 cap. */
+    b8(&g->text,0x55);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xE5);
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x60);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x4D);b8(&g->text,0xF8); /* [F8]=path */
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x45);b8(&g->text,0xE0); b32(&g->text,0); /* len=0 */
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x45);b8(&g->text,0xD8); b32(&g->text,0x10000); /* cap=64K */
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,0x10000);
+    call_iat(g,IAT_MALLOC);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xE8); /* [E8]=buf */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF8); /* rcx=path */
+    lea_rdx_data(g,drb);
+    call_iat(g,IAT_FOPEN);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xF0); /* [F0]=file */
+    b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0);                   /* test rax,rax */
+    int j_noopen=jcc_rel(g,0x84);                                             /* je end */
+    int rl=(int)g->text.len;
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xE8); /* rcx=buf */
+    b8(&g->text,0x48);b8(&g->text,0x03);b8(&g->text,0x4D);b8(&g->text,0xE0); /* rcx+=len */
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC2); b32(&g->text,1);  /* rdx=1 */
+    b8(&g->text,0x4C);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xD8); /* r8=cap */
+    b8(&g->text,0x4C);b8(&g->text,0x2B);b8(&g->text,0x45);b8(&g->text,0xE0); /* r8-=len */
+    b8(&g->text,0x4D);b8(&g->text,0x85);b8(&g->text,0xC0);                   /* test r8,r8 */
+    int j_full=jcc_rel(g,0x84);                                               /* je grow */
+    b8(&g->text,0x4C);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF0); /* r9=file */
+    call_iat(g,IAT_FREAD);
+    b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0);                   /* test rax,rax */
+    int j_eof=jcc_rel(g,0x84);                                                /* je eof */
+    b8(&g->text,0x48);b8(&g->text,0x01);b8(&g->text,0x45);b8(&g->text,0xE0); /* len+=rax */
+    patch_dp(g,emit_jmp_placeholder(g),rl);
+    patch_here(g,j_full);
+    b8(&g->text,0x48);b8(&g->text,0xD1);b8(&g->text,0x65);b8(&g->text,0xD8); /* shl qword[cap],1 */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xE8); /* rcx=buf */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xD8); /* rdx=cap */
+    call_iat(g,IAT_REALLOC);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xE8); /* [E8]=buf */
+    patch_dp(g,emit_jmp_placeholder(g),rl);
+    patch_here(g,j_eof);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF0); /* rcx=file */
+    call_iat(g,IAT_FCLOSE);
+    patch_here(g,j_noopen);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xE8); /* rax=buf */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xE0); /* rdx=len */
+    b8(&g->text,0x4C);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xD8); /* r8=cap */
     epilogue(g);
 }
 
@@ -6166,37 +6274,14 @@ static void emit_fs_write(G *g){
     epilogue(g);
 }
 
-/* RT_FS_READ(rcx=pathStr V*) -> STR. fopen "rb", fread loop 64KB, fclose, STR_NEW. */
+/* RT_FS_READ(rcx=pathStr V*) -> STR. Whole file via RT_RDALL (no size limit). */
 static void emit_fs_read(G *g){
     g->rt_off[RT_FS_READ]=(int)g->text.len;
-    int drb=add_string(g,"rb",2);
     prologue(g);
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x4D);b8(&g->text,0xF8); /* [rbp-8]=path */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x49);b8(&g->text,0x08); /* rcx=[rcx+8] data */
-    lea_rdx_data(g,drb);
-    call_iat(g,IAT_FOPEN);
-    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xF0); /* [rbp-16]=file */
-    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,0x10000);
-    call_iat(g,IAT_MALLOC);
-    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xE8); /* [rbp-24]=buf */
-    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x45);b8(&g->text,0xE0); b32(&g->text,0); /* [rbp-32]=total */
-    int rl=(int)g->text.len;
-    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xE8); /* rcx=buf */
-    b8(&g->text,0x48);b8(&g->text,0x03);b8(&g->text,0x4D);b8(&g->text,0xE0); /* rcx+=total */
-    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC2); b32(&g->text,1); /* rdx=1 */
-    b8(&g->text,0x49);b8(&g->text,0xC7);b8(&g->text,0xC0); b32(&g->text,0x10000); /* r8=64KB */
-    b8(&g->text,0x4C);b8(&g->text,0x2B);b8(&g->text,0x45);b8(&g->text,0xE0); /* r8-=total */
-    b8(&g->text,0x4C);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF0); /* r9=file */
-    call_iat(g,IAT_FREAD);
-    b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0); /* test rax,rax */
-    int jrd=jcc_rel(g,0x84);
-    b8(&g->text,0x48);b8(&g->text,0x01);b8(&g->text,0x45);b8(&g->text,0xE0); /* total+=rax */
-    patch_dp(g,emit_jmp_placeholder(g),rl);
-    patch_here(g,jrd);
-    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF0); /* rcx=file */
-    call_iat(g,IAT_FCLOSE);
-    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xE8); /* rcx=buf */
-    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xE0); /* rdx=total */
+    call_rt(g,RT_RDALL);                                                     /* rax=buf rdx=len */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);                   /* rcx=buf */
     call_rt(g,RT_STR_NEW);
     epilogue(g);
 }
@@ -6208,7 +6293,6 @@ static void emit_fs_read(G *g){
 static void emit_fs_list_dir(G *g){
     g->rt_off[RT_FS_LIST_DIR]=(int)g->text.len;
     int dr_prefix=add_string(g,"cmd /c dir /b ",14);
-    int dr_rb=add_string(g,"rb",2);
     int dr_temp=add_string(g,"TEMP",4);
     int dr_dot=add_string(g,".",1);
     int dr_suf_o=add_string(g,"\\siu_ld.bin",11);
@@ -6273,8 +6357,12 @@ static void emit_fs_list_dir(G *g){
     b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,11);
     b8(&g->text,0xF3);b8(&g->text,0xA4);
     b8(&g->text,0xC6);b8(&g->text,0x07);b8(&g->text,0x00);
-    /* cmdcopy = <cmd cstr> (already has the cmd /c prefix) */
-    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,4096);
+    /* cmdcopy = <cmd cstr>：按实际长度分配（旧版固定 4096，长路径会堆溢出） */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xF8); /* rax=strV */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x48);b8(&g->text,0x08); /* rcx=data */
+    call_iat(g,IAT_STRLEN);
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC0);b8(&g->text,0x01); /* add rax,1 */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
     call_iat(g,IAT_MALLOC);
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xE0);
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x7D);b8(&g->text,0xE0);
@@ -6374,34 +6462,11 @@ static void emit_fs_list_dir(G *g){
     call_iat(g,IAT_CLOSEHANDLE);
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xA0);
     call_iat(g,IAT_CLOSEHANDLE);
-    /* read the listing */
-    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,0x10000);
-    call_iat(g,IAT_MALLOC);
-    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xC0);
-    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x45);b8(&g->text,0xB8); b32(&g->text,0);
-    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF0);
-    lea_rdx_data(g,dr_rb);
-    call_iat(g,IAT_FOPEN);
-    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0x98);
-    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0x98);
-    b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0);
-    int j_nof=jcc_rel(g,0x84);
-    int rl=(int)g->text.len;
-    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xC0);
-    b8(&g->text,0x48);b8(&g->text,0x03);b8(&g->text,0x4D);b8(&g->text,0xB8);
-    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC2); b32(&g->text,1);
-    b8(&g->text,0x49);b8(&g->text,0xC7);b8(&g->text,0xC0); b32(&g->text,0x10000);
-    b8(&g->text,0x4C);b8(&g->text,0x2B);b8(&g->text,0x45);b8(&g->text,0xB8);
-    b8(&g->text,0x4C);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0x98);
-    call_iat(g,IAT_FREAD);
-    b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0);
-    int jrd=jcc_rel(g,0x84);
-    b8(&g->text,0x48);b8(&g->text,0x01);b8(&g->text,0x45);b8(&g->text,0xB8);
-    patch_dp(g,emit_jmp_placeholder(g),rl);
-    patch_here(g,jrd);
-    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0x98);
-    call_iat(g,IAT_FCLOSE);
-    patch_here(g,j_nof);
+    /* 整目录列表：RT_RDALL 按需扩容，无 64KB 上限 */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF0); /* rcx=outpath */
+    call_rt(g,RT_RDALL);                                                     /* rax=buf rdx=len */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xC0); /* [C0]=buf */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x55);b8(&g->text,0xB8); /* [B8]=len */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF0);
     call_iat(g,IAT_REMOVE);
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xE8);
@@ -7161,7 +7226,7 @@ static void emit_user_fn(G *g,Node *fn){
 }
 
 static const char *ms_names[IAT_MS_N]={"printf","_setmode","malloc","_snprintf","strtod","strlen","memcpy","exit","_write","pow","sqrt","memcmp","fread","fopen","fwrite","fclose","getenv","_getcwd","_read","realloc","remove","free"};
-static const char *k32_names[IAT_N-IAT_MS_N]={"GetTickCount64","Sleep","FindFirstFileW","FindNextFileW","FindClose","WideCharToMultiByte","GetSystemTimeAsFileTime","QueryPerformanceCounter","QueryPerformanceFrequency","FileTimeToSystemTime","MultiByteToWideChar","GetFullPathNameW","GetCommandLineW","GetLastError","CreateProcessA","WaitForSingleObject","GetExitCodeProcess","CloseHandle","CreateFileA","GetStdHandle","SetHandleInformation"};
+static const char *k32_names[IAT_N-IAT_MS_N]={"GetTickCount64","Sleep","FindFirstFileW","FindNextFileW","FindClose","WideCharToMultiByte","GetSystemTimeAsFileTime","QueryPerformanceCounter","QueryPerformanceFrequency","FileTimeToSystemTime","MultiByteToWideChar","GetFullPathNameW","GetCommandLineW","GetLastError","CreateProcessA","WaitForSingleObject","GetExitCodeProcess","CloseHandle","CreateFileA","GetStdHandle","SetHandleInformation","CreateProcessW"};
 static unsigned char *build_idata(uint32_t idata_rva,uint32_t out_iat[IAT_N],size_t *out_len){
     Buf b; b.p=NULL;b.len=0;b.cap=0;
     int MS=IAT_MS_N, KS=IAT_N-IAT_MS_N;
@@ -7376,6 +7441,12 @@ bool siu_native_build(const char *entry_path,DiagList *diags,const char *out_exe
     g.rand_state_off=(int)g.data.len;
     for(int zi=0;zi<8;zi++) b8(&g.data,0);
     g.rand_seed_off=(int)g.data.len; b8(&g.data,0);
+    /* slab 分配器状态（8 对齐）：bump / end，各 8B，初值 0 表示未初始化 */
+    while(g.data.len%8) b8(&g.data,0);
+    g.vbump_off=(int)g.data.len;
+    for(int zi=0;zi<8;zi++) b8(&g.data,0);
+    g.vend_off=(int)g.data.len;
+    for(int zi=0;zi<8;zi++) b8(&g.data,0);
     g.fmtg_doff=(int)g.data.len;
     for(int p=1;p<=17;p++){
         char tmp[8]; int w=snprintf(tmp,sizeof tmp,"%%.%dg",p);
@@ -7455,6 +7526,7 @@ bool siu_native_build(const char *entry_path,DiagList *diags,const char *out_exe
     emit_map_merge(&g);
     emit_map_from_entries(&g);
     emit_map_to_str(&g);
+    emit_rdall(&g);
     emit_fs_write(&g);
     emit_fs_read(&g);
     emit_fs_list_dir(&g);
@@ -7484,6 +7556,9 @@ bool siu_native_build(const char *entry_path,DiagList *diags,const char *out_exe
     emit_json_dump(&g);
     emit_json_value(&g);
     emit_json_parse(&g);
+    /* 入口点固定为 .text 起始（AddressOfEntryPoint=text_rva），所以分配器放最后。
+     * call_rt 只登记 fixup，真正的 rt_off 解析发生在 write_pe 阶段，位置不影响。 */
+    emit_valloc(&g);
 
     /* 函数体在 import 语句之前编译：先预登记全部 alias -> module，
      * 否则 fn 体内的 i.writeln() 之类会因 nimp=0 落到 E0405。 */
