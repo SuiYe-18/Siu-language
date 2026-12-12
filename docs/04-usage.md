@@ -34,7 +34,7 @@ Flags accepted anywhere: `--json` (diagnostics as JSON lines on stderr), `--no-w
 
 Choosing a backend is the first real decision, so make it deliberately.
 
-**`--emit=native`** is the point of the project. The compiler emits x86-64 instructions per operation and then writes the DOS header, PE headers, `.text`/`.data`/`.idata` sections, and the import table by hand. Output is 17–19 KB, of which about 14.8 KB is the runtime support the compiler includes in every binary. Imports: 20 functions from `msvcrt.dll`, 6 from `kernel32.dll` — both part of Windows, neither shipped with your program. gcc is not involved in producing the binary; it only builds the compiler itself.
+**`--emit=native`** is the point of the project. The compiler emits x86-64 instructions per operation and then writes the DOS header, PE headers, `.text`/`.data`/`.idata` sections, and the import table by hand. Output is about 25 KB, most of which is the runtime support the compiler includes in every binary. Imports: 20 functions from `msvcrt.dll`, 14 from `kernel32.dll` — both part of Windows, neither shipped with your program. gcc is not involved in producing the binary; it only builds the compiler itself.
 
 **`--emit=siuc`** writes a self-contained bytecode image — entry point plus every imported module bundled in — which the VM executes. It is compact and portable in principle, and `siu run` uses this path internally every time.
 

@@ -2,9 +2,11 @@
 
 A small compiled language for Windows. One `.siu` file in, one standalone `.exe` out. Nothing to install on the target machine, nothing to ship alongside the binary.
 
-Version 0.1.0 — SuiYe_TR
+Version 0.1.0 — SuiYe\_TR
 
----
+
+
+***
 
 ## Read this first
 
@@ -14,7 +16,9 @@ Everything here is real: the compiler compiles, the executables run, the test su
 
 Practical advice: write small tools with it. Things you can rewrite in an afternoon if the next release changes something. Don't build anything on Siu that you can't afford to redo.
 
----
+
+
+***
 
 ## What it is
 
@@ -24,7 +28,9 @@ That's the point. Plenty of languages are large; this one isn't. It's aimed at t
 
 Dynamic types, no declarations to fight with:
 
-```siu
+
+
+```
 let a = 2
 let b = 3
 let ratio = a / b
@@ -34,7 +40,9 @@ println("1 == 1.0 -> " .. str(1 == 1.0))
 
 `..` concatenates. Numbers compare across int and float. Nothing surprising.
 
----
+
+
+***
 
 ## Two backends
 
@@ -42,7 +50,7 @@ This is the part worth understanding before anything else, because it's what Siu
 
 **Bytecode.** `siu build --emit=siuc` produces a `.siuc` file, which is a compact bytecode image plus a constant pool. `siu run file.siuc` executes it on the VM. This path is portable in principle and is what the `run` command always uses.
 
-**Native PE.** `siu build --emit=native` produces a Windows PE32+ executable directly. No linker is involved and no SDK is needed. `src/nativegen.c` emits x86-64 opcodes for each operation, then assembles the DOS header, PE headers, `.text`/`.data`/`.idata` sections, and the import table by hand. The import table names 20 functions from `msvcrt.dll` and 6 from `kernel32.dll`. Both ship with every Windows installation, so nothing has to be installed, copied, or redistributed alongside the binary.
+**Native PE.** `siu build --emit=native` produces a Windows PE32+ executable directly. No linker is involved and no SDK is needed. `src/nativegen.c` emits x86-64 opcodes for each operation, then assembles the DOS header, PE headers, `.text`/`.data`/`.idata` sections, and the import table by hand. The import table names 20 functions from `msvcrt.dll` and 14 from `kernel32.dll`. Both ship with every Windows installation, so nothing has to be installed, copied, or redistributed alongside the binary.
 
 Generated binaries land between 17 and 19 KB. Most of that is fixed cost: the compiler emits roughly 14.8 KB of runtime support into every executable before your own code is counted.
 
@@ -50,50 +58,64 @@ gcc is used for exactly one thing: compiling the compiler itself.
 
 There is also `--emit=exe`, which wraps the program in a self-contained image that includes a runtime. Those files are around 350 KB. It exists so that anything the native backend hasn't learned yet still has somewhere to run. It is not the interesting path, and it is not what the test suite measures.
 
----
+
+
+***
 
 ## Quick start
 
 Windows x64. Put `siu.exe` somewhere on `PATH` (or in `bin\`).
 
-```bat
+
+
+```
 siu build examples\hello.siu -o hello --emit=native
 hello.exe
 ```
+
+
 
 ```
 hello, Siu
 ```
 
-That's it. `hello.exe` is about 17 KB. It links against `msvcrt.dll` and `kernel32.dll`, both already present on any Windows machine, and imports nothing else. The acceptance gate rejects any native output over 32 KB, as a guard against accidentally falling back to something bigger.
+That's it. `hello.exe` is about 25 KB. It links against `msvcrt.dll` and `kernel32.dll`, both already present on any Windows machine, and imports nothing else. The acceptance gate rejects any native output over 32 KB, as a guard against accidentally falling back to something bigger.
 
 Run something straight from source, without building:
 
-```bat
+
+
+```
 siu run examples\listmap.siu
 ```
 
 Check a file without producing output:
 
-```bat
+
+
+```
 siu check examples\vars.siu
 ```
 
----
+
+
+***
 
 ## Commands
 
-| Command | What it does |
-| --- | --- |
-| `siu run <file.siu>` | Compile and execute through the VM |
-| `siu run --bc <file.siuc>` | Execute an existing bytecode image |
-| `siu build <file.siu>` | Produce an executable or bytecode image |
-| `siu check <file.siu>` | Parse and type-check, report diagnostics, build nothing |
-| `siu tokens <file.siu> [--json]` | Dump the token stream |
-| `siu stdlib list [--json] [--verify]` | List every stdlib function with its signature |
-| `siu explain <code>` | Explain an error code; `--list` prints all of them |
-| `siu version` | Print the version |
-| `siu help` | Print usage |
+
+
+| Command                               | What it does                                            |
+| ------------------------------------- | ------------------------------------------------------- |
+| `siu run <file.siu>`                  | Compile and execute through the VM                      |
+| `siu run --bc <file.siuc>`            | Execute an existing bytecode image                      |
+| `siu build <file.siu>`                | Produce an executable or bytecode image                 |
+| `siu check <file.siu>`                | Parse and type-check, report diagnostics, build nothing |
+| `siu tokens <file.siu> [--json]`      | Dump the token stream                                   |
+| `siu stdlib list [--json] [--verify]` | List every stdlib function with its signature           |
+| `siu explain <code>`                  | Explain an error code; `--list` prints all of them      |
+| `siu version`                         | Print the version                                       |
+| `siu help`                            | Print usage                                             |
 
 Build flags: `-o <base>` sets the output basename, `--emit=native|siuc|exe|both` picks the target. On Windows the default is `both`, which writes `<base>.exe` and `<base>.siuc` together.
 
@@ -101,11 +123,15 @@ Flags that apply everywhere: `--json` (diagnostics as JSONL on stderr), `--no-wa
 
 Note: `siu --version` is not a thing. The subcommand is `siu version`. It'll tell you so if you try the other one.
 
----
+
+
+***
 
 ## Language
 
 Nineteen keywords:
+
+
 
 ```
 let fn if else while for in return break continue
@@ -114,7 +140,9 @@ import export as true false nil and or not
 
 ### Functions
 
-```siu
+
+
+```
 fn add(a, b) {
     return a + b
 }
@@ -126,7 +154,9 @@ println(str(add(2, 3)))
 
 Functions capture by reference, so a counter works the way you'd expect:
 
-```siu
+
+
+```
 fn counter() {
     let n = 0
     return fn () {
@@ -142,7 +172,9 @@ println(str(c()))
 
 ### Control flow
 
-```siu
+
+
+```
 let score = 82
 if score >= 90 {
     println("A")
@@ -155,7 +187,9 @@ if score >= 90 {
 
 `for ... in` walks lists, strings, and maps:
 
-```siu
+
+
+```
 for x in [10, 20, 30] {
     println("x = " .. str(x))
 }
@@ -172,7 +206,9 @@ for k in m {
 
 ### Lists and maps
 
-```siu
+
+
+```
 import list
 
 let xs = [3, 1, 2, 1]
@@ -183,7 +219,9 @@ println(str(list.map(xs, fn (v) { return v * 2 })))
 
 Map literals are written with bare keys and evaluate right to left, which is why `map.keys` on `{name: "siu", ver: 1}` prints `ver` before `name`.
 
-```siu
+
+
+```
 let m = {name: "siu", ver: 1}
 println(str(map.keys(m)))
 println(str(map.merge(m, {ver: 2, ok: true})))
@@ -191,7 +229,9 @@ println(str(map.merge(m, {ver: 2, ok: true})))
 
 ### Modules
 
-```siu
+
+
+```
 import os
 import str as s
 
@@ -204,7 +244,9 @@ println("stdout=" .. s.trim(r.stdout))
 
 ### JSON
 
-```siu
+
+
+```
 import json
 import fs
 
@@ -216,39 +258,47 @@ println(json.pretty(data))
 
 `json.pretty` sorts keys, indents by two spaces, and breaks brackets onto their own lines. The output is deterministic on purpose.
 
----
+
+
+***
 
 ## Standard library
 
 146 functions, 17 modules, 12 globals.
 
-| Module | Functions | What's in it |
-| --- | --- | --- |
-| `str` | 20 | upper, lower, trim, split, join, replace, find, rfind, starts_with, ends_with, contains, substring, chars, lines, repeat, pad_start, pad_end, parse_int, ord, chr |
-| `list` | 20 | push, pop, insert, remove_at, clear, index_of, contains, slice, concat, reverse, sort, sort_by, map, filter, reduce, each, any, all, unique, flatten |
-| `math` | 20 | abs, min, max, floor, ceil, round, trunc, sqrt, pow, exp, ln, log10, log2, sin, cos, tan, atan2, hypot, clamp, sign |
-| `fs` | 11 | read_text, write_text, append_text, write_bytes, exists, is_file, is_dir, list_dir, mkdir, remove, rename |
-| `map` | 10 | keys, values, entries, has, get, set, remove, merge, clear, from_entries |
-| `path` | 7 | join, basename, dirname, ext, stem, absolute, normalize |
-| `hash` | 6 | md5, sha1, sha256, base64_encode, base64_decode, hex |
-| `rand` | 5 | int(lo, hi), float, choice, shuffle, seed |
-| `os` | 5 | exit, pid, platform, arch, run |
-| `time` | 5 | now_ms, now_us, sleep_ms, iso, monotonic |
-| `fmt` | 5 | format, hex, bin, oct, fixed |
-| `io` | 4 | write, writeln, read_line, read_all |
-| `re` | 4 | match, find_all, replace, test |
-| `env` | 4 | get, has, args, cwd |
-| `json` | 3 | parse, stringify, pretty |
-| `test` | 3 | assert_eq, assert_true, fail |
-| `diag` | 2 | warn, info |
+
+
+| Module | Functions | What's in it                                                                                                                                                           |
+| ------ | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `str`  | 20        | upper, lower, trim, split, join, replace, find, rfind, starts\_with, ends\_with, contains, substring, chars, lines, repeat, pad\_start, pad\_end, parse\_int, ord, chr |
+| `list` | 20        | push, pop, insert, remove\_at, clear, index\_of, contains, slice, concat, reverse, sort, sort\_by, map, filter, reduce, each, any, all, unique, flatten                |
+| `math` | 20        | abs, min, max, floor, ceil, round, trunc, sqrt, pow, exp, ln, log10, log2, sin, cos, tan, atan2, hypot, clamp, sign                                                    |
+| `fs`   | 11        | read\_text, write\_text, append\_text, write\_bytes, exists, is\_file, is\_dir, list\_dir, mkdir, remove, rename                                                       |
+| `map`  | 10        | keys, values, entries, has, get, set, remove, merge, clear, from\_entries                                                                                              |
+| `path` | 7         | join, basename, dirname, ext, stem, absolute, normalize                                                                                                                |
+| `hash` | 6         | md5, sha1, sha256, base64\_encode, base64\_decode, hex                                                                                                                 |
+| `rand` | 5         | int(lo, hi), float, choice, shuffle, seed                                                                                                                              |
+| `os`   | 5         | exit, pid, platform, arch, run                                                                                                                                         |
+| `time` | 5         | now\_ms, now\_us, sleep\_ms, iso, monotonic                                                                                                                            |
+| `fmt`  | 5         | format, hex, bin, oct, fixed                                                                                                                                           |
+| `io`   | 4         | write, writeln, read\_line, read\_all                                                                                                                                  |
+| `re`   | 4         | match, find\_all, replace, test                                                                                                                                        |
+| `env`  | 4         | get, has, args, cwd                                                                                                                                                    |
+| `json` | 3         | parse, stringify, pretty                                                                                                                                               |
+| `test` | 3         | assert\_eq, assert\_true, fail                                                                                                                                         |
+| `diag` | 2         | warn, info                                                                                                                                                             |
 
 Run `siu stdlib list` for the full list with signatures, or `siu stdlib list --json` for machine-readable output.
 
----
+
+
+***
 
 ## Diagnostics
 
 Errors are codes, not prose without structure. Every diagnostic carries a code, a file, a line, a column, and a hint.
+
+
 
 ```
 error[SIU-E0405]: unsupported module function
@@ -259,7 +309,9 @@ Codes are grouped by area: `E01xx` lexer, `E02xx` parser, `E03xx` name resolutio
 
 Exit codes are stable: `65` for compile errors, `70` for runtime errors, `0` on success.
 
----
+
+
+***
 
 ## The acceptance suite
 
@@ -269,9 +321,13 @@ All 23 pass.
 
 This is the check that matters. A number that comes from anywhere other than a fresh run of that script is worth nothing — earlier status documents in this repo drifted out of sync with reality more than once, and the gate is the only thing that settles it.
 
----
+
+
+***
 
 ## Project layout
+
+
 
 ```
 src\            41 .c files — lexer, parser, checker, bytecode compiler, VM, nativegen, mod_*
@@ -290,33 +346,43 @@ assets\, logo\  icons and branding
 
 Documentation in `docs\`:
 
-| Document | Covers |
-| --- | --- |
-| `01-introduction` | What the language is, first program, what to expect from a test build |
-| `02-syntax` | Every construct with examples — variables, strings, lists, maps, loops, functions, closures, modules |
-| `03-grammar-rules` | The rules the compiler enforces — grammar, precedence, types, scoping, evaluation order |
-| `04-usage` | Commands, the three output formats, native coverage, failure handling, packaging |
 
----
+
+| Document           | Covers                                                                                               |
+| ------------------ | ---------------------------------------------------------------------------------------------------- |
+| `01-introduction`  | What the language is, first program, what to expect from a test build                                |
+| `02-syntax`        | Every construct with examples — variables, strings, lists, maps, loops, functions, closures, modules |
+| `03-grammar-rules` | The rules the compiler enforces — grammar, precedence, types, scoping, evaluation order              |
+| `04-usage`         | Commands, the three output formats, native coverage, failure handling, packaging                     |
+
+
+
+***
 
 ## Building from source
 
 Requires mingw64 gcc on `PATH`.
 
-```bat
+
+
+```
 set PATH=D:\mingw64\bin;%PATH%
 build.bat
 ```
 
 Roughly one to two minutes, single-threaded. Produces `build\siu.exe`.
 
----
+
+
+***
 
 ## Editor support
 
 `vscode-siu\` is a VS Code extension, published as `suiye-tr.siu-language` 0.1.2. Syntax highlighting, bracket matching, and file icons for light and dark themes. Install from the `.vsix` in that folder, or from the marketplace once it's up.
 
----
+
+
+***
 
 ## Limits
 
@@ -330,21 +396,30 @@ Numbers are dynamic. `1 == 1.0` is true, `a / b` produces a float when it doesn'
 
 The native backend wires a subset of the standard library: the globals, plus most of `str`, `list`, `map`, `math`, `os`, `json`, `fs`, and `fmt`. Not yet on the native route: `time`, `rand`, `hash`, `re`, `env`, `path`, and a few individual functions (`list.push`, `map.from_entries`, `str.lines`, `fs.list_dir`, empty map literals `{}`). Calling any of those with `--emit=native` fails at build time with `E0405` rather than producing a broken binary — use `siu run` or `--emit=siuc` for those. See `examples\README.md` for the current per-function boundary.
 
----
+
+
+***
 
 ## License
 
 GNU Lesser General Public License, version 3 only. `LGPL-3.0-only`.
 
-- `LICENSE` — full LGPL-3.0 text
-- `COPYING` — GNU GPL version 3
-- `COPYING.LESSER` — LGPL-3.0 additional permissions
-- `COPYING.RUNTIME` — runtime library exception for compiler output
+
+
+* `LICENSE` — full LGPL-3.0 text
+
+* `COPYING` — GNU GPL version 3
+
+* `COPYING.LESSER` — LGPL-3.0 additional permissions
+
+* `COPYING.RUNTIME` — runtime library exception for compiler output
 
 Read `COPYING.RUNTIME` if you're planning to ship binaries built with Siu. The short version: programs you compile with Siu are yours, under whatever license you like. The runtime library itself stays LGPL.
 
 Source files carry `SPDX-License-Identifier: LGPL-3.0-only` in their headers.
 
----
 
-SuiYe_TR
+
+***
+
+SuiYe\_TR

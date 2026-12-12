@@ -32,7 +32,7 @@ hello.exe
 hello, Siu
 ```
 
-`hello.exe` is about 17 KB. It imports 20 functions from `msvcrt.dll` and 6 from `kernel32.dll`, and nothing else. Both DLLs are part of Windows itself, so there is no runtime to install and no sidecar file to ship.
+`hello.exe` is about 25 KB. It imports 20 functions from `msvcrt.dll` and 14 from `kernel32.dll`, and nothing else. Both DLLs are part of Windows itself, so there is no runtime to install and no sidecar file to ship.
 
 ## A second program
 

@@ -4,7 +4,7 @@
 
 Siu's native backend emits its own x86-64 machine code. It does not use an assembler, a linker, or a C toolchain to do that. But "we emit our own instructions" and "the program is self-contained" are two different claims, and only the first one is currently true.
 
-Every `.exe` produced today imports 20 functions from `msvcrt.dll` and 6 from `kernel32.dll`:
+Every `.exe` produced today imports 20 functions from `msvcrt.dll` and 14 from `kernel32.dll`:
 
 | From `msvcrt.dll` | Why |
 | --- | --- |
@@ -78,7 +78,7 @@ Baseline measured on the 0.1.0 test build:
 
 | Artifact | Size | `.text` | Imports |
 | --- | --- | --- | --- |
-| `hello.exe` | 17,408 B | 14,848 B | 20 msvcrt + 6 kernel32 |
-| `listmap.exe` | 19,456 B | 16,896 B | 20 msvcrt + 6 kernel32 |
+| `hello.exe` | 25,088 B | 20,992 B | 20 msvcrt + 14 kernel32 |
+| `listmap.exe` | 27,648 B | 23,040 B | 20 msvcrt + 14 kernel32 |
 
 Every binary carries the same import set regardless of what it uses; the table is fixed at generation time, and unused entries are simply never called.
