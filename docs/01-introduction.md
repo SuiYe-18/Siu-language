@@ -19,7 +19,7 @@ println("hello, Siu")
 Build it:
 
 ```bat
-siu build hello.siu -o hello --emit=native
+siu hello.siu -o hello --pc=nat
 ```
 
 Run it:
@@ -92,13 +92,13 @@ println(str(c()))   // 2
 
 Siu has two backends, and which one you use matters.
 
-**Native PE.** `--emit=native` writes a Windows PE32+ executable directly. No linker, no SDK. The compiler emits x86-64 machine code for each operation and assembles the headers, sections, and import table itself. Output lands between 17 and 19 KB, and about 14.8 KB of that is the runtime the compiler emits into every binary. This is the path the project is built around, and the path the acceptance suite measures.
+**Native PE.** `--pc=nat` writes a Windows PE32+ executable directly. No linker, no SDK. The compiler emits x86-64 machine code for each operation and assembles the headers, sections, and import table itself. Output lands between 17 and 19 KB, and about 14.8 KB of that is the runtime the compiler emits into every binary. This is the path the project is built around, and the path the acceptance suite measures.
 
-**Bytecode.** `--emit=siuc` writes a compact bytecode image that `siu run --bc` executes on the VM. `siu run something.siu` compiles to bytecode and executes immediately, which is the fast way to try an idea.
+**Bytecode.** `--pc=sgi` writes a compact bytecode image that `siu file.sgi` executes on the VM. `siu something.siu` compiles to bytecode and executes immediately, which is the fast way to try an idea.
 
-The native backend does not yet cover the whole standard library. When it meets something it cannot emit, the build fails with `SIU-E0405` instead of producing a broken binary — so you find out at build time, not at 2 a.m. in production. For anything on that list, use `siu run` or `--emit=siuc`. The current boundary is listed in [04-usage.md](04-usage.md#what-the-native-backend-supports).
+The native backend does not yet cover the whole standard library. When it meets something it cannot emit, the build fails with `SIU-E0405` instead of producing a broken binary — so you find out at build time, not at 2 a.m. in production. For anything on that list, use plain `siu` or `--pc=sgi`. The current boundary is listed in [04-usage.md](04-usage.md#what-the-native-backend-supports).
 
-There is a third option, `--emit=exe`, which wraps the program together with an embedded runtime into a ~350 KB image. It exists so that the parts the native backend has not learned yet still have somewhere to run. It is not the interesting path.
+There is a third option, `--pc=exe`, which wraps the program together with an embedded runtime into a ~350 KB image. It exists so that the parts the native backend has not learned yet still have somewhere to run. It is not the interesting path.
 
 ## What to expect from a test build
 

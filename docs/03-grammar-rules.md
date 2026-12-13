@@ -235,7 +235,7 @@ Explicit failure:
 | `65` | compile error |
 | `70` | runtime error |
 
-Codes are grouped by area: `E01xx` lexer, `E02xx` parser, `E03xx` name resolution, `E04xx` modules and calls, `E05xx` types, `E06xx` codegen, `E07xx` CLI and I/O. `siu explain SIU-E0501` prints the entry for a code; `siu explain --list` prints them all.
+Codes are grouped by area: `E01xx` lexer, `E02xx` parser, `E03xx` name resolution, `E04xx` modules and calls, `E05xx` types, `E06xx` codegen, `E07xx` CLI and I/O. `siu -explain SIU-E0501` prints the entry for a code; `siu -explain --list` prints them all.
 
 Every diagnostic carries a code, a file, a line, a column, an optional primary and secondary span, and a help line. A note about which the project is strict: **a help line is not allowed to suggest a fix that would fail the same way.** The suggestion for `count + " items"` is `str(count) .. " items"`, not `str(count) + " items"`.
 

@@ -37,7 +37,7 @@ These are written to be read, not measured.
 The "no" entries are not broken code. They use standard library functions the native backend has not wired yet, so they need the bytecode route:
 
 ```bat
-siu run examples\wordfreq.siu
+siu examples\wordfreq.siu
 ```
 
 Native backend coverage today: `print`/`len`/`str`/`int`/`float`/`range`/`type`/`assert`, plus most of `str`, `list`, `map`, `math`, `os`, `json`, `fs`, `fmt`. Still missing on the native route: `list.push`, `map.from_entries`, empty map literals `{}`, `str.lines`, `fs.list_dir`, and all of `time`, `rand`, `hash`, `re`, `env`, `path`.

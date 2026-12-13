@@ -8,25 +8,28 @@ This page is about operating the thing: which command to run, which backend to p
 
 | Command | What it does |
 | --- | --- |
-| `siu run <file.siu>` | Compile and execute through the VM |
-| `siu run --bc <file.siuc>` | Execute an existing bytecode image |
-| `siu build <file.siu>` | Produce an executable or a bytecode image |
-| `siu check <file.siu>` | Parse and check, report diagnostics, produce nothing |
-| `siu tokens <file.siu> [--json]` | Dump the token stream |
-| `siu stdlib list [--json] [--verify]` | List every library function with a signature |
-| `siu explain <code>` | Explain one diagnostic code; `--list` prints all of them |
-| `siu version` | Print the version |
-| `siu help` | Print usage |
+| `siu <file.siu>` | Compile and execute through the VM |
+| `siu <file.sgi>` | Execute an existing bytecode image |
+| `siu <file.siu> -check` | Parse and check, report diagnostics, produce nothing |
+| `siu <file.siu> -tokens [--json]` | Dump the token stream |
+| `siu <file.siu> -o <base> [--pc=exe\|nat\|sgi]` | Produce a bytecode image (default), an embedded-runtime exe, or a native exe |
+| `siu -stdlib [--json] [--verify]` | List every library function with a signature |
+| `siu -explain <code>` | Explain one diagnostic code; `-explain --list` prints all of them |
+| `siu --help` | Print usage |
+| `siu --version` | Print the version |
 
-`siu --version` is not a command. The subcommand is `siu version`, and the CLI says so if you try the other form.
+A plain `siu <file>` runs the file; there is no `run` keyword in the current grammar. The old
+subcommand spellings (`siu run`, `siu build --emit=...`) still work as hidden aliases so existing
+scripts and the acceptance gates keep running, but they are no longer documented as the interface.
 
-`build` flags:
+`-o` flags:
 
 - `-o <base>` — output basename. Defaults to the source name.
-- `--emit=native` — standalone PE32+ executable, no linker, no SDK. Links against `msvcrt.dll` and `kernel32.dll`, both part of Windows.
-- `--emit=siuc` — bytecode image.
-- `--emit=exe` — self-contained image with an embedded runtime, about 350 KB.
-- `--emit=both` — the Windows default: writes `<base>.exe` and `<base>.siuc` together.
+- `--pc=sgi` — bytecode image, `<base>.sgi`. This is the default: no flag means sgi.
+- `--pc=exe` — self-contained image with an embedded runtime, about 350 KB.
+- `--pc=nat` — standalone PE32+ executable, no linker, no SDK. Links against `msvcrt.dll` and `kernel32.dll`, both part of Windows.
+
+`--pc=both` is still accepted as a legacy value and writes `<base>.exe` and `<base>.sgi` together.
 
 Flags accepted anywhere: `--json` (diagnostics as JSON lines on stderr), `--no-warn`, `--max-errors=N`, `--max-steps=N`, `--trace`, `--color=auto|always|never`, `--source-root=DIR`.
 
@@ -34,13 +37,13 @@ Flags accepted anywhere: `--json` (diagnostics as JSON lines on stderr), `--no-w
 
 Choosing a backend is the first real decision, so make it deliberately.
 
-**`--emit=native`** is the point of the project. The compiler emits x86-64 instructions per operation and then writes the DOS header, PE headers, `.text`/`.data`/`.idata` sections, and the import table by hand. Output is about 25 KB, most of which is the runtime support the compiler includes in every binary. Imports: 20 functions from `msvcrt.dll`, 14 from `kernel32.dll` — both part of Windows, neither shipped with your program. gcc is not involved in producing the binary; it only builds the compiler itself.
+**`--pc=nat`** is the point of the project. The compiler emits x86-64 instructions per operation and then writes the DOS header, PE headers, `.text`/`.data`/`.idata` sections, and the import table by hand. Output is about 25 KB, most of which is the runtime support the compiler includes in every binary. Imports: 20 functions from `msvcrt.dll`, 14 from `kernel32.dll` — both part of Windows, neither shipped with your program. gcc is not involved in producing the binary; it only builds the compiler itself.
 
-**`--emit=siuc`** writes a self-contained bytecode image — entry point plus every imported module bundled in — which the VM executes. It is compact and portable in principle, and `siu run` uses this path internally every time.
+**`--pc=sgi`** writes a self-contained bytecode image — entry point plus every imported module bundled in — which the VM executes. It is compact and portable in principle, and plain `siu` runs the source through this path internally every time.
 
-**`--emit=exe`** wraps the program together with an embedded runtime. It exists as an escape hatch for code the native backend has not learned yet. Do not treat a 350 KB artifact as the normal output: if you get one because you asked for it, fine; if you get one when you asked for native, something is wrong.
+**`--pc=exe`** wraps the program together with an embedded runtime. It exists as an escape hatch for code the native backend has not learned yet. Do not treat a 350 KB artifact as the normal output: if you get one because you asked for it, fine; if you get one when you asked for native, something is wrong.
 
-Practical rule: build native, and fall back to `siu run` for the parts native cannot do yet.
+Practical rule: build native, and fall back to plain `siu` for the parts native cannot do yet.
 
 ## What the native backend supports
 
@@ -57,9 +60,9 @@ The native backend wires the globals and most of the standard library. As of the
 | Not supported | console: `audio.play`, `audio.stop`, `input.mouse` |
 | Not supported | empty map literals: `let m = {}` |
 
-Calling any of those with `--emit=native` fails at **build time** with `SIU-E0405`. It does not silently produce a binary that crashes later. That failure mode is deliberate: a build error you can read beats a runtime surprise you have to debug.
+Calling any of those with `--pc=nat` fails at **build time** with `SIU-E0405`. It does not silently produce a binary that crashes later. That failure mode is deliberate: a build error you can read beats a runtime surprise you have to debug.
 
-The workaround is `siu run` or `--emit=siuc`, and it is not always a whole-file choice — split the part that needs `time` or `path` into its own module and let the rest build native.
+The workaround is plain `siu` or `--pc=sgi`, and it is not always a whole-file choice — split the part that needs `time` or `path` into its own module and let the rest build native.
 
 The boundary shrinks with each release. `examples\README.md` carries the current per-file list, and the acceptance gate in `build/nativecore/v7/gate.ps1` is the thing that settles arguments about it.
 
@@ -78,7 +81,7 @@ error[SIU-E0501]: type mismatch in operator
 
 Three things to do with it:
 
-1. `siu explain SIU-E0501` — the full entry, including what triggers it and what does not.
+1. `siu -explain SIU-E0501` — the full entry, including what triggers it and what does not.
 2. The help line — in this codebase a help line is required to be *executable advice*, not a restatement of the problem.
 3. The exit code — `65` compile, `70` runtime. Scripts can branch on that.
 
@@ -91,9 +94,9 @@ Runtime reports carry the stack, so a failure inside a closure tells you which c
 Do not guess function names. Ask the binary:
 
 ```bat
-siu stdlib list
-siu stdlib list --json
-siu stdlib list --verify
+siu -stdlib
+siu -stdlib --json
+siu -stdlib --verify
 ```
 
 163 functions across 20 modules, plus 12 globals. `--json` is for tooling; `--verify` cross-checks the listed signatures against the implementations.
@@ -202,7 +205,7 @@ println("ok")
 A native build is one file. That is the whole packaging story.
 
 ```bat
-siu build tool.siu -o tool --emit=native
+siu tool.siu -o tool --pc=nat
 ```
 
 Copy `tool.exe` anywhere. It needs Windows x64 plus `msvcrt.dll` and `kernel32.dll`, both of which are part of Windows itself — no VC++ redistributable, no .NET, no runtime installer, no sidecar files. This is the reason someone might choose Siu over a language with better tooling.

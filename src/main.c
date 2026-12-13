@@ -1,4 +1,4 @@
-﻿/* Siu command-line entry point (docs/01 §5, docs/03 §6)
+/* Siu command-line entry point (docs/01 §5, docs/03 §6)
  * Parses arguments, dispatches subcommands and enforces exit codes plus stdout/stderr discipline only; it holds no language semantics.
  */
 #define _CRT_SECURE_NO_WARNINGS
@@ -51,6 +51,16 @@
 #define SIU_PATH_BUF 4096
 #endif
 
+/* Camera-ready suffix test used by the CLI to tell a source file from a bytecode image. */
+static bool has_suffix_ci(const char *s, const char *suffix) {
+    size_t ls, lf;
+    if (s == NULL || suffix == NULL) return false;
+    ls = strlen(s);
+    lf = strlen(suffix);
+    if (ls < lf) return false;
+    return siu_stricmp(s + ls - lf, suffix) == 0;
+}
+
 typedef struct Opts {
     bool        json;
     bool        no_warn;
@@ -76,11 +86,9 @@ static void opts_init(Opts *o) {
     o->max_steps = 0;
     o->bc_path = NULL;
     o->out_path = NULL;
-#ifdef _WIN32
-    o->emit = "both";
-#else
+    /* The default product is a bytecode image: `siu a.siu -o dist/a` writes dist/a.sgi only.
+     * --pc=exe and --pc=nat are opt-in; the old "both" default is gone. */
     o->emit = "siuc";
-#endif
 }
 
 static void setup_console(void) {
@@ -141,46 +149,51 @@ static void print_usage(FILE *out) {
         "Siu 0.2.0 - a lightweight compiled language (by SuiYe_TR)\n"
         "\n"
         "Usage:\n"
-        "  siu run   <file.siu | --bc file.siuc> [program args...]\n"
-        "  siu build <file.siu> [-o <base>] [--emit=exe|siuc|both|native]\n"
-        "  siu check <file.siu>\n"
-        "  siu tokens <file.siu> [--json]\n"
-        "  siu stdlib list [--json] [--verify]\n"
-        "  siu explain <code> | --list\n"
-        "  siu version\n"
-        "  siu help\n"
+        "  siu <file.siu>                      run through the VM\n"
+        "  siu <file.sgi>                      run a bytecode image\n"
+        "  siu <file.siu> -check               parse and check, produce nothing\n"
+        "  siu <file.siu> -tokens [--json]     dump the token stream\n"
+        "  siu <file.siu> -o <base> [--pc=exe|nat|sgi]\n"
+        "                                      compile; default sgi (bytecode image)\n"
+        "  siu -stdlib [--json] [--verify]     list every library function with a signature\n"
+        "  siu -explain <code> | -explain --list\n"
+        "                                      explain one diagnostic code\n"
+        "  siu --help\n"
+        "  siu --version\n"
+        "\n"
+        "Compile targets (--pc=):\n"
+        "  sgi   bytecode image <base>.sgi, run by the VM (default)\n"
+        "  exe   self-contained image with an embedded runtime, about 350 KB\n"
+        "  nat   native PE32+ executable, hand-written PE, no linker and no SDK, about 25 KB\n"
         "\n"
         "General options:\n"
         "  --color=auto|always|never   default auto\n"
         "  --json                      diagnostics as JSONL on stderr\n"
         "  --no-warn                   hide warnings (prints how many were hidden)\n"
         "  --max-errors=N              render at most N errors, default 20\n"
-        "  --source-root=DIR           locate sources when running a .siuc\n"
+        "  --source-root=DIR           locate sources when running a .sgi image\n"
         "  --max-steps=N               VM instruction step limit, 0 = unlimited\n"
         "  --trace                     print locals on a runtime error\n"
-        "build options:\n"
-        "  --emit=exe|siuc|both|native default both (Windows): writes <base>.exe and <base>.siuc\n"
-        "                              native: AST straight to x64 machine code with a hand-written PE (small, no interpreter image)\n"
-        "  -o <base>                   output base name (.exe/.siuc suffix optional)\n");
+        "  -o <base>                   output base name (.sgi/.exe suffix optional)\n");
 }
 
 static void print_usage_for(const char *cmd, FILE *out) {
     if (strcmp(cmd, "run") == 0) {
-        fprintf(out, "Usage: siu run <file.siu | --bc file.siuc> [program args...]\n"
+        fprintf(out, "Usage: siu <file.siu | file.sgi> [program args...]\n"
                      "Options: --json --no-warn --max-errors=N --source-root=DIR --max-steps=N --trace --color=...\n");
     } else if (strcmp(cmd, "build") == 0) {
-        fprintf(out, "Usage: siu build <file.siu> [-o <base>] [--emit=exe|siuc|both|native]\n"
+        fprintf(out, "Usage: siu <file.siu> -o <base> [--pc=exe|nat|sgi]\n"
                      "Options: --json --no-warn --max-errors=N --color=...\n");
     } else if (strcmp(cmd, "check") == 0) {
-        fprintf(out, "Usage: siu check <file.siu>\n"
+        fprintf(out, "Usage: siu <file.siu> -check\n"
                      "Options: --json --no-warn --max-errors=N --color=...\n");
     } else if (strcmp(cmd, "tokens") == 0) {
-        fprintf(out, "Usage: siu tokens <file.siu> [--json]\n"
+        fprintf(out, "Usage: siu <file.siu> -tokens [--json]\n"
                      "Options: --json (the token stream is written as JSONL to stdout)\n");
     } else if (strcmp(cmd, "stdlib") == 0) {
-        fprintf(out, "Usage: siu stdlib list [--json] [--verify]\n");
+        fprintf(out, "Usage: siu -stdlib [--json] [--verify]\n");
     } else if (strcmp(cmd, "explain") == 0) {
-        fprintf(out, "Usage: siu explain <code> | siu explain --list\n");
+        fprintf(out, "Usage: siu -explain <code> | siu -explain --list\n");
     } else {
         print_usage(out);
     }
@@ -633,13 +646,21 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
         const char *a = argv[i];
         if (strncmp(a, "--emit=", 7) == 0) {
             const char *v = a + 7;
-            if (strcmp(v, "exe") == 0 || strcmp(v, "siuc") == 0 || strcmp(v, "both") == 0 ||
-                strcmp(v, "native") == 0) {
+            /* sgi/nat are the CLI spellings; siuc/native are the historical names, both accepted. */
+            if (strcmp(v, "exe") == 0 || strcmp(v, "both") == 0) {
                 o->emit = v;
                 continue;
             }
-            emit_cli_error(SIU_E0701, "build --emit accepts only exe|siuc|both|native",
-                           "write --emit=both", "build", o, sources);
+            if (strcmp(v, "siuc") == 0 || strcmp(v, "sgi") == 0) {
+                o->emit = "siuc";
+                continue;
+            }
+            if (strcmp(v, "native") == 0 || strcmp(v, "nat") == 0) {
+                o->emit = "native";
+                continue;
+            }
+            emit_cli_error(SIU_E0701, "build --emit accepts only sgi|exe|nat|both",
+                           "write siu a.siu -o dist/a --pc=sgi", "build", o, sources);
             return EXIT_USAGE;
         }
         if (strcmp(a, "--json") == 0 || strcmp(a, "--no-warn") == 0 ||
@@ -687,7 +708,8 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
         memcpy(base, o->out_path, len);
         base[len] = '\0';
         size_t blen = strlen(base);
-        if (blen > 5 && siu_stricmp(base + blen - 5, ".siuc") == 0) base[blen - 5] = '\0';
+        if (blen > 4 && siu_stricmp(base + blen - 4, ".sgi") == 0) base[blen - 4] = '\0';
+        else if (blen > 5 && siu_stricmp(base + blen - 5, ".siuc") == 0) base[blen - 5] = '\0';
         else if (blen > 4 && siu_stricmp(base + blen - 4, ".exe") == 0) base[blen - 4] = '\0';
     } else {
         size_t len = strlen(file);
@@ -699,9 +721,9 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
             snprintf(base, sizeof(base), "%s", file);
         }
     }
-    snprintf(siuc_path, sizeof(siuc_path), "%s.siuc", base);
+    snprintf(siuc_path, sizeof(siuc_path), "%s.sgi", base);
     snprintf(exe_path, sizeof(exe_path), "%s.exe", base);
-    snprintf(tmp_siuc, sizeof(tmp_siuc), "%s.wsiuc.tmp", base);
+    snprintf(tmp_siuc, sizeof(tmp_siuc), "%s.wsgi.tmp", base);
 
     want_siuc = (strcmp(o->emit, "siuc") == 0 || strcmp(o->emit, "both") == 0);
     want_exe = (strcmp(o->emit, "exe") == 0 || strcmp(o->emit, "both") == 0);
@@ -1003,8 +1025,14 @@ static int cmd_run(int argc, char **argv, Opts *o, SourceSet *sources) {
     }
 #endif
 
+    /* `siu prog.sgi` is shorthand for `siu run --bc prog.sgi`: the suffix decides the path. */
+    if (o->bc_path == NULL && file != NULL && has_suffix_ci(file, ".sgi")) {
+        o->bc_path = file;
+        file = NULL;
+    }
+
     if (o->bc_path == NULL && file == NULL) {
-        emit_cli_error(SIU_E0702, "run is missing the 'source file' argument", "write siu run hello.siu", "run", o, sources);
+        emit_cli_error(SIU_E0702, "run is missing the 'source file' argument", "write siu hello.siu", "run", o, sources);
         free(prog_argv);
         return EXIT_USAGE;
     }
@@ -1194,7 +1222,10 @@ static const char *cli_nearest_subcommand(const char *input) {
 int main(int argc, char **argv) {
     SourceSet *sources;
     Opts o;
-    int code;
+    char **fwd = NULL;
+    int fargc = 0;
+    int code = EXIT_OK;
+    int i;
 
     setup_console();
     opts_init(&o);
@@ -1210,15 +1241,47 @@ int main(int argc, char **argv) {
         return EXIT_RUNTIME;
     }
 
-    if (strcmp(argv[1], "version") == 0) {
-        code = cmd_version();
-    } else if (strcmp(argv[1], "help") == 0 || strcmp(argv[1], "--help") == 0 ||
-               strcmp(argv[1], "-h") == 0) {
+    fwd = (char **)malloc(sizeof(char *) * (size_t)(argc + 3));
+    if (fwd == NULL) {
+        fprintf(stderr, "siu: out of memory; cannot parse the arguments\n");
+        ss_free(sources);
+        return EXIT_RUNTIME;
+    }
+
+    /* Help and version are flags; the old subcommand spellings still work. */
+    if (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "help") == 0) {
         code = cmd_help();
+        goto done;
+    }
+    if (strcmp(argv[1], "--version") == 0 || strcmp(argv[1], "version") == 0) {
+        code = cmd_version();
+        goto done;
+    }
+
+    /* Tool commands: siu -stdlib / siu -explain CODE */
+    if (strcmp(argv[1], "-stdlib") == 0) {
+        fwd[0] = argv[0];
+        fwd[1] = (char *)"stdlib";
+        fwd[2] = (char *)"list";
+        fargc = 3;
+        for (i = 2; i < argc; i++) fwd[fargc++] = argv[i];
+        code = cmd_stdlib(fargc, fwd, &o, sources);
+        goto done;
+    }
+    if (strcmp(argv[1], "-explain") == 0) {
+        fwd[0] = argv[0];
+        fwd[1] = (char *)"explain";
+        fargc = 2;
+        for (i = 2; i < argc; i++) fwd[fargc++] = argv[i];
+        code = cmd_explain(fargc, fwd);
+        goto done;
+    }
+
+    /* Legacy subcommands stay as hidden aliases: existing scripts and the acceptance gates call them. */
+    if (strcmp(argv[1], "stdlib") == 0) {
+        code = cmd_stdlib(argc, argv, &o, sources);
     } else if (strcmp(argv[1], "explain") == 0) {
         code = cmd_explain(argc, argv);
-    } else if (strcmp(argv[1], "stdlib") == 0) {
-        code = cmd_stdlib(argc, argv, &o, sources);
     } else if (strcmp(argv[1], "build") == 0) {
         code = cmd_build(argc, argv, &o, sources);
     } else if (strcmp(argv[1], "check") == 0) {
@@ -1229,25 +1292,97 @@ int main(int argc, char **argv) {
         code = cmd_tokens(argc, argv, &o, sources);
     } else if (is_option(argv[1])) {
         char msg[256];
-        snprintf(msg, sizeof(msg), "Unknown option '%s' (that is not a subcommand)", argv[1]);
-        emit_cli_error(SIU_E0701, msg, "see siu help for every subcommand", NULL, &o, sources);
+        snprintf(msg, sizeof(msg), "Unknown option '%s'", argv[1]);
+        emit_cli_error(SIU_E0701, msg, "see siu --help for the command line", NULL, &o, sources);
         print_usage(stderr);
         code = EXIT_USAGE;
     } else {
-        char msg[256];
-        char helpbuf[256];
-        const char *suggest = cli_nearest_subcommand(argv[1]);
-        snprintf(msg, sizeof(msg), "Unknown subcommand '%s'", argv[1]);
-        if (suggest != NULL) {
-            snprintf(helpbuf, sizeof(helpbuf),
-                     "did you mean 'siu %s'? available subcommands: run build check tokens stdlib explain version help", suggest);
-        } else {
-            snprintf(helpbuf, sizeof(helpbuf), "available subcommands: run build check tokens stdlib explain version help");
+        /* New grammar: the first argument is the file, the mode comes from trailing flags. */
+        const char *file = argv[1];
+        int mode = 0;               /* 0 run, 1 check, 2 tokens, 3 build */
+        char emit_flag[32];
+        bool have_emit = false;
+        bool bad = false;
+        emit_flag[0] = '\0';
+
+        for (i = 2; i < argc; i++) {
+            const char *a = argv[i];
+            if (strcmp(a, "-check") == 0) {
+                mode = 1;
+            } else if (strcmp(a, "-tokens") == 0) {
+                mode = 2;
+            } else if (strcmp(a, "-o") == 0 || strcmp(a, "--pc") == 0) {
+                mode = 3;
+            } else if (strncmp(a, "--pc=", 5) == 0) {
+                const char *v = a + 5;
+                mode = 3;
+                if (strcmp(v, "exe") == 0) {
+                    snprintf(emit_flag, sizeof emit_flag, "--emit=exe");
+                } else if (strcmp(v, "nat") == 0 || strcmp(v, "native") == 0) {
+                    snprintf(emit_flag, sizeof emit_flag, "--emit=native");
+                } else if (strcmp(v, "sgi") == 0 || strcmp(v, "siuc") == 0) {
+                    snprintf(emit_flag, sizeof emit_flag, "--emit=siuc");
+                } else if (strcmp(v, "both") == 0) {
+                    snprintf(emit_flag, sizeof emit_flag, "--emit=both");
+                } else {
+                    char msg[256];
+                    snprintf(msg, sizeof(msg), "Unknown output format '%s'", a);
+                    emit_cli_error(SIU_E0701, msg, "use --pc=exe, --pc=nat or --pc=sgi", "build", &o, sources);
+                    bad = true;
+                    break;
+                }
+                have_emit = true;
+            }
         }
-        emit_cli_error(SIU_E0704, msg, helpbuf, NULL, &o, sources);
-        code = EXIT_USAGE;
+
+        if (bad) {
+            code = EXIT_USAGE;
+            goto done;
+        }
+
+        /* A typo like `siu biuld a.siu` now lands here as a file name; say what was probably meant. */
+        if (!has_suffix_ci(file, ".siu") && !has_suffix_ci(file, ".sgi")) {
+            const char *suggest = cli_nearest_subcommand(file);
+            if (suggest != NULL) {
+                char msg[256];
+                char helpbuf[256];
+                snprintf(msg, sizeof(msg), "Unknown command or file '%s'", file);
+                snprintf(helpbuf, sizeof(helpbuf),
+                         "did you mean 'siu %s'? a file argument must end in .siu or .sgi", suggest);
+                emit_cli_error(SIU_E0704, msg, helpbuf, NULL, &o, sources);
+                code = EXIT_USAGE;
+                goto done;
+            }
+        }
+
+        fwd[0] = argv[0];
+        fwd[1] = (char *)(mode == 1 ? "check" : mode == 2 ? "tokens" : mode == 3 ? "build" : "run");
+        fargc = 2;
+        fwd[fargc++] = (char *)file;
+        for (i = 2; i < argc; i++) {
+            const char *a = argv[i];
+            if (mode == 1 && strcmp(a, "-check") == 0) continue;
+            if (mode == 2 && strcmp(a, "-tokens") == 0) continue;
+            if (mode == 3 && strncmp(a, "--pc=", 5) == 0) {
+                if (have_emit) fwd[fargc++] = emit_flag;
+                continue;
+            }
+            fwd[fargc++] = argv[i];
+        }
+
+        if (mode == 0) {
+            code = cmd_run(fargc, fwd, &o, sources);
+        } else if (mode == 1) {
+            code = cmd_check(fargc, fwd, &o, sources);
+        } else if (mode == 2) {
+            code = cmd_tokens(fargc, fwd, &o, sources);
+        } else {
+            code = cmd_build(fargc, fwd, &o, sources);
+        }
     }
 
+done:
+    free(fwd);
     ss_free(sources);
     return code;
 }

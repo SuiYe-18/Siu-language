@@ -48,15 +48,15 @@ println("1 == 1.0 -> " .. str(1 == 1.0))
 
 This is the part worth understanding before anything else, because it's what Siu actually is.
 
-**Bytecode.** `siu build --emit=siuc` produces a `.siuc` file, which is a compact bytecode image plus a constant pool. `siu run file.siuc` executes it on the VM. This path is portable in principle and is what the `run` command always uses.
+**Bytecode.** `siu main.siu -o main` produces a `.sgi` file, which is a compact bytecode image plus a constant pool. `siu main.sgi` executes it on the VM. This is the default output, and plain `siu main.siu` runs the source through this path.
 
-**Native PE.** `siu build --emit=native` produces a Windows PE32+ executable directly. No linker is involved and no SDK is needed. `src/nativegen.c` emits x86-64 opcodes for each operation, then assembles the DOS header, PE headers, `.text`/`.data`/`.idata` sections, and the import table by hand. The import table names 20 functions from `msvcrt.dll` and 14 from `kernel32.dll`. Both ship with every Windows installation, so nothing has to be installed, copied, or redistributed alongside the binary.
+**Native PE.** `siu main.siu -o main --pc=nat` produces a Windows PE32+ executable directly. No linker is involved and no SDK is needed. `src/nativegen.c` emits x86-64 opcodes for each operation, then assembles the DOS header, PE headers, `.text`/`.data`/`.idata` sections, and the import table by hand. The import table names 20 functions from `msvcrt.dll` and 14 from `kernel32.dll`. Both ship with every Windows installation, so nothing has to be installed, copied, or redistributed alongside the binary.
 
 Generated binaries land between 17 and 19 KB. Most of that is fixed cost: the compiler emits roughly 14.8 KB of runtime support into every executable before your own code is counted.
 
 gcc is used for exactly one thing: compiling the compiler itself.
 
-There is also `--emit=exe`, which wraps the program in a self-contained image that includes a runtime. Those files are around 350 KB. It exists so that anything the native backend hasn't learned yet still has somewhere to run. It is not the interesting path, and it is not what the test suite measures.
+There is also `--pc=exe`, which wraps the program in a self-contained image that includes a runtime. Those files are around 350 KB. It exists so that anything the native backend hasn't learned yet still has somewhere to run. It is not the interesting path, and it is not what the test suite measures.
 
 
 
@@ -69,7 +69,7 @@ Windows x64. Put `siu.exe` somewhere on `PATH` (or in `bin\`).
 
 
 ```
-siu build examples\hello.siu -o hello --emit=native
+siu examples\hello.siu -o hello --pc=nat
 hello.exe
 ```
 
@@ -86,7 +86,7 @@ Run something straight from source, without building:
 
 
 ```
-siu run examples\listmap.siu
+siu examples\listmap.siu
 ```
 
 Check a file without producing output:
@@ -94,7 +94,7 @@ Check a file without producing output:
 
 
 ```
-siu check examples\vars.siu
+siu examples\vars.siu -check
 ```
 
 
@@ -105,23 +105,23 @@ siu check examples\vars.siu
 
 
 
-| Command                               | What it does                                            |
-| ------------------------------------- | ------------------------------------------------------- |
-| `siu run <file.siu>`                  | Compile and execute through the VM                      |
-| `siu run --bc <file.siuc>`            | Execute an existing bytecode image                      |
-| `siu build <file.siu>`                | Produce an executable or bytecode image                 |
-| `siu check <file.siu>`                | Parse and type-check, report diagnostics, build nothing |
-| `siu tokens <file.siu> [--json]`      | Dump the token stream                                   |
-| `siu stdlib list [--json] [--verify]` | List every stdlib function with its signature           |
-| `siu explain <code>`                  | Explain an error code; `--list` prints all of them      |
-| `siu version`                         | Print the version                                       |
-| `siu help`                            | Print usage                                             |
+| Command                                | What it does                                             |
+| -------------------------------------- | -------------------------------------------------------- |
+| `siu <file.siu>`                       | Compile and execute through the VM                       |
+| `siu <file.sgi>`                       | Execute an existing bytecode image                       |
+| `siu <file.siu> -check`                | Parse and type-check, report diagnostics, build nothing  |
+| `siu <file.siu> -tokens [--json]`      | Dump the token stream                                    |
+| `siu <file.siu> -o <base> [--pc=...]`   | Produce a bytecode image (default), an exe, or a native PE |
+| `siu -stdlib [--json] [--verify]`      | List every stdlib function with its signature            |
+| `siu -explain <code>`                  | Explain an error code; `-explain --list` prints all      |
+| `siu --help`                           | Print usage                                              |
+| `siu --version`                        | Print the version                                        |
 
-Build flags: `-o <base>` sets the output basename, `--emit=native|siuc|exe|both` picks the target. On Windows the default is `both`, which writes `<base>.exe` and `<base>.siuc` together.
+Build flags: `-o <base>` sets the output basename, `--pc=sgi|exe|nat` picks the target (`both` still works as a legacy value). The default is `sgi`, which writes `<base>.sgi` alone.
 
 Flags that apply everywhere: `--json` (diagnostics as JSONL on stderr), `--no-warn`, `--max-errors=N`, `--max-steps=N`, `--trace`, `--color=auto|always|never`, `--source-root=DIR`.
 
-Note: `siu --version` is not a thing. The subcommand is `siu version`. It'll tell you so if you try the other one.
+The old subcommand spellings (`siu run`, `siu build --emit=native`, `siu check`, `siu tokens`, `siu stdlib list`, `siu explain`, `siu version`, `siu help`) still work as hidden aliases for scripts and gates, but the forms above are the interface.
 
 
 
@@ -288,7 +288,7 @@ println(json.pretty(data))
 | `test` | 3         | assert\_eq, assert\_true, fail                                                                                                                                         |
 | `diag` | 2         | warn, info                                                                                                                                                             |
 
-Run `siu stdlib list` for the full list with signatures, or `siu stdlib list --json` for machine-readable output.
+Run `siu -stdlib` for the full list with signatures, or `siu -stdlib --json` for machine-readable output.
 
 
 
@@ -305,7 +305,7 @@ error[SIU-E0405]: unsupported module function
    = help: ...
 ```
 
-Codes are grouped by area: `E01xx` lexer, `E02xx` parser, `E03xx` name resolution, `E04xx` modules and calls, `E05xx` types, `E06xx` codegen, `E07xx` CLI and I/O. `siu explain SIU-E0405` prints the full entry for any of them, and `siu explain --list` prints the whole table.
+Codes are grouped by area: `E01xx` lexer, `E02xx` parser, `E03xx` name resolution, `E04xx` modules and calls, `E05xx` types, `E06xx` codegen, `E07xx` CLI and I/O. `siu -explain SIU-E0405` prints the full entry for any of them, and `siu -explain --list` prints the whole table.
 
 Exit codes are stable: `65` for compile errors, `70` for runtime errors, `0` on success.
 
@@ -335,7 +335,7 @@ include\siu\    public headers, version constants, hard limits
 examples\       23 acceptance inputs plus 8 runnable examples
 docs\           language documentation: introduction, syntax, grammar rules, usage
 build\          compiler binary, gate script, captured reference output
-runtime\        image used by --emit=exe
+runtime\        image used by --pc=exe
 pure-native\    plan for a native backend with no CRT dependency (not implemented)
 vscode-siu\     editor extension source
 tests\          test scaffolding — not published in this repository
@@ -394,7 +394,7 @@ Hard limits are fixed and documented, not tuned per run: 1000 call depth, 65535 
 
 Numbers are dynamic. `1 == 1.0` is true, `a / b` produces a float when it doesn't divide evenly. If you want strict numeric behavior, this isn't that language.
 
-The native backend wires a subset of the standard library: the globals, plus most of `str`, `list`, `map`, `math`, `os`, `json`, `fs`, and `fmt`. Not yet on the native route: `time`, `rand`, `hash`, `re`, `env`, `path`, and a few individual functions (`list.push`, `map.from_entries`, `str.lines`, `fs.list_dir`, empty map literals `{}`). Calling any of those with `--emit=native` fails at build time with `E0405` rather than producing a broken binary — use `siu run` or `--emit=siuc` for those. See `examples\README.md` for the current per-function boundary.
+The native backend wires a subset of the standard library: the globals, plus most of `str`, `list`, `map`, `math`, `os`, `json`, `fs`, and `fmt`. Not yet on the native route: `time`, `rand`, `hash`, `re`, `env`, `path`, and a few individual functions (`list.push`, `map.from_entries`, `str.lines`, `fs.list_dir`, empty map literals `{}`). Calling any of those with `--pc=nat` fails at build time with `E0405` rather than producing a broken binary — use plain `siu` or `--pc=sgi` for those. See `examples\README.md` for the current per-function boundary.
 
 
 

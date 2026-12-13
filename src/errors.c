@@ -594,7 +594,7 @@ static const char *e0801_causes[] = {
     "The file handed to the VM does not begin with the Siu bytecode magic number (it may be some other file)",
 };
 static const char *e0801_fixes[] = {
-    "Compile with siu build to produce a .siuc file first, then run it",
+    "Compile with siu to produce a .sgi file first, then run it",
 };
 static const char *e0801_related[] = { SIU_E0802, SIU_E0804 };
 
@@ -612,7 +612,7 @@ static const char *e0803_causes[] = {
     "The bytecode CRC32 checksum does not match; the file was modified or corrupted",
 };
 static const char *e0803_fixes[] = {
-    "Recompile with siu build to produce a new .siuc file",
+    "Recompile with siu to produce a new .sgi file",
 };
 static const char *e0803_related[] = { SIU_E0804 };
 

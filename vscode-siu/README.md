@@ -49,5 +49,5 @@ Restart VSCode, open any `.siu` file, and the language mode in the lower-right c
 
 - This is **TextMate syntax highlighting**, not a Language Server: no semantic analysis, go-to-definition, completion, or diagnostics.
 - Module members (such as `str.split`, `math.sqrt`) are highlighted as ordinary properties; no per-method table is built.
-- Lexical errors (invalid escapes, an identifier immediately following a number, etc.) are reported by `siu check`/`siu run`; the editor does not reimplement its own diagnostic set.
-- Only `.siu` is registered currently; `.siuc` is a bytecode artifact and is not highlighted as source.
+- Lexical errors (invalid escapes, an identifier immediately following a number, etc.) are reported by `siu file.siu -check` and `siu file.siu`; the editor does not reimplement its own diagnostic set.
+- Only `.siu` is registered currently; `.sgi` is a bytecode artifact and is not highlighted as source.
