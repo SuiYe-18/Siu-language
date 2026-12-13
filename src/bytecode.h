@@ -1,5 +1,7 @@
 /* Siu bytecode container and program model (docs/05)
- * The instruction set is fixed at 48 opcodes (0..47); .siuc is a self-contained container.
+ * The instruction set is fixed at 48 opcodes (0..47); .sgi (formerly .siuc) is a self-contained
+ * binary container: header flags say whether each section is LZ-packed and byte-whitened, so the
+ * image stays opaque and does not expose paths, module names or constants as plain text.
  */
 #ifndef SIU_BYTECODE_H
 #define SIU_BYTECODE_H

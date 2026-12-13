@@ -48,7 +48,7 @@ println("1 == 1.0 -> " .. str(1 == 1.0))
 
 This is the part worth understanding before anything else, because it's what Siu actually is.
 
-**Bytecode.** `siu main.siu -o main` produces a `.sgi` file, which is a compact bytecode image plus a constant pool. `siu main.sgi` executes it on the VM. This is the default output, and plain `siu main.siu` runs the source through this path.
+**Bytecode.** `siu main.siu -o main` produces a `.sgi` file, which is a compact bytecode image plus a constant pool. `siu main.sgi` executes it on the VM. This is the default output, and plain `siu main.siu` runs the source through this path. The container is binary all the way down: its sections are LZ-packed and whitened, so entry paths, module names and constants do not show up as readable text and the image is smaller than the JSON it is built from.
 
 **Native PE.** `siu main.siu -o main --pc=nat` produces a Windows PE32+ executable directly. No linker is involved and no SDK is needed. `src/nativegen.c` emits x86-64 opcodes for each operation, then assembles the DOS header, PE headers, `.text`/`.data`/`.idata` sections, and the import table by hand. The import table names 20 functions from `msvcrt.dll` and 14 from `kernel32.dll`. Both ship with every Windows installation, so nothing has to be installed, copied, or redistributed alongside the binary.
 

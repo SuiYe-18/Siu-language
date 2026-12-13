@@ -17,7 +17,7 @@ if errorlevel 1 (
 set "CFLAGS=-std=c11 -Wall -Wextra -Werror -O2 -I include"
 
 set "RTCORE=array common bytecode diag errors hashmap json_internal strbuf utf8 value vm stdlib pe"
-set "MODS=mod_math mod_str mod_list mod_map mod_io mod_fs mod_path mod_json mod_time mod_rand mod_env mod_hash mod_re mod_os mod_fmt mod_test mod_diag"
+set "MODS=mod_math mod_str mod_list mod_map mod_io mod_fs mod_path mod_json mod_time mod_rand mod_env mod_hash mod_re mod_os mod_fmt mod_test mod_diag mod_game"
 
 if not exist runtime mkdir runtime
 if not exist build\rt mkdir build\rt
@@ -44,10 +44,10 @@ if errorlevel 1 (
 )
 
 echo [runtime] linking runtime\siurt_image.exe
-%CC% -static -o "runtime\siurt_image.exe" !OBJS! "build\rt\rt_main.o"
+%CC% -static -o "runtime\siurt_image.exe" !OBJS! "build\rt\rt_main.o" -lwinmm
 if errorlevel 1 (
     echo [runtime] WARN: static link failed, retrying dynamic
-    %CC% -o "runtime\siurt_image.exe" !OBJS! "build\rt\rt_main.o"
+    %CC% -o "runtime\siurt_image.exe" !OBJS! "build\rt\rt_main.o" -lwinmm
     if errorlevel 1 (
         echo [runtime] ERROR: link failed
         exit /b 1

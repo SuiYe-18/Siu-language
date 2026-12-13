@@ -193,6 +193,198 @@ static uint32_t rd32(const unsigned char *p)
            ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
+/* ---------------- section codec ----------------
+ * Container sections are either raw JSON (flags bit clear) or LZ-packed JSON (flags bit set).
+ * Packing is what keeps the image opaque: opening a .sgi no longer shows entry paths, module
+ * names, constants or spans as readable text, and the image gets smaller at the same time.
+ * Packed blob layout: u32 plain length, then control-byte/token stream.
+ * Window 4096 bytes, match length 3..18, token = (len-3) << 12 | offset (1..4095),
+ * control byte carries 8 flags MSB first: 1 = token, 0 = literal byte. */
+#define LZ_WINDOW 4096
+#define LZ_HASH   4096
+#define LZ_MIN    3
+#define LZ_MAX    18
+
+static size_t lz_pack(const unsigned char *src, size_t n, unsigned char *out, size_t cap)
+{
+    size_t i = 0;
+    size_t op = 4;
+    int *head;
+    int *prev;
+    int k;
+
+    if (n == 0 || cap < 16) return 0;
+    head = siu_malloc(sizeof(int) * (size_t)LZ_HASH);
+    prev = siu_malloc(sizeof(int) * n);
+    if (!head || !prev) { siu_free(head); siu_free(prev); return 0; }
+    for (k = 0; k < LZ_HASH; k++) head[k] = -1;
+    for (i = 0; i < n; i++) prev[i] = -1;
+    i = 0;
+    while (i < n) {
+        size_t ctrl_pos = op;
+        unsigned char ctrl = 0;
+        int bit;
+        if (op >= cap) goto bad;
+        op++;
+        for (bit = 0; bit < 8 && i < n; bit++) {
+            size_t best_len = 0, best_off = 0;
+            if (i + LZ_MIN <= n) {
+                unsigned h = (unsigned)(((src[i] << 8) ^ (src[i + 1] << 4) ^ src[i + 2]) & (LZ_HASH - 1));
+                int cand = head[h];
+                int chain = 0;
+                while (cand >= 0 && chain < 32 && (size_t)cand < i) {
+                    size_t off = i - (size_t)cand;
+                    size_t len = 0;
+                    if (off >= 1 && off <= LZ_WINDOW) {
+                        while (len < LZ_MAX && i + len < n &&
+                               src[(size_t)cand + len] == src[i + len]) len++;
+                    }
+                    if (len >= LZ_MIN && len > best_len) {
+                        best_len = len;
+                        best_off = off;
+                        if (len == LZ_MAX) break;
+                    }
+                    cand = prev[cand];
+                    chain++;
+                }
+                prev[i] = head[h];
+                head[h] = (int)i;
+            }
+            if (best_len >= LZ_MIN) {
+                uint16_t tok = (uint16_t)(((best_len - LZ_MIN) << 12) | (best_off & 0xFFFu));
+                unsigned char *w;
+                if (op + 2 > cap) goto bad;
+                w = out + op;
+                wr16(&w, tok);
+                op += 2;
+                ctrl |= (unsigned char)(0x80 >> bit);
+                /* Register the skipped positions so later matches can still find them. */
+                for (k = 1; (size_t)k < best_len && i + (size_t)k + LZ_MIN <= n; k++) {
+                    size_t pos = i + (size_t)k;
+                    unsigned hh = (unsigned)(((src[pos] << 8) ^ (src[pos + 1] << 4) ^ src[pos + 2]) & (LZ_HASH - 1));
+                    prev[pos] = head[hh];
+                    head[hh] = (int)pos;
+                }
+                i += best_len;
+            } else {
+                if (op >= cap) goto bad;
+                out[op++] = src[i++];
+            }
+        }
+        out[ctrl_pos] = ctrl;
+    }
+    out[0] = (unsigned char)(n & 0xFFu);
+    out[1] = (unsigned char)((n >> 8) & 0xFFu);
+    out[2] = (unsigned char)((n >> 16) & 0xFFu);
+    out[3] = (unsigned char)((n >> 24) & 0xFFu);
+    siu_free(head);
+    siu_free(prev);
+    return op;
+
+bad:
+    siu_free(head);
+    siu_free(prev);
+    return 0;
+}
+
+static bool lz_unpack(const unsigned char *in, size_t in_len, unsigned char *out, size_t out_len)
+{
+    size_t ip = 4;
+    size_t op = 0;
+    if (in_len < 5) return false;
+    if (rd32(in) != (uint32_t)out_len) return false;
+    while (ip < in_len) {
+        unsigned char ctrl = in[ip++];
+        int bit;
+        for (bit = 0; bit < 8; bit++) {
+            if (op >= out_len) break;
+            if ((ctrl & (unsigned char)(0x80 >> bit)) != 0) {
+                uint16_t tok;
+                size_t off, len, k;
+                if (ip + 2 > in_len) return false;
+                tok = rd16(in + ip);
+                ip += 2;
+                off = (size_t)(tok & 0xFFFu);
+                len = (size_t)(tok >> 12) + LZ_MIN;
+                if (off == 0 || off > op) return false;
+                for (k = 0; k < len && op < out_len; k++) {
+                    out[op] = out[op - off];
+                    op++;
+                }
+            } else {
+                if (ip >= in_len) return false;
+                out[op++] = in[ip++];
+            }
+        }
+    }
+    return op == out_len && ip == in_len;
+}
+
+/* Byte-stream whitening: packed literals still spell out JSON keys and paths, so the token
+ * stream is XORed with a deterministic keystream. Symmetric: applying it twice restores the
+ * bytes, and it costs one pass over the section. */
+static uint32_t lz_next_key(uint32_t s)
+{
+    s ^= s << 13;
+    s ^= s >> 17;
+    s ^= s << 5;
+    return s;
+}
+
+static void lz_whiten(unsigned char *buf, size_t len)
+{
+    uint32_t s = 0x9E3779B9u;
+    size_t i;
+    for (i = 4; i < len; i++) {
+        s = lz_next_key(s);
+        buf[i] ^= (unsigned char)(s & 0xFFu);
+    }
+}
+
+/* Pack one section; returns NULL only when packing fails or the section is too large to pack.
+ * Packed output is used even when it is slightly larger: the point is an opaque image, not a size win. */
+static unsigned char *pack_section(const unsigned char *src, size_t n, size_t *out_len)
+{
+    unsigned char *buf;
+    size_t cap, got;
+    if (n == 0 || n > (32u * 1024u * 1024u)) return NULL;
+    cap = n + n / 8 + 16;
+    buf = siu_malloc(cap);
+    if (!buf) return NULL;
+    got = lz_pack(src, n, buf, cap);
+    if (got == 0) {
+        siu_free(buf);
+        return NULL;
+    }
+    lz_whiten(buf, got);
+    *out_len = got;
+    return buf;
+}
+
+/* Unpack one section into a fresh buffer of plain_len bytes; returns NULL on failure. */
+static unsigned char *unpack_section(const unsigned char *blob, size_t blob_len, size_t plain_len)
+{
+    unsigned char *copy;
+    unsigned char *out;
+    if (plain_len == 0 || blob_len == 0) return NULL;
+    copy = siu_malloc(blob_len);
+    if (!copy) return NULL;
+    memcpy(copy, blob, blob_len);
+    lz_whiten(copy, blob_len);
+    out = siu_malloc(plain_len);
+    if (!out) {
+        siu_free(copy);
+        return NULL;
+    }
+    if (!lz_unpack(copy, blob_len, out, plain_len)) {
+        siu_free(copy);
+        siu_free(out);
+        return NULL;
+    }
+    siu_free(copy);
+    return out;
+}
+
 /* ---------------- writer ---------------- */
 
 /* json_internal_escape_into wraps the leading and trailing quotes itself; do not add them here. */
@@ -370,9 +562,16 @@ bool program_write_siuc(Program *p, const char *out_path, const WriteInfo *info,
     }
 
     size_t hl = strlen(hb.data), pl = strlen(pb.data);
-    size_t total = 12 + hl + 4 + pl + 4;
+    size_t hz = 0, pz = 0;
+    unsigned char *hc = pack_section((const unsigned char *)hb.data, hl, &hz);
+    unsigned char *pc = pack_section((const unsigned char *)pb.data, pl, &pz);
+    size_t hblob = hc ? hz : hl;
+    size_t pblob = pc ? pz : pl;
+    uint16_t flags = (uint16_t)((hc ? 1u : 0u) | (pc ? 2u : 0u));
+    size_t total = 12 + hblob + 4 + pblob + 4;
     unsigned char *buf = siu_malloc(total);
     if (!buf) {
+        siu_free(hc); siu_free(pc);
         sb_free(&hb); sb_free(&pb);
         if (errcap) snprintf(errbuf, errcap, "Out of memory");
         return false;
@@ -380,13 +579,15 @@ bool program_write_siuc(Program *p, const char *out_path, const WriteInfo *info,
     unsigned char *w = buf;
     memcpy(w, "SIUC", 4); w += 4;
     wr16(&w, BC_VERSION);
-    wr16(&w, 0);
-    wr32(&w, (uint32_t)hl);
-    memcpy(w, hb.data, hl); w += hl;
-    wr32(&w, (uint32_t)pl);
-    memcpy(w, pb.data, pl); w += pl;
+    wr16(&w, flags);
+    wr32(&w, (uint32_t)hblob);
+    memcpy(w, hc ? hc : (const unsigned char *)hb.data, hblob); w += hblob;
+    wr32(&w, (uint32_t)pblob);
+    memcpy(w, pc ? pc : (const unsigned char *)pb.data, pblob); w += pblob;
     uint32_t crc = siu_crc32(buf, (size_t)(w - buf));
     wr32(&w, crc);
+    siu_free(hc);
+    siu_free(pc);
 
     /* Temp file path: out_path in the same directory + ".tmp" */
     size_t tlen = strlen(out_path) + 8;
@@ -506,6 +707,8 @@ Program *program_read_siuc_mem(const unsigned char *raw, size_t sz, const char *
     Program *prog = NULL;
     JVal *h = NULL;
     JVal *payload = NULL;
+    unsigned char *hdec = NULL;
+    unsigned char *pdec = NULL;
 
 #define FAIL_E0801() do { dl_add(diags, SEV_ERROR, PH_BYTECODE, SIU_E0801, \
         "\"%s\" is not a Siu bytecode file (magic number mismatch)", lab); goto fail; } while (0)
@@ -520,6 +723,8 @@ Program *program_read_siuc_mem(const unsigned char *raw, size_t sz, const char *
     if (memcmp(raw, "SIUC", 4) != 0) FAIL_E0801();
     uint16_t version = rd16(raw + 4);
     if (version != BC_VERSION) FAIL_E0802();
+    uint16_t flags = rd16(raw + 6);
+    if ((flags & 0xFFFCu) != 0) FAIL_E0804("Unknown container flags");
 
     uint32_t stored_crc = rd32(raw + sz - 4);
     uint32_t calc_crc = siu_crc32(raw, sz - 4);
@@ -531,14 +736,43 @@ Program *program_read_siuc_mem(const unsigned char *raw, size_t sz, const char *
     if (hl > BC_MAX_HEADER) FAIL_E0804("Header too large");
     if (pl > BC_MAX_PAYLOAD) FAIL_E0804("Payload too large");
 
+    const unsigned char *hsrc = raw + 12;
+    const unsigned char *psrc = raw + 12 + hl + 4;
+    size_t hlen = hl, plen = pl;
+    if ((flags & 1u) != 0) {
+        uint32_t plain;
+        if (hl < 5) FAIL_E0804("Header section is truncated");
+        plain = rd32(hsrc);
+        if (plain > BC_MAX_HEADER) FAIL_E0804("Header too large");
+        hdec = unpack_section(hsrc, hl, plain);
+        if (!hdec) FAIL_E0804("Header section cannot be unpacked");
+        hsrc = hdec;
+        hlen = plain;
+    }
+    if ((flags & 2u) != 0) {
+        uint32_t plain;
+        if (pl < 5) FAIL_E0804("Payload section is truncated");
+        plain = rd32(psrc);
+        if (plain > BC_MAX_PAYLOAD) FAIL_E0804("Payload too large");
+        pdec = unpack_section(psrc, pl, plain);
+        if (!pdec) FAIL_E0804("Payload section cannot be unpacked");
+        psrc = pdec;
+        plen = plain;
+    }
+
     char jerr[128];
     int el = 0, ec = 0;
-    h = json_internal_parse((const char *)(raw + 12), hl, 64,
+    h = json_internal_parse((const char *)hsrc, hlen, 64,
                             jerr, sizeof jerr, &el, &ec);
     if (!h) FAIL_E0804("Header is not valid JSON");
-    payload = json_internal_parse((const char *)(raw + 12 + hl + 4), pl, 200,
+    payload = json_internal_parse((const char *)psrc, plen, 200,
                                   jerr, sizeof jerr, &el, &ec);
     if (!payload) FAIL_E0804("Payload is not valid JSON");
+
+    siu_free(hdec);
+    siu_free(pdec);
+    hdec = NULL;
+    pdec = NULL;
 
     const JVal *jspans = jfield(payload, "spans");
     const JVal *jprotos = jfield(payload, "protos");
@@ -671,6 +905,8 @@ Program *program_read_siuc_mem(const unsigned char *raw, size_t sz, const char *
     return prog;
 
 fail:
+    siu_free(hdec);
+    siu_free(pdec);
     if (h) jv_free(h);
     if (payload) jv_free(payload);
     if (prog) program_free(prog);
