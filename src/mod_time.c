@@ -1,10 +1,10 @@
-/* mod_time.c — docs/04 §11，5 个函数（doc_row 105..109）
- *   105 time.now_ms()      -> int   Unix epoch 毫秒（UTC）
- *   106 time.now_us()      -> int   Unix epoch 微秒（UTC）
- *   107 time.sleep_ms(n)   -> nil   n 必须 int>=0，否则 E0515
- *   108 time.iso(ms?)      -> str   UTC ISO-8601 带 Z
- *   109 time.monotonic()   -> int   单调毫秒（QueryPerformanceCounter）
- * 失败码：E0515（参数类型/取值非法）。
+/* mod_time.c - docs/04 §11, 5 functions (doc_row 105..109)
+ *   105 time.now_ms()      -> int   Unix epoch milliseconds (UTC)
+ *   106 time.now_us()      -> int   Unix epoch microseconds (UTC)
+ *   107 time.sleep_ms(n)   -> nil   n must be int>=0, otherwise E0515
+ *   108 time.iso(ms?)      -> str   UTC ISO-8601 with Z
+ *   109 time.monotonic()   -> int   monotonic milliseconds (QueryPerformanceCounter)
+ * Failure codes: E0515 (invalid argument type/value).
  */
 #include "stdlib.h"
 #include "errors.h"
@@ -16,8 +16,8 @@
 #include <stdint.h>
 #include <stdio.h>
 
-/* FILETIME 是 1601-01-01 UTC 起的 100ns 间隔数。
- * 1970-01-01 UTC = 11644473600 秒 = 11644473600 * 10^7 个 100ns 间隔。 */
+/* FILETIME counts 100ns intervals since 1601-01-01 UTC.
+ * 1970-01-01 UTC = 11644473600 seconds = 11644473600 * 10^7 100ns intervals. */
 #define EPOCH_1601_TO_1970_100NS (116444736000000000ULL)
 
 static uint64_t filetime_to_100ns(const FILETIME *ft) {
@@ -53,7 +53,7 @@ static Status fn_sleep_ms(NativeCall *c) {
     if (nat_get_int(c, 0, &n) != SIU_OK) return SIU_ERR;
     if (n < 0) {
         return nat_raise(c, SIU_E0515,
-                         "time.sleep_ms 的参数不能为负数，实际是 %lld",
+                         "time.sleep_ms: argument must not be negative, got %lld",
                          (long long)n);
     }
     Sleep((DWORD)n);
@@ -72,26 +72,26 @@ static Status fn_iso(NativeCall *c) {
         if (nat_get_int(c, 0, &v) != SIU_OK) return SIU_ERR;
         if (v < 0) {
             return nat_raise(c, SIU_E0515,
-                             "time.iso 的毫秒参数不能为负数，实际是 %lld",
+                             "time.iso: millisecond argument must not be negative, got %lld",
                              (long long)v);
         }
         ms = (uint64_t)v;
     }
-    /* ms -> FILETIME（100ns 间隔） */
+    /* ms -> FILETIME (100ns intervals) */
     uint64_t ft100 = ms * 10000ULL + EPOCH_1601_TO_1970_100NS;
     FILETIME ft;
     ft.dwLowDateTime  = (DWORD)(ft100 & 0xFFFFFFFFULL);
     ft.dwHighDateTime = (DWORD)(ft100 >> 32);
     SYSTEMTIME st;
     if (!FileTimeToSystemTime(&ft, &st)) {
-        return nat_raise(c, SIU_E9000, "FileTimeToSystemTime 失败");
+        return nat_raise(c, SIU_E9000, "FileTimeToSystemTime failed");
     }
     char buf[32];
     int r = snprintf(buf, sizeof buf, "%04d-%02d-%02dT%02d:%02d:%02dZ",
                      (int)st.wYear, (int)st.wMonth, (int)st.wDay,
                      (int)st.wHour, (int)st.wMinute, (int)st.wSecond);
     if (r <= 0 || (size_t)r >= sizeof buf) {
-        return nat_raise(c, SIU_E9000, "time.iso 格式化失败");
+        return nat_raise(c, SIU_E9000, "time.iso formatting failed");
     }
     nat_return(c, v_str(buf));
     return SIU_OK;
@@ -100,13 +100,13 @@ static Status fn_iso(NativeCall *c) {
 static Status fn_monotonic(NativeCall *c) {
     LARGE_INTEGER cnt, freq;
     if (!QueryPerformanceFrequency(&freq) || freq.QuadPart == 0) {
-        return nat_raise(c, SIU_E9000, "QueryPerformanceFrequency 不可用");
+        return nat_raise(c, SIU_E9000, "QueryPerformanceFrequency unavailable");
     }
     if (!QueryPerformanceCounter(&cnt)) {
-        return nat_raise(c, SIU_E9000, "QueryPerformanceCounter 失败");
+        return nat_raise(c, SIU_E9000, "QueryPerformanceCounter failed");
     }
-    /* 毫秒 = cnt * 1000 / freq；先乘 1000 可能溢出 64 位？cnt 一般 < freq*年数，
-     * 即 < 10^7 * 3.15e7 ≈ 3e14，乘 1000 = 3e17 < 9.2e18，安全。 */
+    /* milliseconds = cnt * 1000 / freq; could multiplying by 1000 overflow 64 bits? cnt is typically < freq*years,
+     * i.e. < 10^7 * 3.15e7 ≈ 3e14; times 1000 = 3e17 < 9.2e18, safe. */
     int64_t ms = (int64_t)((cnt.QuadPart * 1000LL) / freq.QuadPart);
     nat_return(c, v_int(ms));
     return SIU_OK;

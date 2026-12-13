@@ -1,5 +1,5 @@
-﻿/* Siu 命令行入口（docs/01 §5, docs/03 §6）
- * 只做参数解析、子命令分发、退出码与 stdout/stderr 纪律；不含任何语言语义。
+﻿/* Siu command-line entry point (docs/01 §5, docs/03 §6)
+ * Parses arguments, dispatches subcommands and enforces exit codes plus stdout/stderr discipline only; it holds no language semantics.
  */
 #define _CRT_SECURE_NO_WARNINGS
 #define NOMINMAX
@@ -87,8 +87,8 @@ static void setup_console(void) {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
-    /* stdio 三句柄统一二进制：不做 CRLF<->LF 翻译、不把 0x1A(Ctrl+Z) 当 EOF。
-     * 换行符由 Siu 自己决定（println 写 '\n'），与 fs 二进制读写一致。 */
+    /* All three std handles are binary: no CRLF<->LF translation and no 0x1A (Ctrl+Z) treated as EOF.
+     * Siu decides line endings itself (println writes '\n'), matching binary fs reads and writes. */
     _setmode(_fileno(stdin),  _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
     _setmode(_fileno(stderr), _O_BINARY);
@@ -138,55 +138,55 @@ static void fill_render_opts(RenderOpts *ro, const Opts *o, SourceSet *sources) 
 
 static void print_usage(FILE *out) {
     fprintf(out,
-        "Siu 0.1.0 —— 编译型轻量语言（作者 SuiYe_TR）\n"
+        "Siu 0.2.0 - a lightweight compiled language (by SuiYe_TR)\n"
         "\n"
-        "用法:\n"
-        "  siu run   <file.siu | --bc file.siuc> [程序参数...]\n"
+        "Usage:\n"
+        "  siu run   <file.siu | --bc file.siuc> [program args...]\n"
         "  siu build <file.siu> [-o <base>] [--emit=exe|siuc|both|native]\n"
         "  siu check <file.siu>\n"
         "  siu tokens <file.siu> [--json]\n"
         "  siu stdlib list [--json] [--verify]\n"
-        "  siu explain <错误码> | --list\n"
+        "  siu explain <code> | --list\n"
         "  siu version\n"
         "  siu help\n"
         "\n"
-        "通用选项:\n"
-        "  --color=auto|always|never   默认 auto\n"
-        "  --json                      诊断以 JSONL 输出到 stderr\n"
-        "  --no-warn                   隐藏警告（会打印隐藏条数）\n"
-        "  --max-errors=N              最多渲染 N 条错误，默认 20\n"
-        "  --source-root=DIR           运行 .siuc 时定位源码\n"
-        "  --max-steps=N               VM 指令步数上限，0=不限\n"
-        "  --trace                     运行期错误打印局部变量\n"
-        "build 选项:\n"
-        "  --emit=exe|siuc|both|native 默认 both(Windows)：同时产 <base>.exe 与 <base>.siuc\n"
-        "                              native：AST 直接生成 x64 机器码、手写 PE（体积小，不内嵌解释器镜像）\n"
-        "  -o <base>                   输出基名(可省略 .exe/.siuc 后缀)\n");
+        "General options:\n"
+        "  --color=auto|always|never   default auto\n"
+        "  --json                      diagnostics as JSONL on stderr\n"
+        "  --no-warn                   hide warnings (prints how many were hidden)\n"
+        "  --max-errors=N              render at most N errors, default 20\n"
+        "  --source-root=DIR           locate sources when running a .siuc\n"
+        "  --max-steps=N               VM instruction step limit, 0 = unlimited\n"
+        "  --trace                     print locals on a runtime error\n"
+        "build options:\n"
+        "  --emit=exe|siuc|both|native default both (Windows): writes <base>.exe and <base>.siuc\n"
+        "                              native: AST straight to x64 machine code with a hand-written PE (small, no interpreter image)\n"
+        "  -o <base>                   output base name (.exe/.siuc suffix optional)\n");
 }
 
 static void print_usage_for(const char *cmd, FILE *out) {
     if (strcmp(cmd, "run") == 0) {
-        fprintf(out, "用法: siu run <file.siu | --bc file.siuc> [程序参数...]\n"
-                     "选项: --json --no-warn --max-errors=N --source-root=DIR --max-steps=N --trace --color=...\n");
+        fprintf(out, "Usage: siu run <file.siu | --bc file.siuc> [program args...]\n"
+                     "Options: --json --no-warn --max-errors=N --source-root=DIR --max-steps=N --trace --color=...\n");
     } else if (strcmp(cmd, "build") == 0) {
-        fprintf(out, "用法: siu build <file.siu> [-o <base>] [--emit=exe|siuc|both|native]\n"
-                     "选项: --json --no-warn --max-errors=N --color=...\n");
+        fprintf(out, "Usage: siu build <file.siu> [-o <base>] [--emit=exe|siuc|both|native]\n"
+                     "Options: --json --no-warn --max-errors=N --color=...\n");
     } else if (strcmp(cmd, "check") == 0) {
-        fprintf(out, "用法: siu check <file.siu>\n"
-                     "选项: --json --no-warn --max-errors=N --color=...\n");
+        fprintf(out, "Usage: siu check <file.siu>\n"
+                     "Options: --json --no-warn --max-errors=N --color=...\n");
     } else if (strcmp(cmd, "tokens") == 0) {
-        fprintf(out, "用法: siu tokens <file.siu> [--json]\n"
-                     "选项: --json（token 流以 JSONL 输出到 stdout）\n");
+        fprintf(out, "Usage: siu tokens <file.siu> [--json]\n"
+                     "Options: --json (the token stream is written as JSONL to stdout)\n");
     } else if (strcmp(cmd, "stdlib") == 0) {
-        fprintf(out, "用法: siu stdlib list [--json] [--verify]\n");
+        fprintf(out, "Usage: siu stdlib list [--json] [--verify]\n");
     } else if (strcmp(cmd, "explain") == 0) {
-        fprintf(out, "用法: siu explain <错误码> | siu explain --list\n");
+        fprintf(out, "Usage: siu explain <code> | siu explain --list\n");
     } else {
         print_usage(out);
     }
 }
 
-/* ---- CLI 诊断 ---- */
+/* ---- CLI diagnostics ---- */
 
 static void emit_cli_error(const char *code, const char *message, const char *help,
                            const char *usage_cmd, const Opts *o, SourceSet *sources) {
@@ -204,7 +204,7 @@ static void emit_cli_error(const char *code, const char *message, const char *he
     dl_free(&dl);
 }
 
-/* ---- 参数解析 ---- */
+/* ---- Argument parsing ---- */
 
 static bool parse_positive_int(const char *text, long long *out) {
     char *end = NULL;
@@ -217,7 +217,7 @@ static bool parse_positive_int(const char *text, long long *out) {
     return true;
 }
 
-/* 返回 false 表示遇到未知选项（err_opt 指向它，err_kind=0）或非法值（err_kind=1） */
+/* Returns false on an unknown option (err_opt points at it, err_kind=0) or an invalid value (err_kind=1) */
 static bool parse_common(int argc, char **argv, int *i, Opts *o, const char **err_opt, int *err_kind) {
     const char *a = argv[*i];
     (void)argc;
@@ -260,14 +260,14 @@ static bool is_option(const char *a) {
     return a != NULL && a[0] == '-' && a[1] != '\0';
 }
 
-/* ---- 版本 / 帮助 ---- */
+/* ---- Version / help ---- */
 
 static int cmd_version(void) {
     printf("siu %s\n", SIU_VERSION);
-    printf("作者 %s\n", SIU_AUTHOR);
-    printf("编译器: %s\n", __VERSION__);
-    printf("构建日期: %s %s\n", __DATE__, __TIME__);
-    printf("字节码版本: %d\n", SIU_BC_VERSION);
+    printf("Author %s\n", SIU_AUTHOR);
+    printf("Compiler: %s\n", __VERSION__);
+    printf("Build date: %s %s\n", __DATE__, __TIME__);
+    printf("Bytecode version: %d\n", SIU_BC_VERSION);
     return EXIT_OK;
 }
 
@@ -279,21 +279,21 @@ static int cmd_help(void) {
 /* ---- explain ---- */
 
 static const char *phase_label(const char *phase) {
-    if (phase == NULL) return "未知";
-    if (strcmp(phase, "lex") == 0) return "词法";
-    if (strcmp(phase, "parse") == 0) return "语法";
-    if (strcmp(phase, "resolve") == 0) return "解析";
-    if (strcmp(phase, "compile") == 0) return "编译";
-    if (strcmp(phase, "runtime") == 0) return "运行期";
+    if (phase == NULL) return "unknown";
+    if (strcmp(phase, "lex") == 0) return "lexer";
+    if (strcmp(phase, "parse") == 0) return "parser";
+    if (strcmp(phase, "resolve") == 0) return "resolver";
+    if (strcmp(phase, "compile") == 0) return "compiler";
+    if (strcmp(phase, "runtime") == 0) return "runtime";
     if (strcmp(phase, "io") == 0) return "I/O";
-    if (strcmp(phase, "cli") == 0) return "命令行";
-    if (strcmp(phase, "bytecode") == 0) return "字节码";
-    if (strcmp(phase, "internal") == 0) return "内部";
+    if (strcmp(phase, "cli") == 0) return "cli";
+    if (strcmp(phase, "bytecode") == 0) return "bytecode";
+    if (strcmp(phase, "internal") == 0) return "internal";
     return phase;
 }
 
-/* 把用户输入的错误码规范化成码表规范形 "SIU-E####"/"SIU-W####"。
- * 仅做 ASCII 大小写折叠；无前缀时补 "SIU-"。不做模糊匹配。设计见 build/explain_design.md。 */
+/* Normalize a user-supplied error code into the canonical "SIU-E####"/"SIU-W####" form.
+ * Only ASCII case folding is applied; a missing prefix gets "SIU-". No fuzzy matching. The design lives in build/explain_design.md. */
 static void normalize_explain_code(const char *raw, char *out, size_t cap) {
     size_t i = 0, n = 0;
     if (cap == 0) return;
@@ -305,13 +305,13 @@ static void normalize_explain_code(const char *raw, char *out, size_t cap) {
     }
     out[n] = '\0';
     if (n >= 4 && out[0] == 'S' && out[1] == 'I' && out[2] == 'U' && out[3] == '-') {
-        return; /* 已带 SIU- 前缀 */
+        return; /* already carries the SIU- prefix */
     }
     if (n + 5 <= cap) {
         memmove(out + 4, out, n + 1);
         out[0] = 'S'; out[1] = 'I'; out[2] = 'U'; out[3] = '-';
     }
-    /* 缓冲不足时保持折叠但未补前缀的串，查表自然不命中 → 64，安全 */
+    /* When the buffer is too small, keep the folded string without the prefix; the lookup then misses naturally and returns 64, which is safe */
 }
 
 static int cmd_explain(int argc, char **argv) {
@@ -322,11 +322,11 @@ static int cmd_explain(int argc, char **argv) {
             const ErrorInfo *e = errors_at(i);
             printf("%-10s %-6s %s\n", e->code, phase_label(e->phase), e->title);
         }
-        printf("共 %zu 个错误/警告码\n", n);
+        printf("%zu error and warning codes\n", n);
         return EXIT_OK;
     }
     if (argc < 3) {
-        fprintf(stderr, "siu: explain 缺少错误码（用 siu explain --list 查看全部）\n");
+        fprintf(stderr, "siu: explain is missing an error code (see siu explain --list for all of them)\n");
         print_usage_for("explain", stderr);
         return EXIT_USAGE;
     }
@@ -337,30 +337,30 @@ static int cmd_explain(int argc, char **argv) {
         normalize_explain_code(argv[2], norm, sizeof(norm));
         e = errors_lookup(norm);
         if (e == NULL) {
-            fprintf(stderr, "siu: 没有错误码 “%s”（用 siu explain --list 查看全部）\n", argv[2]);
+            fprintf(stderr, "siu: no error code '%s' (see siu explain --list for all of them)\n", argv[2]);
             return EXIT_USAGE;
         }
         printf("%-10s %s  %s\n", e->code, phase_label(e->phase), e->title);
         if (e->message_template != NULL) {
-            printf("消息模板：%s\n", e->message_template);
+                printf("Message template: %s\n", e->message_template);
         }
         if (e->ncauses > 0) {
-            printf("常见场景：\n");
+                printf("Common situations:\n");
             for (k = 0; k < e->ncauses; k++) printf("  %d) %s\n", k + 1, e->causes[k]);
         }
         if (e->nfixes > 0) {
-            printf("修复：\n");
+                printf("How to fix:\n");
             for (k = 0; k < e->nfixes; k++) printf("  - %s\n", e->fixes[k]);
         }
         if (e->nrelated > 0) {
-            printf("相关：");
+                printf("Related: ");
             for (k = 0; k < e->nrelated; k++) {
                 if (k > 0) printf(", ");
                 printf("%s", e->related[k]);
             }
             printf("\n");
         }
-        printf("help 策略：%s\n", e->help_policy != NULL ? e->help_policy : "optional");
+        printf("help policy: %s\n", e->help_policy != NULL ? e->help_policy : "optional");
     }
     return EXIT_OK;
 }
@@ -404,7 +404,7 @@ static int cmd_stdlib_list(const Opts *o, SourceSet *sources) {
         JVal *consts = jv_arr();
         char *text;
         if (root == NULL || funcs == NULL || consts == NULL) {
-            fprintf(stderr, "siu: 内存不足，无法导出清单\n");
+            fprintf(stderr, "siu: out of memory; cannot export the catalog\n");
             return EXIT_RUNTIME;
         }
         jv_obj_set(root, "version", jv_str(SIU_VERSION));
@@ -437,7 +437,7 @@ static int cmd_stdlib_list(const Opts *o, SourceSet *sources) {
         text = json_internal_stringify(root, 0);
         if (text == NULL) {
             jv_free(root);
-            fprintf(stderr, "siu: 内存不足，无法序列化清单\n");
+            fprintf(stderr, "siu: out of memory; cannot serialize the catalog\n");
             return EXIT_RUNTIME;
         }
         printf("%s\n", text);
@@ -446,7 +446,7 @@ static int cmd_stdlib_list(const Opts *o, SourceSet *sources) {
         return EXIT_OK;
     }
 
-    printf("SIU 标准库 v%s：%zu 个函数\n", SIU_VERSION, n);
+    printf("SIU stdlib v%s: %zu functions\n", SIU_VERSION, n);
     for (i = 0; i < n; i++) {
         const NativeEntry *e = &entries[i];
         printf("  [%03d] %s.%s  %s\n", e->doc_row, e->module, e->name,
@@ -459,23 +459,23 @@ static int cmd_stdlib(int argc, char **argv, Opts *o, SourceSet *sources) {
     int i;
     const char *err = NULL;
     if (argc < 3 || strcmp(argv[2], "list") != 0) {
-        emit_cli_error(SIU_E0704, "stdlib 只支持子命令 list", "用 siu stdlib list", "stdlib", o, sources);
+        emit_cli_error(SIU_E0704, "stdlib supports only the list subcommand", "run siu stdlib list", "stdlib", o, sources);
         return EXIT_USAGE;
     }
     for (i = 3; i < argc; i++) {
         int ekind = 0;
         if (!parse_common(argc, argv, &i, o, &err, &ekind)) {
             char msg[256];
-            if (ekind == 1) snprintf(msg, sizeof(msg), "值非法：“%s”（必须是正整数或合法枚举值）", err != NULL ? err : argv[i]);
-            else snprintf(msg, sizeof(msg), "未知选项 “%s”", err != NULL ? err : argv[i]);
-            emit_cli_error(SIU_E0701, msg, "只支持 --json 与 --verify", "stdlib", o, sources);
+            if (ekind == 1) snprintf(msg, sizeof(msg), "Invalid value: '%s' (must be a positive integer or a valid enum value)", err != NULL ? err : argv[i]);
+            else snprintf(msg, sizeof(msg), "Unknown option '%s'", err != NULL ? err : argv[i]);
+            emit_cli_error(SIU_E0701, msg, "only --json and --verify are supported", "stdlib", o, sources);
             return EXIT_USAGE;
         }
     }
     return cmd_stdlib_list(o, sources);
 }
 
-/* ---- 编译辅助 ---- */
+/* ---- Compilation helpers ---- */
 
 static Program *compile_with_report(const char *path, Opts *o, DiagList *diags,
                                     SourceSet *sources, RenderOpts *ro) {
@@ -500,7 +500,7 @@ static bool diag_has_input_error(const DiagList *dl) {
 
 /* ---- build ---- */
 
-/* 把整个文件读进内存（调用方 siu_free）。失败返回 NULL。 */
+/* Read a whole file into memory (the caller siu_free's it). Returns NULL on failure. */
 static unsigned char *read_file_alloc(const char *path, size_t *out_len)
 {
     FILE *f = fopen(path, "rb");
@@ -520,7 +520,7 @@ static unsigned char *read_file_alloc(const char *path, size_t *out_len)
     return b;
 }
 
-/* 路径可读即可，读完立刻关闭（原来用 fopen 探测会漏句柄）。 */
+/* Probe that a path is readable, then close it immediately (an earlier fopen probe leaked a handle). */
 static int file_ok(const char *p)
 {
     FILE *f = fopen(p, "rb");
@@ -529,7 +529,7 @@ static int file_ok(const char *p)
     return 1;
 }
 
-/* 定位运行时镜像 runtime/siurt_image.bin。写入 buf 并返回 buf；找不到返回 NULL。 */
+/* Locate the runtime image runtime/siurt_image.bin. Writes into buf and returns buf; returns NULL when not found. */
 static const char *locate_runtime_image(char *buf, size_t cap)
 {
     const char *env = getenv("SIU_RUNTIME_IMAGE");
@@ -551,8 +551,8 @@ static const char *locate_runtime_image(char *buf, size_t cap)
                 memcpy(buf + used, "runtime\\siurt_image.bin", 24);
                 if (file_ok(buf)) return buf;
             }
-            /* exe 放在 build\ 这类子目录里时，再退一级找 <parent>\runtime\...，
-             * 这样在 build 目录下直接跑 .\siu.exe 也能构建原生。 */
+            /* When the exe sits in a subdirectory such as build\, walk one level up for <parent>\runtime\...,
+             * so running .\siu.exe from inside build can still build native programs. */
             {
                 char up[MAX_PATH];
                 snprintf(up, sizeof up, "%s", self);
@@ -571,7 +571,7 @@ static const char *locate_runtime_image(char *buf, size_t cap)
     return NULL;
 }
 
-/* 收集 Program 用到的源码文件，打包成源码包 blob（调用方 siu_free）。 */
+/* Collect the source files used by the Program and pack them into a source-package blob (the caller siu_free's it). */
 static unsigned char *collect_source_package(const Program *prog, SourceSet *sources,
                                              size_t *out_len)
 {
@@ -638,8 +638,8 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
                 o->emit = v;
                 continue;
             }
-            emit_cli_error(SIU_E0701, "build --emit 只接受 exe|siuc|both|native",
-                           "写成 --emit=both", "build", o, sources);
+            emit_cli_error(SIU_E0701, "build --emit accepts only exe|siuc|both|native",
+                           "write --emit=both", "build", o, sources);
             return EXIT_USAGE;
         }
         if (strcmp(a, "--json") == 0 || strcmp(a, "--no-warn") == 0 ||
@@ -648,16 +648,16 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
             int ekind = 0;
             if (!parse_common(argc, argv, &i, o, &err, &ekind)) {
                 char msg[256];
-                if (ekind == 1) snprintf(msg, sizeof(msg), "值非法：“%s”（必须是正整数或合法枚举值）", err ? err : a);
-                else snprintf(msg, sizeof(msg), "未知选项 “%s”", err ? err : a);
-                emit_cli_error(SIU_E0701, msg, "build 支持 --emit=exe|siuc|both -o", "build", o, sources);
+                if (ekind == 1) snprintf(msg, sizeof(msg), "Invalid value: '%s' (must be a positive integer or a valid enum value)", err ? err : a);
+                else snprintf(msg, sizeof(msg), "Unknown option '%s'", err ? err : a);
+                emit_cli_error(SIU_E0701, msg, "build supports --emit=exe|siuc|both|native -o", "build", o, sources);
                 return EXIT_USAGE;
             }
             continue;
         }
         if (strcmp(a, "-o") == 0) {
             if (i + 1 >= argc) {
-                emit_cli_error(SIU_E0702, "build 缺少参数 “输出基名”", "写成 siu build a.siu -o dist/a", "build", o, sources);
+                emit_cli_error(SIU_E0702, "build is missing the 'output base name' argument", "write siu build a.siu -o dist/a", "build", o, sources);
                 return EXIT_USAGE;
             }
             o->out_path = argv[++i];
@@ -665,22 +665,22 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
         }
         if (is_option(a)) {
             char msg[256];
-            snprintf(msg, sizeof(msg), "未知选项 “%s”", a);
-            emit_cli_error(SIU_E0701, msg, "build 支持 --emit=exe|siuc|both -o <base>", "build", o, sources);
+            snprintf(msg, sizeof(msg), "Unknown option '%s'", a);
+            emit_cli_error(SIU_E0701, msg, "build supports --emit=exe|siuc|both|native -o <base>", "build", o, sources);
             return EXIT_USAGE;
         }
         if (file != NULL) {
-            emit_cli_error(SIU_E0701, "build 只接受一个输入文件", "用 -o 指定输出基名", "build", o, sources);
+            emit_cli_error(SIU_E0701, "build accepts exactly one input file", "use -o to name the output base", "build", o, sources);
             return EXIT_USAGE;
         }
         file = a;
     }
     if (file == NULL) {
-        emit_cli_error(SIU_E0702, "build 缺少参数 “源文件”", "写成 siu build hello.siu", "build", o, sources);
+        emit_cli_error(SIU_E0702, "build is missing the 'source file' argument", "write siu build hello.siu", "build", o, sources);
         return EXIT_USAGE;
     }
 
-    /* 计算输出基名 */
+    /* Compute the output base name */
     if (o->out_path != NULL) {
         size_t len = strlen(o->out_path);
         if (len >= sizeof(base) - 1) len = sizeof(base) - 2;
@@ -706,9 +706,9 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
     want_siuc = (strcmp(o->emit, "siuc") == 0 || strcmp(o->emit, "both") == 0);
     want_exe = (strcmp(o->emit, "exe") == 0 || strcmp(o->emit, "both") == 0);
 
-    /* --emit=native：Siu AST -> x64 机器码 -> 手写 PE（不内嵌解释器镜像，
-     * 不产 .siud 节）。独立入口，完全不改动 exe/siuc/both 的既有语义。
-     * 仅 Windows：nativegen.c 产出 PE32+；POSIX 下回退到普通 siuc 编译。 */
+    /* --emit=native: Siu AST -> x64 machine code -> hand-written PE (no interpreter image
+     * and no .siud section). A separate entry point that leaves exe/siuc/both semantics untouched.
+     * Windows only: nativegen.c produces PE32+; on POSIX it falls back to a normal siuc build. */
 #ifdef _WIN32
     if (strcmp(o->emit, "native") == 0) {
         DiagList nd;
@@ -725,20 +725,20 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
         }
         dl_free(&nd);
         if (!ok) {
-            fprintf(stderr, "siu: 生成原生 exe 失败：%s\n", exe_path);
+            fprintf(stderr, "siu: failed to generate the native exe: %s\n", exe_path);
             return EXIT_IO;
         }
         {
             FILE *f = fopen(exe_path, "rb");
             long sz = 0;
             if (f) { fseek(f, 0, SEEK_END); sz = ftell(f); fclose(f); }
-            printf("siu: 已生成原生 EXE %s (%ld 字节)\n", exe_path, sz);
+            printf("siu: wrote native EXE %s (%ld bytes)\n", exe_path, sz);
         }
         return EXIT_OK;
     }
 #else
     if (strcmp(o->emit, "native") == 0) {
-        fprintf(stderr, "siu: --emit native 仅在 Windows 支持（生成 PE32+）；POSIX 下按 siuc 编译\n");
+        fprintf(stderr, "siu: --emit native is supported on Windows only (it produces PE32+); building as siuc on POSIX\n");
         o->emit = "siuc";
     }
 #endif
@@ -747,23 +747,23 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
     prog = compile_with_report(file, o, &diags, sources, &ro);
     if (prog == NULL) {
         if (diag_has_input_error(&diags)) {
-            if (!o->json) fprintf(stderr, "siu: 无法读取输入文件：%s\n", file);
+            if (!o->json) fprintf(stderr, "siu: cannot read the input file: %s\n", file);
             dl_free(&diags);
             return EXIT_INPUT;
         }
-        if (!o->json) fprintf(stderr, "siu: 编译失败：%d 个错误，%d 个警告\n", dl_error_count(&diags), dl_warning_count(&diags));
+        if (!o->json) fprintf(stderr, "siu: compilation failed: %d errors, %d warnings\n", dl_error_count(&diags), dl_warning_count(&diags));
         dl_free(&diags);
         return EXIT_COMPILE;
     }
     if (dl_error_count(&diags) > 0) {
         program_free(prog);
-        if (!o->json) fprintf(stderr, "siu: 编译失败：%d 个错误，%d 个警告\n", dl_error_count(&diags), dl_warning_count(&diags));
+        if (!o->json) fprintf(stderr, "siu: compilation failed: %d errors, %d warnings\n", dl_error_count(&diags), dl_warning_count(&diags));
         dl_free(&diags);
         return EXIT_COMPILE;
     }
-    /* 编译成功；之后任何产物失败都先清理临时文件，不留半截。 */
+    /* Compilation succeeded; any later product failure cleans up the temporary files first, leaving nothing half-written. */
 
-    /* 1) 先把 .siuc 写到临时文件 */
+    /* 1) Write the .siuc to a temporary file first */
     {
         WriteInfo wi;
         char errbuf[256];
@@ -771,7 +771,7 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
         wi.source_root = o->source_root;
         errbuf[0] = '\0';
         if (!program_write_siuc(prog, tmp_siuc, &wi, errbuf, sizeof(errbuf))) {
-            fprintf(stderr, "siu: 写入字节码失败：%s\n", errbuf);
+            fprintf(stderr, "siu: failed to write the bytecode: %s\n", errbuf);
             program_free(prog);
             dl_free(&diags);
             return EXIT_IO;
@@ -789,21 +789,21 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
         char perr[256];
         siuc_mem = read_file_alloc(tmp_siuc, &siuc_len);
         if (!siuc_mem) {
-            fprintf(stderr, "siu: 无法读取临时字节码\n");
+            fprintf(stderr, "siu: cannot read the temporary bytecode\n");
             rc = EXIT_IO; goto publish;
         }
         srcpkg = collect_source_package(prog, sources, &srcpkg_len);
         if (!locate_runtime_image(imgbuf, sizeof(imgbuf))) {
             fprintf(stderr,
-                    "siu: 找不到运行时镜像 runtime%csiurt_image.bin\n"
-                    "     已尝试：当前目录、siu.exe 所在目录、siu.exe 的上一级目录\n"
-                    "     可以设环境变量 SIU_RUNTIME_IMAGE 指向该文件\n", '/');
+                    "siu: cannot find the runtime image runtime%csiurt_image.bin\n"
+                    "     tried: the current directory, the directory of siu.exe, and the parent of siu.exe\n"
+                    "     set the environment variable SIU_RUNTIME_IMAGE to point at that file\n", '/');
             rc = EXIT_IO; goto publish;
         }
         perr[0] = '\0';
         if (!pe_build_exe(imgbuf, siuc_mem, siuc_len, srcpkg, srcpkg_len,
                           exe_path, perr, sizeof(perr))) {
-            fprintf(stderr, "siu: 生成 exe 失败：%s\n", perr);
+            fprintf(stderr, "siu: failed to generate the exe: %s\n", perr);
             rc = EXIT_IO; goto publish;
         }
     }
@@ -812,7 +812,7 @@ publish:
     if (rc == EXIT_OK && want_siuc) {
         remove(siuc_path);
         if (rename(tmp_siuc, siuc_path) != 0) {
-            fprintf(stderr, "siu: 发布 “%s” 失败\n", siuc_path);
+            fprintf(stderr, "siu: failed to publish '%s'\n", siuc_path);
             remove(tmp_siuc);
             rc = EXIT_IO;
         }
@@ -825,13 +825,13 @@ publish:
             FILE *f = fopen(siuc_path, "rb");
             long sz = 0;
             if (f) { fseek(f, 0, SEEK_END); sz = ftell(f); fclose(f); }
-            printf("siu: 已生成字节码 %s (%ld 字节)\n", siuc_path, sz);
+            printf("siu: wrote bytecode %s (%ld bytes)\n", siuc_path, sz);
         }
         if (want_exe) {
             FILE *f = fopen(exe_path, "rb");
             long sz = 0;
             if (f) { fseek(f, 0, SEEK_END); sz = ftell(f); fclose(f); }
-            printf("siu: 已生成原生 EXE %s (%ld 字节)\n", exe_path, sz);
+            printf("siu: wrote native EXE %s (%ld bytes)\n", exe_path, sz);
         }
     }
     siu_free(siuc_mem);
@@ -859,27 +859,27 @@ static int cmd_check(int argc, char **argv, Opts *o, SourceSet *sources) {
             int ekind = 0;
             if (!parse_common(argc, argv, &i, o, &err, &ekind)) {
                 char msg[256];
-                if (ekind == 1) snprintf(msg, sizeof(msg), "值非法：“%s”（必须是正整数或合法枚举值）", err ? err : a);
-                else snprintf(msg, sizeof(msg), "未知选项 “%s”", err ? err : a);
-                emit_cli_error(SIU_E0701, msg, "check 支持 --json --no-warn --max-errors=N", "check", o, sources);
+                if (ekind == 1) snprintf(msg, sizeof(msg), "Invalid value: '%s' (must be a positive integer or a valid enum value)", err ? err : a);
+                else snprintf(msg, sizeof(msg), "Unknown option '%s'", err ? err : a);
+                emit_cli_error(SIU_E0701, msg, "check supports --json --no-warn --max-errors=N", "check", o, sources);
                 return EXIT_USAGE;
             }
             continue;
         }
         if (is_option(a)) {
             char msg[256];
-            snprintf(msg, sizeof(msg), "未知选项 “%s”", a);
-            emit_cli_error(SIU_E0701, msg, "check 只接受一个源文件", "check", o, sources);
+            snprintf(msg, sizeof(msg), "Unknown option '%s'", a);
+            emit_cli_error(SIU_E0701, msg, "check accepts exactly one source file", "check", o, sources);
             return EXIT_USAGE;
         }
         if (file != NULL) {
-            emit_cli_error(SIU_E0701, "check 只接受一个输入文件", "写成 siu check hello.siu", "check", o, sources);
+            emit_cli_error(SIU_E0701, "check accepts exactly one input file", "write siu check hello.siu", "check", o, sources);
             return EXIT_USAGE;
         }
         file = a;
     }
     if (file == NULL) {
-        emit_cli_error(SIU_E0702, "check 缺少参数 “源文件”", "写成 siu check hello.siu", "check", o, sources);
+        emit_cli_error(SIU_E0702, "check is missing the 'source file' argument", "write siu check hello.siu", "check", o, sources);
         return EXIT_USAGE;
     }
 
@@ -890,17 +890,17 @@ static int cmd_check(int argc, char **argv, Opts *o, SourceSet *sources) {
             dl_free(&diags);
             return EXIT_INPUT;
         }
-        if (!o->json) fprintf(stderr, "siu: 编译失败：%d 个错误，%d 个警告\n", dl_error_count(&diags), dl_warning_count(&diags));
+        if (!o->json) fprintf(stderr, "siu: compilation failed: %d errors, %d warnings\n", dl_error_count(&diags), dl_warning_count(&diags));
         dl_free(&diags);
         return EXIT_COMPILE;
     }
     program_free(prog);
     if (dl_error_count(&diags) > 0) {
-        if (!o->json) fprintf(stderr, "siu: 编译失败：%d 个错误，%d 个警告\n", dl_error_count(&diags), dl_warning_count(&diags));
+        if (!o->json) fprintf(stderr, "siu: compilation failed: %d errors, %d warnings\n", dl_error_count(&diags), dl_warning_count(&diags));
         dl_free(&diags);
         return EXIT_COMPILE;
     }
-    if (!o->json) fprintf(stderr, "siu: 检查通过：%s（%d 个错误，%d 个警告）\n", file,
+    if (!o->json) fprintf(stderr, "siu: check passed: %s (%d errors, %d warnings)\n", file,
             dl_error_count(&diags), dl_warning_count(&diags));
     dl_free(&diags);
     return EXIT_OK;
@@ -912,7 +912,7 @@ static void report_runtime_error(const Diagnostic *d, Opts *o, SourceSet *source
     RenderOpts ro;
     fill_render_opts(&ro, o, sources);
     if (d != NULL) diag_render_one(d, &ro, stderr);
-    if (!o->json) fprintf(stderr, "siu: 运行失败（退出码 %d）\n", EXIT_RUNTIME);
+    if (!o->json) fprintf(stderr, "siu: run failed (exit code %d)\n", EXIT_RUNTIME);
 }
 
 static int cmd_run(int argc, char **argv, Opts *o, SourceSet *sources) {
@@ -931,7 +931,7 @@ static int cmd_run(int argc, char **argv, Opts *o, SourceSet *sources) {
         if (file == NULL && !saw_dashdash) {
             if (strcmp(a, "--bc") == 0) {
                 if (i + 1 >= argc) {
-                    emit_cli_error(SIU_E0702, "run --bc 缺少参数 “字节码文件”", "写成 siu run --bc hello.siuc", "run", o, sources);
+                    emit_cli_error(SIU_E0702, "run --bc is missing the 'bytecode file' argument", "write siu run --bc hello.siuc", "run", o, sources);
                     return EXIT_USAGE;
                 }
                 o->bc_path = argv[++i];
@@ -944,9 +944,9 @@ static int cmd_run(int argc, char **argv, Opts *o, SourceSet *sources) {
                 int ekind = 0;
                 if (!parse_common(argc, argv, &i, o, &err, &ekind)) {
                     char msg[256];
-                    if (ekind == 1) snprintf(msg, sizeof(msg), "值非法：“%s”（必须是正整数或合法枚举值）", err ? err : a);
-                    else snprintf(msg, sizeof(msg), "未知选项 “%s”", err ? err : a);
-                    emit_cli_error(SIU_E0701, msg, "run 支持 --bc --json --no-warn --max-errors=N --max-steps=N --trace", "run", o, sources);
+                    if (ekind == 1) snprintf(msg, sizeof(msg), "Invalid value: '%s' (must be a positive integer or a valid enum value)", err ? err : a);
+                    else snprintf(msg, sizeof(msg), "Unknown option '%s'", err ? err : a);
+                    emit_cli_error(SIU_E0701, msg, "run supports --bc --json --no-warn --max-errors=N --max-steps=N --trace", "run", o, sources);
                     return EXIT_USAGE;
                 }
                 continue;
@@ -963,18 +963,18 @@ static int cmd_run(int argc, char **argv, Opts *o, SourceSet *sources) {
             }
             if (is_option(a)) {
                 char msg[256];
-                snprintf(msg, sizeof(msg), "未知选项 “%s”", a);
-                emit_cli_error(SIU_E0701, msg, "run 支持 --bc --json --no-warn --max-errors=N --max-steps=N --trace", "run", o, sources);
+                snprintf(msg, sizeof(msg), "Unknown option '%s'", a);
+                emit_cli_error(SIU_E0701, msg, "run supports --bc --json --no-warn --max-errors=N --max-steps=N --trace", "run", o, sources);
                 return EXIT_USAGE;
             }
             file = a;
             continue;
         }
-        /* 其余全部是程序参数 */
+        /* Everything else is a program argument */
         if (prog_argc == 0) {
             prog_argv = (const char **)malloc(sizeof(char *) * (size_t)(argc - i));
             if (prog_argv == NULL) {
-                fprintf(stderr, "siu: 内存不足，无法解析参数\n");
+                fprintf(stderr, "siu: out of memory; cannot parse the arguments\n");
                 return EXIT_RUNTIME;
             }
         }
@@ -982,18 +982,18 @@ static int cmd_run(int argc, char **argv, Opts *o, SourceSet *sources) {
     }
 
 #ifdef SIU_ENABLE_TEST_HOOKS
-    /* test-hook 注入不依赖源文件/字节码参数，必须在参数守卫之前处理 */
+    /* The test-hook injection does not depend on a source file or bytecode argument, so it must run before the argument guard */
     if (internal_fault) {
         DiagList dl;
         RenderOpts ro;
         Diagnostic *d;
         dl_init(&dl);
         d = dl_add(&dl, SEV_ERROR, PH_INTERNAL, SIU_E9000,
-                   "Siu 内部错误：test-hook（错误包装器测试注入）");
+                   "Siu internal error: test-hook (error-wrapper test injection)");
         if (d != NULL) {
-            diag_note(d, "这是 Siu 的缺陷，不是你的代码问题");
-            diag_note(d, "Siu %s（作者 %s，构建 %s / %s）", SIU_VERSION, SIU_AUTHOR, __DATE__, __VERSION__);
-            diag_note(d, "最小复现：siu run --internal-fault=e9000");
+            diag_note(d, "This is a defect in Siu, not a problem in your code");
+            diag_note(d, "Siu %s (author %s, build %s / %s)", SIU_VERSION, SIU_AUTHOR, __DATE__, __VERSION__);
+            diag_note(d, "minimal reproduction: siu run --internal-fault=e9000");
         }
         fill_render_opts(&ro, o, sources);
         (void)diag_render_all(&dl, &ro, stderr);
@@ -1004,12 +1004,12 @@ static int cmd_run(int argc, char **argv, Opts *o, SourceSet *sources) {
 #endif
 
     if (o->bc_path == NULL && file == NULL) {
-        emit_cli_error(SIU_E0702, "run 缺少参数 “源文件”", "写成 siu run hello.siu", "run", o, sources);
+        emit_cli_error(SIU_E0702, "run is missing the 'source file' argument", "write siu run hello.siu", "run", o, sources);
         free(prog_argv);
         return EXIT_USAGE;
     }
     if (o->bc_path != NULL && file != NULL) {
-        emit_cli_error(SIU_E0703, "“--bc” 不能和源文件一起使用", "二选一：源文件 或 --bc 字节码", "run", o, sources);
+        emit_cli_error(SIU_E0703, "'--bc' cannot be combined with a source file", "choose one: a source file or --bc bytecode", "run", o, sources);
         free(prog_argv);
         return EXIT_USAGE;
     }
@@ -1034,7 +1034,7 @@ static int cmd_run(int argc, char **argv, Opts *o, SourceSet *sources) {
             Status st;
             int code = EXIT_OK;
             if (vm == NULL) {
-                fprintf(stderr, "siu: 内存不足，无法创建虚拟机\n");
+                fprintf(stderr, "siu: out of memory; cannot create the virtual machine\n");
                 program_free(prog);
                 dl_free(&diags);
                 free(prog_argv);
@@ -1051,7 +1051,7 @@ static int cmd_run(int argc, char **argv, Opts *o, SourceSet *sources) {
                 report_runtime_error(vm_error(vm), o, sources);
                 code = EXIT_RUNTIME;
             } else if (vm_suppressed_warnings(vm) > 0 && o->no_warn && !o->json) {
-                fprintf(stderr, "siu: 已按 --no-warn 隐藏 %d 条警告\n", vm_suppressed_warnings(vm));
+                fprintf(stderr, "siu: hid %d warnings as requested by --no-warn\n", vm_suppressed_warnings(vm));
             }
             vm_free(vm);
             program_free(prog);
@@ -1072,7 +1072,7 @@ static int cmd_run(int argc, char **argv, Opts *o, SourceSet *sources) {
             if (diag_has_input_error(&diags)) {
                 code = EXIT_INPUT;
             } else {
-                if (!o->json) fprintf(stderr, "siu: 编译失败：%d 个错误，%d 个警告\n",
+                if (!o->json) fprintf(stderr, "siu: compilation failed: %d errors, %d warnings\n",
                         dl_error_count(&diags), dl_warning_count(&diags));
                 code = EXIT_COMPILE;
             }
@@ -1081,7 +1081,7 @@ static int cmd_run(int argc, char **argv, Opts *o, SourceSet *sources) {
             return code;
         }
         if (dl_error_count(&diags) > 0) {
-            if (!o->json) fprintf(stderr, "siu: 编译失败：%d 个错误，%d 个警告\n",
+            if (!o->json) fprintf(stderr, "siu: compilation failed: %d errors, %d warnings\n",
                     dl_error_count(&diags), dl_warning_count(&diags));
             program_free(prog);
             dl_free(&diags);
@@ -1094,7 +1094,7 @@ static int cmd_run(int argc, char **argv, Opts *o, SourceSet *sources) {
             Status st;
             int code = EXIT_OK;
             if (vm == NULL) {
-                fprintf(stderr, "siu: 内存不足，无法创建虚拟机\n");
+                fprintf(stderr, "siu: out of memory; cannot create the virtual machine\n");
                 program_free(prog);
                 dl_free(&diags);
                 free(prog_argv);
@@ -1111,7 +1111,7 @@ static int cmd_run(int argc, char **argv, Opts *o, SourceSet *sources) {
                 report_runtime_error(vm_error(vm), o, sources);
                 code = EXIT_RUNTIME;
             } else if (vm_suppressed_warnings(vm) > 0 && o->no_warn && !o->json) {
-                fprintf(stderr, "siu: 已按 --no-warn 隐藏 %d 条警告\n", vm_suppressed_warnings(vm));
+                fprintf(stderr, "siu: hid %d warnings as requested by --no-warn\n", vm_suppressed_warnings(vm));
             }
             vm_free(vm);
             program_free(prog);
@@ -1122,7 +1122,7 @@ static int cmd_run(int argc, char **argv, Opts *o, SourceSet *sources) {
     }
 }
 
-/* ---- tokens（docs/08 §3：机器可读 token 流） ---- */
+/* ---- tokens (docs/08 §3: machine-readable token stream) ---- */
 
 static int cmd_tokens(int argc, char **argv, const Opts *o, SourceSet *sources) {
     const char *file = NULL;
@@ -1133,20 +1133,20 @@ static int cmd_tokens(int argc, char **argv, const Opts *o, SourceSet *sources) 
         if (strcmp(a, "--json") == 0) { json_mode = 1; continue; }
         if (a[0] == '-' && a[1] != '\0') {
             char msg[256];
-            snprintf(msg, sizeof msg, "未知选项 “%s”", a);
-            emit_cli_error(SIU_E0701, msg, "tokens 只支持 --json", "tokens", o, sources);
+            snprintf(msg, sizeof msg, "Unknown option '%s'", a);
+            emit_cli_error(SIU_E0701, msg, "tokens supports only --json", "tokens", o, sources);
             return EXIT_USAGE;
         }
         if (file != NULL) {
-            emit_cli_error(SIU_E0701, "tokens 只接受一个输入文件",
-                           "写成 siu tokens a.siu [--json]", "tokens", o, sources);
+            emit_cli_error(SIU_E0701, "tokens accepts exactly one input file",
+                           "write siu tokens a.siu [--json]", "tokens", o, sources);
             return EXIT_USAGE;
         }
         file = a;
     }
     if (file == NULL) {
-        emit_cli_error(SIU_E0702, "tokens 缺少参数 “源文件”",
-                       "写成 siu tokens hello.siu [--json]", "tokens", o, sources);
+        emit_cli_error(SIU_E0702, "tokens is missing the 'source file' argument",
+                       "write siu tokens hello.siu [--json]", "tokens", o, sources);
         return EXIT_USAGE;
     }
     return siu_cmd_tokens(file, json_mode, sources);
@@ -1154,12 +1154,12 @@ static int cmd_tokens(int argc, char **argv, const Opts *o, SourceSet *sources) 
 
 /* ---- main ---- */
 
-/* 列出全部顶层子命令（用于未知子命令时的“最相近”建议）。 */
+/* List every top-level subcommand (used for the closest-match suggestion on an unknown subcommand). */
 static const char *kSubcommands[] = {
     "run", "build", "check", "tokens", "stdlib", "explain", "version", "help", NULL
 };
 
-/* 极简编辑距离（仅用于给未知子命令找“最相近”候选；上限 3 提前退出）。 */
+/* Minimal edit distance (only to find the closest candidate for an unknown subcommand; stops early above 3). */
 static int cli_edit_distance(const char *a, const char *b) {
     size_t la = strlen(a), lb = strlen(b);
     if (la > 20 || lb > 20) return 99;
@@ -1179,7 +1179,7 @@ static int cli_edit_distance(const char *a, const char *b) {
     return prev[lb];
 }
 
-/* 在 kSubcommands 里找与 input 最相近的；距离 <= 2 才返回，否则 NULL。 */
+/* Find the entry in kSubcommands closest to input; returns NULL unless the distance is <= 2. */
 static const char *cli_nearest_subcommand(const char *input) {
     const char *best = NULL;
     int best_d = 99;
@@ -1206,7 +1206,7 @@ int main(int argc, char **argv) {
 
     sources = ss_new();
     if (sources == NULL) {
-        fprintf(stderr, "siu: 内存不足，无法初始化\n");
+        fprintf(stderr, "siu: out of memory; cannot initialize\n");
         return EXIT_RUNTIME;
     }
 
@@ -1229,20 +1229,20 @@ int main(int argc, char **argv) {
         code = cmd_tokens(argc, argv, &o, sources);
     } else if (is_option(argv[1])) {
         char msg[256];
-        snprintf(msg, sizeof(msg), "未知选项 “%s”（它不是子命令）", argv[1]);
-        emit_cli_error(SIU_E0701, msg, "用 siu help 查看全部子命令", NULL, &o, sources);
+        snprintf(msg, sizeof(msg), "Unknown option '%s' (that is not a subcommand)", argv[1]);
+        emit_cli_error(SIU_E0701, msg, "see siu help for every subcommand", NULL, &o, sources);
         print_usage(stderr);
         code = EXIT_USAGE;
     } else {
         char msg[256];
         char helpbuf[256];
         const char *suggest = cli_nearest_subcommand(argv[1]);
-        snprintf(msg, sizeof(msg), "未知子命令 “%s”", argv[1]);
+        snprintf(msg, sizeof(msg), "Unknown subcommand '%s'", argv[1]);
         if (suggest != NULL) {
             snprintf(helpbuf, sizeof(helpbuf),
-                     "是不是想写 “siu %s”？可用子命令：run build check tokens stdlib explain version help", suggest);
+                     "did you mean 'siu %s'? available subcommands: run build check tokens stdlib explain version help", suggest);
         } else {
-            snprintf(helpbuf, sizeof(helpbuf), "可用子命令：run build check tokens stdlib explain version help");
+            snprintf(helpbuf, sizeof(helpbuf), "available subcommands: run build check tokens stdlib explain version help");
         }
         emit_cli_error(SIU_E0704, msg, helpbuf, NULL, &o, sources);
         code = EXIT_USAGE;

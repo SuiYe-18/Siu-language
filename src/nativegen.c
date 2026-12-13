@@ -138,13 +138,13 @@ enum {
 typedef struct { unsigned char *p; size_t len, cap; } Buf;
 
 /* runtime error messages written to stderr by raise helpers (UTF-8, no NUL needed) */
-static const char g_emsg_type[] = "error[SIU-E0501]: 运算符类型不匹配\n";
-static const char g_emsg_div0[] = "error[SIU-E0502]: 除数为零\n";
-static const char g_emsg_b64[] = "error[SIU-E0515]: base64 非法输入\n";
-static const char g_emsg_iso_neg[] = "error[SIU-E0515]: time.iso 的毫秒参数不能为负数，实际是 %lld\n";
-static const char g_emsg_abs[] = "error[SIU-E0604]: 路径 “%s” 不可用：错误码 %lu\n";
-static const char g_emsg_rand_int[] = "error[SIU-E0515]: rand.int 需要 lo < hi，实际 lo=%lld, hi=%lld\n";
-static const char g_emsg_rand_choice[] = "error[SIU-E0515]: rand.choice 不能作用于空列表\n";
+static const char g_emsg_type[] = "error[SIU-E0501]: operand type mismatch\n";
+static const char g_emsg_div0[] = "error[SIU-E0502]: division by zero\n";
+static const char g_emsg_b64[] = "error[SIU-E0515]: invalid base64 input\n";
+static const char g_emsg_iso_neg[] = "error[SIU-E0515]: the millisecond argument of time.iso cannot be negative, got %lld\n";
+static const char g_emsg_abs[] = "error[SIU-E0604]: path '%s' is unusable: error code %lu\n";
+static const char g_emsg_rand_int[] = "error[SIU-E0515]: rand.int requires lo < hi, got lo=%lld, hi=%lld\n";
+static const char g_emsg_rand_choice[] = "error[SIU-E0515]: rand.choice cannot be applied to an empty list\n";
 static void bgrow(Buf *b){ if(b->len+128>b->cap){ b->cap=b->cap?b->cap*2:512; b->p=realloc(b->p,b->cap);} }
 static void b8(Buf *b,unsigned v){ bgrow(b); b->p[b->len++]=(unsigned char)v; }
 static void b16(Buf *b,unsigned v){ b8(b,v&255); b8(b,(v>>8)&255); }
@@ -172,13 +172,13 @@ typedef struct {
     DiagList *diags; bool fail;
     struct { const char *name; int slot; } *loc; int nloc, cloc;
     int *marks; int nmarks, cmarks;
-    /* 槽所有权追踪（解释器式回收）：vown[slot]=1 表示该槽当前装着本帧新分配、
-     * 且没有被别名/容器/返回值接走的标量 V，覆盖时可以把旧值还回空闲链表。 */
+    /* Slot ownership tracking (interpreter-style reclamation): vown[slot]=1 means the slot currently holds a scalar V
+     * newly allocated by this frame that has not been taken by an alias, container or return value, so overwriting it hands the old value back to the free list. */
     unsigned char vown[128];
-    int maxnloc;   /* 本函数生成过程中 nloc 的峰值（决定真实栈帧大小） */
-    int vyfresh;   /* 刚刚生成的表达式结果是否是新建的托管 V */
-    int vnosave;   /* 1=结果只被消费（算术/比较/条件），0=可能被保存 */
-    int gflag_off; /* .data 里 64B：每个全局槽是否曾被函数读到（读到就永久放弃回收） */
+    int maxnloc;   /* peak of nloc while generating this function (drives the real frame size) */
+    int vyfresh;   /* whether the value just produced is a freshly allocated managed V */
+    int vnosave;   /* 1 = the result is only consumed (arithmetic/comparison/condition), 0 = it may be saved */
+    int gflag_off; /* 64B in .data: whether each global slot was ever read by a function (once read, reclamation is abandoned for good) */
     /* loop break/continue backpatch stacks: each entry is a disp_pos of an E9 rel32 */
     int *brk; int nbrk, cbrk;
     int *cnt; int ncnt, ccnt;
@@ -191,15 +191,15 @@ typedef struct {
      * so user fns can reach it by name. The VM reaches the same storage through
      * a closure upvalue on the main frame; behaviour is identical. */
     int in_main;
-    int re_used;               /* 程序引用 re.* 时置 1：只有这时才把引擎块放进 .text */
-    int re_tbl_off;            /* .data 里 12*8 字节 api 表偏移 */
-    int re_base;               /* 引擎块在 .text 中的起始偏移 */
-    int vbump_off, vend_off;   /* .data 里 slab 分配器的 bump / end 指针（各 8B） */
-    int vfree_off;             /* .data 里已归还的 32B V 槽空闲链表头（8B，0=空） */
+    int re_used;               /* set to 1 when the program references re.*: only then is the engine block appended to .text */
+    int re_tbl_off;            /* offset of the 12*8 byte api table in .data */
+    int re_base;               /* start offset of the engine block inside .text */
+    int vbump_off, vend_off;   /* .data: bump / end pointers of the slab allocator (8B each) */
+    int vfree_off;             /* .data: head of the free list of returned 32B V slots (8B, 0 = empty) */
     const char **gnames; int *goffs; int nglb, cglb;
 } G;
 
-/* re 引擎发射助手（定义在后面；c_mod_call 里要用 lea rcx=api 表） */
+/* re engine emission helpers (defined further down; c_mod_call needs lea rcx=api table) */
 static void lea_rcx_dataoff(G *g,int off);
 
 static void derr(G *g,Node *n,const char *msg){
@@ -237,7 +237,7 @@ static void scope_pop(G *g){ g->nloc=g->marks[--g->nmarks]; }
 static int  scope_add(G *g,const char *name){
     if(g->nloc>=g->cloc){ g->cloc=g->cloc?g->cloc*2:16; g->loc=realloc(g->loc,sizeof(g->loc[0])*(size_t)g->cloc);}
     g->loc[g->nloc].name=name; g->loc[g->nloc].slot=g->nloc;
-    if(g->nloc<128) g->vown[g->nloc]=0;   /* 新槽：内容不可信，不参与回收 */
+    if(g->nloc<128) g->vown[g->nloc]=0;   /* new slot: contents are untrusted, so it takes no part in reclamation */
     int slot=g->nloc++;
     if(g->nloc>g->maxnloc) g->maxnloc=g->nloc;
     return slot;
@@ -553,8 +553,8 @@ static int emit_lambda(G *g, Node *lam){
     for(int p=0;p<np;p++) scope_add(g,lam->items[p]->name);
     int saved_maxnloc=g->maxnloc; g->maxnloc=g->nloc;
     b8(&g->text,0x55); b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xE5);
-    /* 帧大小只能等函数体全部生成完才知道（局部变量和临时槽都在里面分配），
-     * 这里先占位一个足够大的空间，函数体生成完再回填真实值。 */
+    /* The frame size is only known once the whole body has been generated (locals and temporaries are allocated inside it),
+     * so reserve a generous placeholder here and backfill the real value when the body is done. */
     b8(&g->text,0x48);b8(&g->text,0x81);b8(&g->text,0xEC);
     int frame_pos=(int)g->text.len; b32(&g->text,0x200);
     spill_param(g,0,g->env_slot);               /* rcx=env → env_slot */
@@ -571,7 +571,7 @@ static int emit_lambda(G *g, Node *lam){
     scope_pop(g);
     emit_nil(g);
     epilogue(g);
-    /* 回填真实帧大小：按生成过程中 nloc 的峰值算，16 对齐，最小 0x20 */
+    /* Backfill the real frame size: computed from the peak of nloc during generation, 16-aligned, minimum 0x20 */
     {
         int real=(int)align_up((size_t)(8*(size_t)g->maxnloc),16);
         if(real<0x20) real=0x20;
@@ -615,13 +615,13 @@ static void c_expr(G *g,Node *e){
         } else {
             derr(g,e,"native(M2): literal kind unsupported");
         }
-        if(e->lit.type!=V_NIL) g->vyfresh=1;   /* int/float/bool/str 字面量都会新分配一个 V */
+        if(e->lit.type!=V_NIL) g->vyfresh=1;   /* int/float/bool/str literals each allocate a fresh V */
         return;
     }
     case N_IDENT:{
         if(e->sym_kind==SYM_UPVAL && g->env_slot>=0){
             int ui=e->sym_index;
-            if(ui>=0 && ui<64){   /* 函数读到了这个全局：放弃它的回收权 */
+            if(ui>=0 && ui<64){   /* a function read this global: abandon its right to reclaim */
                 b8(&g->text,0xC6);b8(&g->text,0x05); rip_ref32(g,5,g->gflag_off+ui); b8(&g->text,0x01);
             }
             load_local(g,g->env_slot);                 /* rax = env array */
@@ -633,7 +633,7 @@ static void c_expr(G *g,Node *e){
         if(sl<0){
             int gl=glb_find(g,e->name);
             if(gl<0){ derr(g,e,"undefined name (M2: no globals/closure capture)"); return; }
-            if(gl<64 && !g->vnosave){   /* 值可能被别名/容器接走：放弃它的回收权 */
+            if(gl<64 && !g->vnosave){   /* the value may be taken by an alias or container: abandon its right to reclaim */
                 b8(&g->text,0xC6);b8(&g->text,0x05); rip_ref32(g,5,g->gflag_off+gl); b8(&g->text,0x01);
             }
             lea_rax_data(g,g->goffs[gl]);
@@ -645,13 +645,13 @@ static void c_expr(G *g,Node *e){
         if(g->cur_fn && sl < g->cur_fn->nlocals && g->cur_fn->boxed && g->cur_fn->boxed[sl]){
             b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x00); /* rax=[rax] */
         } else if(!g->vnosave && sl>=0 && sl<128){
-            /* 这个槽的值可能被别名/容器/返回值接走，放弃它的所有权 */
+            /* The value in this slot may be taken by an alias, container or return value, so give up its ownership */
             g->vown[sl]=0;
         }
         return;
     }
     case N_UNARY:{
-        int svs=g->vnosave; g->vnosave=1;   /* 操作数只被消费 */
+        int svs=g->vnosave; g->vnosave=1;   /* the operand is only consumed */
         if(e->op==TK_MINUS){
             c_expr(g,e->a);
             b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
@@ -668,7 +668,7 @@ static void c_expr(G *g,Node *e){
         return;
     }
     case N_BINARY:{
-        int svs=g->vnosave; g->vnosave=1;   /* 左右操作数只被消费 */
+        int svs=g->vnosave; g->vnosave=1;   /* both operands are only consumed */
         TokenKind op=e->op;
         if(op==TK_AND||op==TK_OR){
             /* Mirrors compiler.c:596-615 exactly: eval a, CHECK_BOOL, then
@@ -701,7 +701,7 @@ static void c_expr(G *g,Node *e){
          * locals; pop the scope after codegen. */
         int sc=scope_add(g,"~binL");
         c_expr(g,e->a);
-        int fl=g->vyfresh;                /* 左操作数是新建的临时值？ */
+        int fl=g->vyfresh;                /* is the left operand a freshly built temporary? */
         store_local(g,sc);
         int sc2=scope_add(g,"~binR");
         c_expr(g,e->b);
@@ -727,8 +727,8 @@ static void c_expr(G *g,Node *e){
         case TK_GE: call_rt(g,RT_CMPGE); break;
         default: derr(g,e,"native(M2): binary op unsupported"); return;
         }
-        if(fl||fr){                      /* 只有本次运算用到的临时操作数才归还 */
-            b8(&g->text,0x50);                                      /* push 结果 */
+        if(fl||fr){                      /* release only the temporary operands this operation actually used */
+            b8(&g->text,0x50);                                      /* push the result */
             if(fl){
                 load_local(g,sc);
                 b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
@@ -739,7 +739,7 @@ static void c_expr(G *g,Node *e){
                 b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
                 call_rt(g,RT_VREL);
             }
-            b8(&g->text,0x58);                                      /* pop 结果 → rax */
+            b8(&g->text,0x58);                                      /* pop the result into rax */
         }
         g->vnosave=svs; g->vyfresh=1;
         return;
@@ -768,7 +768,7 @@ static void c_expr(G *g,Node *e){
             return;
         }
         if(e->a&&e->a->kind==N_IDENT&&strcmp(e->a->name,"print")==0){
-            /* 与 println 同构，只是末尾不补换行（VM stdlib.c do_print 语义）。 */
+            /* Same shape as println, just without the trailing newline (VM stdlib.c do_print semantics). */
             int n=e->nitems;
             for(int i=0;i<n;i++){
                 if(i>0){
@@ -903,7 +903,7 @@ static void c_expr(G *g,Node *e){
         b8(&g->text,0x58);                      /* rax=obj */
         b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1); /* rcx=obj */
         call_rt(g,RT_IDX_GET);
-        /* 取到的是容器内部的元素，不是新对象：不能被当成"本帧新分配"的槽回收 */
+        /* What we fetched is an element inside the container, not a new object: it must not be reclaimed as a slot allocated by this frame */
         g->vyfresh=0;
         return;
     }
@@ -921,7 +921,7 @@ static void c_expr(G *g,Node *e){
         b8(&g->text,0x58);                      /* rax=obj */
         b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1); /* rcx=obj */
         call_rt(g,RT_IDX_GET);
-        /* map 的成员同样是容器内部值，不算本帧新建 */
+        /* A map member is likewise a container-internal value, not something this frame created */
         g->vyfresh=0;
         return;
     }
@@ -1037,8 +1037,8 @@ static void c_for(G *g,Node *s){
     if(slot_i>=0 && slot_i<128) g->vown[slot_i]=(unsigned char)(g->vyfresh?1:0);
     int bs=g->nbrk, cs=g->ncnt;
     g->loop_depth++;
-    /* end 只求值一次（VM 里 range 也是先建好上界再进循环），存进 scratch 槽，
-     * 否则字面量上界每轮都会新分配一个 V。 */
+    /* Evaluate end only once (the VM also builds the upper bound before entering the loop) and keep it in a scratch slot;
+     * otherwise a literal upper bound allocates a fresh V every iteration. */
     int se=scope_add(g,"~frE");
     c_expr(g,it->items[1]); store_local(g,se);
     /* condition: i < end -> BOOL in rax */
@@ -1056,7 +1056,7 @@ static void c_for(G *g,Node *s){
     int jz=jcc_rel(g,0x84);
     c_block(g,s->b);
     int cont_off=(int)g->text.len;                           /* continue target */
-    /* i = i + 1：两个操作数各占一个 scratch 槽，运算完把字面量 1 和旧 i 还回池子 */
+    /* i = i + 1: each operand takes one scratch slot; after the operation the literal 1 and the old i go back to the pool */
     int sa=scope_add(g,"~frA");
     int sb=scope_add(g,"~frB");
     load_local(g,slot_i);
@@ -1075,7 +1075,7 @@ static void c_for(G *g,Node *s){
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC2); /* rdx = 1 */
     call_rt(g,RT_ADD);
     g->nloc-=2;
-    b8(&g->text,0x50);                                       /* push 结果 */
+    b8(&g->text,0x50);                                       /* push the result */
     if(slot_i>=0 && slot_i<128 && g->vown[slot_i]){
         load_local(g,sa);
         b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
@@ -1084,7 +1084,7 @@ static void c_for(G *g,Node *s){
     load_local(g,sb);
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
     call_rt(g,RT_VREL);
-    b8(&g->text,0x58);                                       /* pop 结果 → rax */
+    b8(&g->text,0x58);                                       /* pop the result into rax */
     store_local(g,slot_i);
     if(slot_i>=0 && slot_i<128) g->vown[slot_i]=1;
     emit_jmp_to(g,ls);
@@ -1099,8 +1099,8 @@ static void c_for(G *g,Node *s){
 
 static void cond_test(G *g,int vrel){
     if(vrel){
-        /* 条件是本次新建的 BOOL V：判完就把它还回空闲链表 */
-        b8(&g->text,0x50);                                  /* push 条件 V* */
+        /* The condition is a freshly created BOOL V: hand it back to the free list once tested */
+        b8(&g->text,0x50);                                  /* push the condition V* */
         b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
         call_rt(g,RT_TRUTHY);                               /* rax=0/1 */
         b8(&g->text,0x50);                                  /* push 0/1 */
@@ -1229,9 +1229,9 @@ static void c_mod_call(G *g,Node *e){
         else if(!strcmp(fn,"list_dir")){ if(n!=1) goto bad; L1(); rt=RT_FS_LIST_DIR; }
         else goto bad;
     } else if(!strcmp(mmod,"io")){
-        /* io.write(...values) / io.writeln(...values): 与全局 print/println 同构。
-         * 逐参数 RT_PRINT(printf("%s"))，参数之间插一个空格，writeln 末尾补换行。
-         * 复用既有 RT，不新增运行时子程序，也不需要新增导入。 */
+        /* io.write(...values) / io.writeln(...values): same shape as the global print/println.
+         * Each argument goes through RT_PRINT(printf("%s")), arguments are separated by one space, and writeln adds a trailing newline.
+         * Reuses the existing RT helpers: no new runtime subroutine and no new import. */
         if(!strcmp(fn,"write")||!strcmp(fn,"writeln")){
             int nl=!strcmp(fn,"writeln");
             for(int ji=0; ji<n; ji++){
@@ -1268,8 +1268,8 @@ static void c_mod_call(G *g,Node *e){
          * never dispatches to rt_off=0 (jump-to-0). Implement in a later slice. */
         else goto bad;
     } else if(!strcmp(mmod,"re")){
-        /* re.* ：参数照常求值，但入口第 1 个参数是 api 表（rcx），
-         * 所以先把实参落到栈上，再一次性装 rdx/r8(/r9)，最后 lea rcx=表。 */
+        /* re.* : arguments evaluate as usual, but the first argument at the entry is the api table (rcx),
+         * so spill the arguments onto the stack first, load rdx/r8(/r9) in one go, then lea rcx=table. */
         #define RE2() do{ \
             b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x10);            /* sub rsp,16 */ \
             c_expr(g,e->items[0]); \
@@ -1428,13 +1428,13 @@ static void c_stmt(G *g,Node *s){
         if(s->a->sym_kind==SYM_UPVAL && g->env_slot>=0){
             int ui=s->a->sym_index;
             b8(&g->text,0x50);                          /* push new V* */
-            /* env cell 覆盖：没被函数读过就把旧值还回空闲链表（与全局槽同一套 gflag） */
+            /* env cell overwrite: when no function ever read it, hand the old value back to the free list (same gflag scheme as global slots) */
             if(ui>=0 && ui<64){
                 b8(&g->text,0x80);b8(&g->text,0x3D); rip_ref32(g,5,g->gflag_off+ui); b8(&g->text,0x00); /* cmp byte[flag],0 */
-                int j_uk=jcc_rel(g,0x85);               /* jne 跳过回收 */
+                int j_uk=jcc_rel(g,0x85);               /* jne skips reclamation */
                 load_local(g,g->env_slot);
                 b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x40); b8(&g->text,(unsigned char)(ui*8)); /* rax=cell */
-                b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x08); /* rcx=旧值 */
+                b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x08); /* rcx=old value */
                 call_rt(g,RT_VREL);
                 patch_here(g,j_uk);
             }
@@ -1447,16 +1447,16 @@ static void c_stmt(G *g,Node *s){
             if(sl<0){
                 int gl=glb_find(g,s->a->name);
                 if(gl<0){ derr(g,s->a,"assign to undeclared name (M2: no globals)"); return; }
-                /* 全局槽覆盖：只要没有函数从 env 读到过它，就把旧值还回空闲链表 */
+                /* Global slot overwrite: unless a function read it through env, hand the old value back to the free list */
                 if(gl<64){
-                    b8(&g->text,0x50);                                      /* push 新值 */
+                    b8(&g->text,0x50);                                      /* push the new value */
                     b8(&g->text,0x80);b8(&g->text,0x3D); rip_ref32(g,5,g->gflag_off+gl); b8(&g->text,0x00); /* cmp byte[flag],0 */
-                    int j_gk=jcc_rel(g,0x85);                               /* jne 跳过回收 */
+                    int j_gk=jcc_rel(g,0x85);                               /* jne skips reclamation */
                     lea_rax_data(g,g->goffs[gl]);
-                    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x08);  /* rcx=旧值 */
+                    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x08);  /* rcx=old value */
                     call_rt(g,RT_VREL);
                     patch_here(g,j_gk);
-                    b8(&g->text,0x58);                                      /* pop 新值 → rax */
+                    b8(&g->text,0x58);                                      /* pop the new value into rax */
                 }
                 b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);  /* rcx=V* */
                 lea_rax_data(g,g->goffs[gl]);
@@ -1469,14 +1469,14 @@ static void c_stmt(G *g,Node *s){
                 b8(&g->text,0x59);                          /* pop rcx=new V* */
                 b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x08); /* [rax]=rcx */
             } else {
-                /* 解释器式回收：这个槽上一轮的值是本帧新分配、且没被接走的标量 V，
-                 * 覆盖前把它还回空闲链表（VREL 内部用魔数校验，非托管值一律跳过）。 */
+                /* Interpreter-style reclamation: the value this slot held in the previous iteration is a scalar V this frame allocated
+                 * and that nothing took over, so hand it back to the free list before overwriting (VREL checks the magic number and skips unmanaged values). */
                 if(sl>=0 && sl<128 && g->vown[sl]){
-                    b8(&g->text,0x50);                                  /* push 新值 */
-                    load_local(g,sl);                                   /* rax=旧值 */
-                    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1); /* rcx=旧值 */
+                    b8(&g->text,0x50);                                  /* push the new value */
+                    load_local(g,sl);                                   /* rax=old value */
+                    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1); /* rcx=old value */
                     call_rt(g,RT_VREL);
-                    b8(&g->text,0x58);                                  /* pop 新值 → rax */
+                    b8(&g->text,0x58);                                  /* pop the new value into rax */
                 }
                 store_local(g,sl);
                 if(sl>=0 && sl<128) g->vown[sl]=(unsigned char)(g->vyfresh?1:0);
@@ -1526,7 +1526,7 @@ static void c_stmt(G *g,Node *s){
         const char *mod = alias;
         if(s->a&&s->a->kind==N_LITERAL&&s->a->lit.as.s&&s->a->lit.as.s->data)
             mod = s->a->lit.as.s->data;
-        for(int i=0;i<g->nimp;i++) if(!strcmp(g->imp[i].alias,alias)) return; /* 已由预扫描登记 */
+        for(int i=0;i<g->nimp;i++) if(!strcmp(g->imp[i].alias,alias)) return; /* already registered by the pre-scan */
         if(g->nimp<16){ g->imp[g->nimp].alias=alias; g->imp[g->nimp].mod=mod; g->nimp++; }
         return;
     }
@@ -1550,8 +1550,8 @@ static void c_stmt(G *g,Node *s){
 /* ======================== hand-emitted runtime helpers ======================== */
 
 /* mov [rcx+disp64], imm0 */
-/* 托管 V 的标记：只有 [24] == 该魔数的 32B 槽才允许归还。
- * 静态字面量在 .data 里（[24]=0），list/map 的 [24] 是容量，都会被拒绝归还。 */
+/* Mark of a managed V: only a 32B slot whose [24] equals this magic may be returned.
+ * Static literals live in .data with [24]=0, and [24] of list/map is the capacity, so both are rejected. */
 #define V_OWNED_MAGIC 0xDEADBEEFu
 
 static void store0_off(G *g,int disp){
@@ -1561,15 +1561,15 @@ static void store_magic_off(G *g,int disp){
     b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x40);b8(&g->text,(unsigned char)disp); b32(&g->text,V_OWNED_MAGIC);
 }
 
-/* RT_VALLOC() -> rax = 32B V 槽（未初始化，调用方自己写 tag/payload/len/cap）。
- * slab 分配器：bump 指针在 .data 里，满了就 malloc 一整块 1MB 再从中切片。
- * 目的是把每个 V 的 malloc(32) 换成"指针递增 + cmp"。V 仍然不做回收
- * （运行时没有 GC），但省掉每次 malloc 的头开销和碎片。
- * .data 布局：[vbump_off]=8B bump（0=未初始化），[vend_off]=8B end。 */
+/* RT_VALLOC() -> rax = a 32B V slot (uninitialized; the caller writes tag/payload/len/cap itself).
+ * Slab allocator: the bump pointer lives in .data; when it is exhausted, malloc one 1MB block and slice from it.
+ * The goal is to replace every malloc(32) per V with "increment a pointer + cmp". Values are still never reclaimed
+ * (there is no run-time GC), but the per-allocation malloc header overhead and fragmentation go away.
+ * .data layout: [vbump_off]=8B bump (0 = uninitialized), [vend_off]=8B end. */
 static void emit_valloc(G *g){
     g->rt_off[RT_VALLOC]=(int)g->text.len;
     prologue(g);
-    /* 先取已归还的槽；空闲链表为空再走 bump */
+    /* Take a returned slot first; only when the free list is empty fall back to bump */
     b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x05); rip_ref32(g,5,g->vfree_off); /* rax=&vfree */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x08);              /* rcx=[vfree] */
     b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC9);              /* test rcx,rcx */
@@ -1590,7 +1590,7 @@ static void emit_valloc(G *g){
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x10);              /* [bump]=rdx */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC8);              /* rax=rcx */
     epilogue(g);
-    /* slab：malloc 1MB，bump=blk+32，end=blk+1MB，返回 blk */
+    /* Slab: malloc 1MB, bump=blk+32, end=blk+1MB, return blk */
     patch_here(g,j_empty);
     patch_here(g,j_full);
     b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,0x100000);
@@ -1606,7 +1606,7 @@ static void emit_valloc(G *g){
     b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x0D); rip_ref32(g,5,g->vbump_off); /* rcx=&bump */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x11);              /* [bump]=rdx */
     epilogue(g);
-    /* 兜底：1MB 分配失败就退回单次 malloc(32) */
+    /* Fallback: when the 1MB allocation fails, fall back to a single malloc(32) */
     patch_here(g,j_oom);
     b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,32);
     call_iat(g,IAT_MALLOC);
@@ -1619,7 +1619,7 @@ static void emit_vrel(G *g){
     int j_null=jcc_rel(g,0x84);                                         /* je out */
     b8(&g->text,0x48);b8(&g->text,0x81);b8(&g->text,0x79);b8(&g->text,0x18); b32(&g->text,V_OWNED_MAGIC); /* cmp qword[rcx+18],magic */
     int j_skip=jcc_rel(g,0x85);                                         /* jne out */
-    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x41);b8(&g->text,0x18); b32(&g->text,0); /* [rcx+18]=0 防二次归还 */
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x41);b8(&g->text,0x18); b32(&g->text,0); /* [rcx+18]=0 prevents a double return */
     b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x05); rip_ref32(g,5,g->vfree_off); /* rax=&vfree */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x10);              /* rdx=[vfree] */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x51);b8(&g->text,0x08); /* [rcx+8]=rdx */
@@ -1684,7 +1684,7 @@ static void emit_rt_str_new(G *g){
     /* save buf on stack (above shadow space) */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xF8); /* mov [rbp-8],rax buf */
     /* build V */
-    call_rt(g,RT_VALLOC);                                     /* rax=V（32B 槽，未初始化） */
+    call_rt(g,RT_VALLOC);                                     /* rax=V (32B slot, uninitialized) */
     b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x00); b32(&g->text,3);
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF8); /* mov rcx,[rbp-8] */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x48);b8(&g->text,0x08); /* [rax+8]=rcx */
@@ -1694,8 +1694,8 @@ static void emit_rt_str_new(G *g){
     epilogue(g);
 }
 
-/* io.read_line(): _read(fd=0) 逐字节，遇 '\n' 停（不计入），去尾部 '\r'；
- * EOF 且 0 字节 -> nil；否则 STR。对应 mod_io.c:40-78。 */
+/* io.read_line(): _read(fd=0) byte by byte, stops at '\n' (which is not included) and strips a trailing '\n';
+ * EOF with 0 bytes -> nil; otherwise STR. Mirrors mod_io.c:40-78. */
 static void emit_rt_io_read_line(G *g){
     g->rt_off[RT_IO_READ_LINE]=(int)g->text.len;
     prologue(g);
@@ -1722,7 +1722,7 @@ static void emit_rt_io_read_line(G *g){
     patch_here(g,j_eof);
     b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x45);b8(&g->text,0xE8); b32(&g->text,1); /* eof=1 */
     patch_here(g,j_done);
-    /* 去尾部 '\r' */
+    /* Strip the trailing '\r' */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF0); /* rcx=len */
     b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC9); /* test rcx,rcx */
     int j_norh=jcc_rel(g,0x84); /* je build */
@@ -1732,7 +1732,7 @@ static void emit_rt_io_read_line(G *g){
     int j_nocr=jcc_rel(g,0x85); /* jne build */
     b8(&g->text,0x48);b8(&g->text,0xFF);b8(&g->text,0x4D);b8(&g->text,0xF0); /* dec len */
     patch_here(g,j_norh); patch_here(g,j_nocr);
-    /* len==0 且 eof -> nil；否则 STR */
+    /* len==0 and eof -> nil; otherwise STR */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF0);
     b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC9);
     int j_str=jcc_rel(g,0x85); /* jne make_str */
@@ -1749,10 +1749,10 @@ static void emit_rt_io_read_line(G *g){
     epilogue(g);
 }
 
-/* io.read_all(): _read 循环填 64KB 缓冲直到 EOF；返回 STR（空输入 -> ""）。
- * 已知上限 64KB（与 os.run 同类的固定缓冲），VM 侧无上限。 */
-/* io.read_all(): _read 循环 + realloc 动态扩容，直到 EOF；返回 STR（空输入 -> ""）。
- * 与 VM 的 StrBuf 无上限行为对齐，不再是 64KB 固定缓冲。 */
+/* io.read_all(): a _read loop fills a 64KB buffer until EOF; returns STR (empty input -> "").
+ * Known limit of 64KB (a fixed buffer of the kind used by os.run), while the VM side has no limit. */
+/* io.read_all(): a _read loop with realloc growth until EOF; returns STR (empty input -> "").
+ * Aligned with the VM's unbounded StrBuf behaviour; no longer a fixed 64KB buffer. */
 static void emit_rt_io_read_all(G *g){
     g->rt_off[RT_IO_READ_ALL]=(int)g->text.len;
     prologue(g);
@@ -1773,7 +1773,7 @@ static void emit_rt_io_read_all(G *g){
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xE8); /* rdx=newcap */
     call_iat(g,IAT_REALLOC);
     b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0); /* test rax,rax */
-    int j_oom=jcc_rel(g,0x84); /* jz done (OOM: 保留旧 buf 与已有内容) */
+    int j_oom=jcc_rel(g,0x84); /* jz done (OOM: keep the old buf and its contents) */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xF8); /* buf=rax */
     patch_here(g,j_room);
     b8(&g->text,0x4C);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xE8); /* r8=cap */
@@ -1794,7 +1794,7 @@ static void emit_rt_io_read_all(G *g){
 }
 
 /* type(x) -> str。native V tag：0=int 1=float 2=bool 3=str 4=list 5=map 6=fn 7=nil。
- * 名字与 VM 的 vtype_name(value.c:355) 逐一对应。 */
+ * Names correspond one to one with vtype_name in the VM (value.c:355). */
 static void emit_rt_type(G *g){
     g->rt_off[RT_TYPE]=(int)g->text.len;
     static const char *nm[8]={"int","float","bool","str","list","map","fn","nil"};
@@ -1808,7 +1808,7 @@ static void emit_rt_type(G *g){
         b8(&g->text,0x83);b8(&g->text,0xF8);b8(&g->text,(unsigned char)t); /* cmp eax,t */
         js[t]=jcc_rel(g,0x84); /* je branch_t */
     }
-    int jdef=emit_jmp_placeholder(g); /* 未知 tag -> nil 分支 */
+    int jdef=emit_jmp_placeholder(g); /* unknown tag -> nil branch */
     int lab7=0, ends[8];
     for(int t=0;t<8;t++){
         int lab=(int)g->text.len;
@@ -1825,12 +1825,12 @@ static void emit_rt_type(G *g){
     epilogue(g);
 }
 
-/* env.args() -> list<str>。取 GetCommandLineW，跳过程序名，按 Windows 引号规则切分，
- * 每个 token 用 WideCharToMultiByte(CP_UTF8) 转 UTF-8 后造 STR，push 进 list。
- * VM 侧 argv 来自 vm_argv（不含脚本名），语义对齐。 */
+/* env.args() -> list<str>. Take GetCommandLineW, skip the program name, split by Windows quoting rules,
+ * then convert each token to UTF-8 with WideCharToMultiByte(CP_UTF8) to build a STR and push it into the list.
+ * On the VM side argv comes from vm_argv (excluding the script name), so the semantics line up. */
 static void emit_rt_env_args(G *g){
     g->rt_off[RT_ENV_ARGS]=(int)g->text.len;
-    /* 0x80 帧：W2M 是 8 参数调用，[rsp+0x20..0x38] 四个栈槽。 */
+    /* 0x80 frame: W2M is an 8-argument call, with four stack slots at [rsp+0x20..0x38]. */
     b8(&g->text,0x55);
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xE5);
     b8(&g->text,0x48);b8(&g->text,0x81);b8(&g->text,0xEC); b32(&g->text,0x80);
@@ -1838,7 +1838,7 @@ static void emit_rt_env_args(G *g){
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xF8); /* [rbp-8]=list */
     call_iat(g,IAT_GETCMDLW);
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xF0); /* [rbp-0x10]=cmd */
-    /* ---- 跳过程序名 ---- */
+    /* ---- Skip the program name ---- */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xF0); /* rax=cmd */
     b8(&g->text,0x80);b8(&g->text,0x38);b8(&g->text,0x22);                   /* cmp byte[rax],'"' */
     int j_unq=jcc_rel(g,0x85);
@@ -1868,7 +1868,7 @@ static void emit_rt_env_args(G *g){
     patch_here(g,j_qe);
     patch_dp(g,j_qdone,PD);
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xF0); /* p=rax */
-    /* ---- 主循环 ---- */
+    /* ---- Main loop ---- */
     int loop=(int)g->text.len;
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xF0); /* rax=p */
     int sp=(int)g->text.len;
@@ -1882,7 +1882,7 @@ static void emit_rt_env_args(G *g){
     patch_here(g,js_s); patch_here(g,js_t);
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC0);b8(&g->text,0x02);
     int j_spb=emit_jmp_placeholder(g); patch_dp(g,j_spb,sp);
-    /* ---- token 起点 ---- */
+    /* ---- token start ---- */
     patch_here(g,j_tok);
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xF0); /* p=rax */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xE8); /* wstart=rax */
@@ -1890,7 +1890,7 @@ static void emit_rt_env_args(G *g){
     b8(&g->text,0x80);b8(&g->text,0x38);b8(&g->text,0x22);
     int j_plain=jcc_rel(g,0x85);
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC0);b8(&g->text,0x02);
-    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xE8); /* wstart 后移 */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xE8); /* advance wstart */
     int q2top=(int)g->text.len;
     b8(&g->text,0x80);b8(&g->text,0x38);b8(&g->text,0x00);
     int j_q2e=jcc_rel(g,0x84);
@@ -1904,7 +1904,7 @@ static void emit_rt_env_args(G *g){
     int j_tokdone=emit_jmp_placeholder(g);
     patch_here(g,j_q2e);
     int j_tokdone2=j_tokdone;
-    /* ---- plain 路径 ---- */
+    /* ---- plain path ---- */
     patch_here(g,j_plain);
     int pltop=(int)g->text.len;
     b8(&g->text,0x80);b8(&g->text,0x38);b8(&g->text,0x00);
@@ -2087,8 +2087,8 @@ static void emit_rt_neg(G *g){
 }
 
 /* siu_rt_cmp_order(rcx=a,rdx=b)->rax: -1 (a<b),0 (==),1 (a>b)
- * 语义对齐 vm.c:954-983（OP_LT/LE/GT/GE）：只有 INT/INT、FLOAT/FLOAT、STR/STR 可比，
- * 其余类型组合 E0501 + exit 65。旧实现把两侧都当 double 载入，str 比较退化成了指针比较。 */
+ * Semantics match vm.c:954-983 (OP_LT/LE/GT/GE): only INT/INT, FLOAT/FLOAT and STR/STR can be compared,
+ * every other type combination raises E0501 + exit 65. The old implementation loaded both sides as double, so str comparison degenerated into pointer comparison. */
 static void emit_rt_cmp_order(G *g){
     g->rt_off[RT_CMP_ORDER]=(int)g->text.len;
     b8(&g->text,0x55);
@@ -2101,7 +2101,7 @@ static void emit_rt_cmp_order(G *g){
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xF8);b8(&g->text,0x00); int j_int=jcc_rel(g,0x84);
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xF8);b8(&g->text,0x01); int j_flt=jcc_rel(g,0x84);
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xF8);b8(&g->text,0x03); int j_str=jcc_rel(g,0x84);
-    call_rt(g,RT_RAISE_TYPE);                        /* bool/nil/list/map/fn 不可比 */
+    call_rt(g,RT_RAISE_TYPE);                        /* bool/nil/list/map/fn are not comparable */
     /* ---- INT / INT ---- */
     patch_here(g,j_int);
     b8(&g->text,0x49);b8(&g->text,0x83);b8(&g->text,0xF8);b8(&g->text,0x00); /* cmp r8,0 */
@@ -2132,7 +2132,7 @@ static void emit_rt_cmp_order(G *g){
     b8(&g->text,0x66);b8(&g->text,0x0F);b8(&g->text,0x2F);b8(&g->text,0x40);b8(&g->text,0x08); /* ucomisd xmm0,[rax+8] */
     int ja1=jcc_rel(g,0x87);
     int jb1=jcc_rel(g,0x82);
-    b8(&g->text,0x31);b8(&g->text,0xC0); epilogue(g);                         /* 0（含 NaN） */
+    b8(&g->text,0x31);b8(&g->text,0xC0); epilogue(g);                         /* 0 (NaN included) */
     patch_here(g,ja1);
     b8(&g->text,0xB8); b32(&g->text,1); epilogue(g);
     patch_here(g,jb1);
@@ -2177,9 +2177,9 @@ static void emit_rt_cmp_order(G *g){
     b8(&g->text,0xB8); b32(&g->text,1); epilogue(g);
 }
 
-/* siu_rt_veq(rcx=a,rdx=b)->rax 0/1：逐项对齐 value.c:569-622 的 value_equal。
- * INT/FLOAT 交叉按 double 比；其余类型不同即 false；nil 恒等；fn 比指针；
- * list 逐项递归；map 按 key 内容在 b 中查、再递归比值。 */
+/* siu_rt_veq(rcx=a,rdx=b)->rax 0/1: mirrors value_equal in value.c:569-622 element by element.
+ * INT/FLOAT compare as double across types; any other differing types are false; nil equals nil; fn compares pointers;
+ * list recurses element by element; map looks up each key by content in b and then compares the values recursively. */
 static void emit_rt_veq(G *g){
     g->rt_off[RT_VEQ]=(int)g->text.len;
     int jf[16],njf=0,jt[16],njt=0;
@@ -2190,7 +2190,7 @@ static void emit_rt_veq(G *g){
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x55);b8(&g->text,0xF0); /* [rbp-10]=b */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x01);                   /* rax=tagA */
     b8(&g->text,0x4C);b8(&g->text,0x8B);b8(&g->text,0x02);                   /* r8=tagB */
-    /* INT <-> FLOAT 交叉 */
+    /* INT <-> FLOAT crossover */
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xF8);b8(&g->text,0x00); /* cmp rax,0 */
     int jn1=jcc_rel(g,0x85);
     b8(&g->text,0x49);b8(&g->text,0x83);b8(&g->text,0xF8);b8(&g->text,0x01); /* cmp r8,1 */
@@ -2202,7 +2202,7 @@ static void emit_rt_veq(G *g){
     int jx2=jcc_rel(g,0x84);
     patch_here(g,jn2);
     b8(&g->text,0x4C);b8(&g->text,0x39);b8(&g->text,0xC0);                   /* cmp rax,r8 */
-    jf[njf++]=jcc_rel(g,0x85);                                              /* 类型不同 -> false */
+    jf[njf++]=jcc_rel(g,0x85);                                              /* different types -> false */
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xF8);b8(&g->text,0x00); int j_int=jcc_rel(g,0x84);
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xF8);b8(&g->text,0x02); int j_bool=jcc_rel(g,0x84);
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xF8);b8(&g->text,0x01); int j_flt=jcc_rel(g,0x84);
@@ -2211,8 +2211,8 @@ static void emit_rt_veq(G *g){
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xF8);b8(&g->text,0x05); int j_map=jcc_rel(g,0x84);
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xF8);b8(&g->text,0x06); int j_fn=jcc_rel(g,0x84);
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xF8);b8(&g->text,0x07); int j_nil=jcc_rel(g,0x84);
-    jf[njf++]=emit_jmp_placeholder(g);                                      /* 未知 tag -> false */
-    /* ---- 交叉数值：按 double 比 ---- */
+    jf[njf++]=emit_jmp_placeholder(g);                                      /* unknown tag -> false */
+    /* ---- numeric crossover: compare as double ---- */
     patch_here(g,jx1); patch_here(g,jx2);
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xF8); /* rax=a */
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0x38);b8(&g->text,0x01); /* cmp qword[rax],1 */
@@ -2236,7 +2236,7 @@ static void emit_rt_veq(G *g){
     b8(&g->text,0x0F);b8(&g->text,0x94);b8(&g->text,0xC0);                   /* sete al */
     b8(&g->text,0x0F);b8(&g->text,0xB6);b8(&g->text,0xC0);                   /* movzx eax,al */
     epilogue(g);
-    /* ---- INT / BOOL / FN：[+8] 逐位相等 ---- */
+    /* ---- INT / BOOL / FN: compare [+8] bit by bit ---- */
     patch_here(g,j_int); patch_here(g,j_bool); patch_here(g,j_fn);
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xF8); /* rax=a */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x48);b8(&g->text,0x08); /* rcx=[rax+8] */
@@ -2330,7 +2330,7 @@ static void emit_rt_veq(G *g){
       b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF0); /* rcx=b */
       b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x51);b8(&g->text,0x10); /* rdx=lenB */
       b8(&g->text,0x48);b8(&g->text,0x39);b8(&g->text,0xD0);                   /* cmp rax,rdx */
-      jf[njf++]=jcc_rel(g,0x8D);                                             /* key 未找到 -> false */
+      jf[njf++]=jcc_rel(g,0x8D);                                             /* key not found -> false */
       /* EB = entriesB + j*16 */
       b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xD8); /* rax=j */
       b8(&g->text,0x48);b8(&g->text,0xC1);b8(&g->text,0xE0);b8(&g->text,0x04); /* shl rax,4 */
@@ -2343,14 +2343,14 @@ static void emit_rt_veq(G *g){
       b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x12);                   /* rdx=[rdx] keyB */
       call_rt(g,RT_VEQ);
       b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0);                   /* test rax,rax */
-      int jn=jcc_rel(g,0x84);                                                 /* key 不等 -> next */
+      int jn=jcc_rel(g,0x84);                                                 /* key mismatch -> next */
       b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xD0); /* rcx=EA */
       b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x49);b8(&g->text,0x08); /* rcx=valA */
       b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xC8); /* rdx=EB */
       b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x52);b8(&g->text,0x08); /* rdx=valB */
       call_rt(g,RT_VEQ);
       b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0);                   /* test rax,rax */
-      jf[njf++]=jcc_rel(g,0x84);                                              /* 值不等 -> false */
+      jf[njf++]=jcc_rel(g,0x84);                                              /* value mismatch -> false */
       int j_if=emit_jmp_placeholder(g);                                       /* -> ifound */
       patch_here(g,jn);
       b8(&g->text,0x48);b8(&g->text,0xFF);b8(&g->text,0x45);b8(&g->text,0xD8); /* inc qword j */
@@ -2474,7 +2474,7 @@ static void emit_rt_to_int(G *g){
 static void emit_rt_concat(G *g){
     g->rt_off[RT_CONCAT]=(int)g->text.len;
     prologue(g);
-    /* 再下移 0x40，让 [rbp-0x40] 之类的临时槽避开 callee 的 32B shadow space。 */
+    /* Shift down another 0x40 so temporaries such as [rbp-0x40] stay clear of the callee's 32B shadow space. */
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x40);
     /* slots: [rbp-10]=a V*, [rbp-18]=b V*, [rbp-20]=total, [rbp-28]=new */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x4D);b8(&g->text,0xF0); /* mov [rbp-10],rcx=a */
@@ -3320,8 +3320,8 @@ static void emit_entry(G *g){
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x20);
     call_iat(g,IAT_SETMODE);
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC4);b8(&g->text,0x20);
-    /* stdin 与 stderr 同样设 binary（VM 的 main.c:92-94 三处全设）。
-     * 缺 stdin 会让 _read 走文本模式吞掉 '\r'，与 VM 不一致。 */
+    /* stdin and stderr are set to binary as well (the VM sets all three at main.c:92-94).
+     * Leaving stdin in text mode makes _read swallow the carriage return, which diverges from the VM. */
     b8(&g->text,0xB9);b8(&g->text,0x00);b8(&g->text,0x00);b8(&g->text,0x00);b8(&g->text,0x00); /* ecx=0 */
     b8(&g->text,0xBA);b8(&g->text,0x00);b8(&g->text,0x80);b8(&g->text,0x00);b8(&g->text,0x00); /* edx=0x8000 */
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x20);
@@ -3977,17 +3977,17 @@ static void emit_env_cwd(G *g){
     epilogue(g);
 }
 
-/* ---- re 引擎（runtime/nre/nre.c 预编译代码块） ----
- * 语义与 VM 的 src/mod_re.c 完全对齐：pattern -> 指令序列 -> 显式栈回溯，
- * 长度/下标按 Unicode 码点，支持 () [] [^] * + ? {m,n} | ^ $ . 与 \d\w\s\D\W\S\1..\9。
+/* ---- re engine (the precompiled block from runtime/nre/nre.c) ----
+ * Semantics are fully aligned with the VM's src/mod_re.c: pattern -> instruction sequence -> explicit stack backtracking,
+ * with lengths and indices in Unicode code points, supporting () [] [^] * + ? {m,n} | ^ $ . , the digit/word/space character classes, and backreferences.
  *
- * 引擎机器码不手写：nre.c 以 freestanding C 编译成一段可重定位代码块
+ * The engine machine code is not hand-written: nre.c is compiled freestanding into one relocatable code block
  * （runtime/nre/nre.c -> tools/build_nre_blob.ps1 -> src/nre_blob.h），
- * 只在程序引用 re.* 时才追加进目标 EXE 的 .text 末尾，因此不占 32KB 判据。
+ * and is appended to the end of the target EXE's .text only when the program references re.*, so the 32KB criterion does not count it.
  *
- * 对外约定：rcx=api 表指针，rdx/r8/r9=SiU 值指针；
- * api 表 12 个槽：0 malloc 1 realloc 2 free 3 str_new 4 list_new 5 list_push
- * 6 int_new 7 bool_new 8 map_new 9 map_set 10 fail(写 stderr 并 exit 70) 11 nil。 */
+ * External contract: rcx=api table pointer, rdx/r8/r9=Si pointers to values;
+ * the api table has 12 slots: 0 malloc 1 realloc 2 free 3 str_new 4 list_new 5 list_push
+ * 6 int_new 7 bool_new 8 map_new 9 map_set 10 fail (writes stderr and exits 70) 11 nil. */
 
 static void emit_lea_reg_rt(G *g,int reg,int id){
     b8(&g->text,(unsigned char)(0x48|((reg>>3)<<2))); b8(&g->text,0x8D);
@@ -4000,14 +4000,14 @@ static void emit_mov_rdx_iat(G *g,int slot){
 static void emit_store_rax_rdx(G *g,int disp){
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x50); b8(&g->text,(unsigned char)(disp&0xFF));
 }
-/* lea rcx,[rip+原始 .data 偏移]（fixup kind 5） */
+/* lea rcx,[rip+raw .data offset] (fixup kind 5) */
 static void lea_rcx_dataoff(G *g,int off){
     b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x0D); rip_ref32(g,5,off);
 }
-/* call 到内嵌引擎块内偏移（fixup kind 6：re_base + off） */
+/* call to an offset inside the embedded engine block (fixup kind 6: re_base + off) */
 static void call_blob(G *g,int off){ b8(&g->text,0xE8); rip_ref32(g,6,off); }
 
-/* RT_RE_INIT：把 api 表的绝对地址写进 .data（代码块本身不含任何绝对地址） */
+/* RT_RE_INIT: write the absolute address of the api table into .data (the code block itself holds no absolute addresses) */
 static void emit_re_init(G *g){
     g->rt_off[RT_RE_INIT]=(int)g->text.len;
     prologue(g);
@@ -4027,7 +4027,7 @@ static void emit_re_init(G *g){
     epilogue(g);
 }
 
-/* RT_RE_FAIL(rcx=buf, rdx=len)：写 stderr 后 exit 70（与 VM 的运行时错误码一致） */
+/* RT_RE_FAIL(rcx=buf, rdx=len): write stderr and exit 70 (matching the VM's runtime error code) */
 static void emit_re_fail(G *g){
     g->rt_off[RT_RE_FAIL]=(int)g->text.len;
     prologue(g);
@@ -4040,14 +4040,14 @@ static void emit_re_fail(G *g){
     epilogue(g);
 }
 
-/* 四个对外入口的薄壳：先懒初始化 api 表，再转进引擎块，最后把返回值包成 SiU 值 */
+/* Thin wrappers for the four public entries: lazily initialize the api table, jump into the engine block, then box the return value as a Siu value */
 static void emit_re_entry(G *g,int id,int blob_off,int kind){
     g->rt_off[id]=(int)g->text.len;
     prologue(g);
-    /* 表首格 malloc 为 0 表示还没初始化（表在 .data，初始全 0） */
-    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x20); /* sub rsp,0x20：自己的槽位避开 shadow space */
+    /* A zero malloc in the first slot means it is not initialized yet (the table lives in .data and starts out all zero) */
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x20); /* sub rsp,0x20: own slots clear of the shadow space */
     lea_rax_data(g,g->re_tbl_off);
-    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x00);                   /* rax=[表] = malloc */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x00);                   /* rax=[table] = malloc */
     b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0);                   /* test rax,rax */
     int jnz_inited=jcc_rel(g,0x85);
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x4D);b8(&g->text,0xF8); /* [rbp-8]=rcx */
@@ -4075,7 +4075,7 @@ static void emit_re_entry(G *g,int id,int blob_off,int kind){
 }
 
 static void emit_re(G *g){
-    /* api 表：.data 里 12*8 字节，运行时由 RT_RE_INIT 填 */
+    /* api table: 12*8 bytes in .data, filled at run time by RT_RE_INIT */
     while(g->data.len%8) b8(&g->data,0);
     g->re_tbl_off=(int)g->data.len;
     for(int i=0;i<12*8;i++) b8(&g->data,0);
@@ -4682,7 +4682,7 @@ static void emit_path_absolute(G *g){
     call_rt(g,RT_PATH_NORMALIZE);
     epilogue(g);
 
-    /* raise E0604: 路径 “<src>” 不可用：错误码 123 */
+    /* raise E0604: path '<src>' is unusable: error code 123 */
     int abs_err_lab=(int)g->text.len;
     patch_dp(g,abs_err,abs_err_lab);
     ng_mov_imm32(g,1,128);
@@ -4811,7 +4811,7 @@ static void emit_rand_int(G *g){
     call_rt(g,RT_INT);
     epilogue(g);
 
-    /* raise E0515: 实际 lo=%lld, hi=%lld */
+    /* raise E0515: actual lo=%lld, hi=%lld */
     patch_here(g,jge_raise);
     mov_imm64(g,1,128);
     call_iat(g,IAT_MALLOC);
@@ -5818,8 +5818,8 @@ static void emit_list_new(G *g){
 static void emit_list_push(G *g){
     g->rt_off[RT_LIST_PUSH]=(int)g->text.len;
     prologue(g);
-    /* 槽位：[rbp-8]=list [rbp-10]=elem [rbp-18]=count [rbp-20]=cap
-     * count==cap 时把 items 按 2 倍扩容（realloc），否则第 17 个元素就会写爆堆。 */
+    /* Slots: [rbp-8]=list [rbp-10]=elem [rbp-18]=count [rbp-20]=cap
+     * when count==cap, grow items with realloc to twice the size; otherwise the 17th element would smash the heap. */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x4D);b8(&g->text,0xF8); /* [rbp-8]=list */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x55);b8(&g->text,0xF0); /* [rbp-10]=elem */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x41);b8(&g->text,0x10); /* rax=count */
@@ -5913,8 +5913,8 @@ static void emit_map_set(G *g){
     b8(&g->text,0x48);b8(&g->text,0xFF);b8(&g->text,0x45);b8(&g->text,0xD8); /* inc i */
     b8(&g->text,0xE9); { int32_t rel=(int32_t)(scan-((int)g->text.len+4)); b32(&g->text,(uint32_t)rel); }
     patch_here(g,jge_append);
-    /* 追加前先确保容量：count==cap 时 entries 按 2 倍 realloc，
-     * 否则第 17 个键就会写爆堆（entries 初始只有 16 槽）。 */
+    /* Make sure of capacity before appending: when count==cap, realloc entries to twice the size,
+     * otherwise the 17th key would smash the heap (entries start with only 16 slots). */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xF0); /* rax=map */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x48);b8(&g->text,0x10); /* rcx=count */
     b8(&g->text,0x48);b8(&g->text,0x3B);b8(&g->text,0x48);b8(&g->text,0x18); /* cmp rcx,[rax+24] cap */
@@ -6079,9 +6079,9 @@ static void emit_os_run(G *g){
     int dr_suf_o=add_string(g,"\\siu_ro.bin",11);
     int dr_suf_e=add_string(g,"\\siu_re.bin",11);
     int dr_p0=add_string(g,"cmd /c ",7);
-    /* 与 VM 源码 src/mod_os.c 完全一致：启动失败时 map 里额外带 error 键 */
+    /* Exactly like the VM source src/mod_os.c: on spawn failure the map carries an extra error key */
     int dr_ekey=add_string(g,"error",5);
-    int dr_erfmt=add_string(g,"CreateProcess 失败：GetLastError=%lu",39);
+    int dr_erfmt=add_string(g,"CreateProcess failed: GetLastError=%lu",38);
     /* 0x100 frame; shadow=[rbp-0x100..rbp-0xE0).
      * Slots: F8 code, F0 fout, E8 buf, E0 total, D8 temp, D0 outpath,
      *        C8 errpath, C0 cmdcopy, B8 map, B0 ferr, A8 ebuf, A0 etotal,
@@ -6093,7 +6093,7 @@ static void emit_os_run(G *g){
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xE5);
     b8(&g->text,0x48);b8(&g->text,0x81);b8(&g->text,0xEC); b32(&g->text,0x100);
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x4D);b8(&g->text,0xF8); /* [F8]=cmdV */
-    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x45);b8(&g->text,0xF0); b32(&g->text,0); /* [F0]=0 无 error */
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x45);b8(&g->text,0xF0); b32(&g->text,0); /* [F0]=0 means no error */
     /* temp=getenv("TEMP"), fallback "." */
     lea_rcx_data(g,dr_temp);
     call_iat(g,IAT_GETENV);
@@ -6135,12 +6135,12 @@ static void emit_os_run(G *g){
     b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,11);
     b8(&g->text,0xF3);b8(&g->text,0xA4);
     b8(&g->text,0xC6);b8(&g->text,0x07);b8(&g->text,0x00);
-    /* cmdcopy = "cmd /c " + <cmd>：按命令实际长度分配（旧版固定 4096，超长命令会堆溢出） */
+    /* cmdcopy = "cmd /c " + <cmd>: allocate by the real command length (the old version used a fixed 4096 and overflowed the heap on long commands) */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xF8); /* rax=cmdV */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x48);b8(&g->text,0x08); /* rcx=[rax+8] data */
-    call_iat(g,IAT_STRLEN);                                                  /* rax=命令字节数 */
-    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC0);b8(&g->text,0x10); /* add rax,16（"cmd /c " 7 + NUL + 余量） */
-    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);                   /* rcx=总长度 */
+    call_iat(g,IAT_STRLEN);                                                  /* rax=command byte count */
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC0);b8(&g->text,0x10); /* add rax,16 ("cmd /c " 7 + NUL + slack) */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);                   /* rcx=total length */
     call_iat(g,IAT_MALLOC);
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xC0);
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x7D);b8(&g->text,0xC0);
@@ -6212,16 +6212,16 @@ static void emit_os_run(G *g){
     b8(&g->text,0x31);b8(&g->text,0xC0);
     b8(&g->text,0xB9); b32(&g->text,6);
     b8(&g->text,0xF3);b8(&g->text,0xAB);
-    /* wcmd = UTF-8 -> UTF-16，与 VM 的 utf8_to_wide 完全同路径；
-     * 用 CreateProcessW 才能让中文命令与错误码（如超长时 206）和 VM 一致。
-     * 布局要求：所有 call 先做完，最后一次性填参数再 call M2W，
-     * 否则被调者的 shadow space 会覆盖 [rsp+0x20]/[rsp+0x28]。 */
+    /* wcmd = UTF-8 -> UTF-16 on exactly the VM's utf8_to_wide path;
+     * only CreateProcessW makes commands with CJK text and the error code (206 for overlong commands) match the VM.
+     * Layout requirement: finish every call first, then fill the arguments in one go and call M2W,
+     * otherwise the callee's shadow space overwrites [rsp+0x20]/[rsp+0x28]. */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xF8); /* rax=cmdV */
-    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x48);b8(&g->text,0x08); /* rcx=命令 data */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x48);b8(&g->text,0x08); /* rcx=command data */
     call_iat(g,IAT_STRLEN);
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC0);b8(&g->text,0x10); /* +16 = cch */
-    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xA0); /* [A0]=cch（暂存） */
-    b8(&g->text,0x48);b8(&g->text,0xD1);b8(&g->text,0xE0);                   /* *2 字节 */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xA0); /* [A0]=cch (scratch) */
+    b8(&g->text,0x48);b8(&g->text,0xD1);b8(&g->text,0xE0);                   /* *2 bytes */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
     call_iat(g,IAT_MALLOC);
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xB0); /* [B0]=wbuf */
@@ -6230,9 +6230,9 @@ static void emit_os_run(G *g){
     b8(&g->text,0x4C);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xC0); /* r8=cmdcopy */
     b8(&g->text,0x49);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,0xFFFFFFFF); /* r9=-1 */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xA0); /* rax=cch */
-    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x44);b8(&g->text,0x24);b8(&g->text,0x28); /* 第6参 */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x44);b8(&g->text,0x24);b8(&g->text,0x28); /* 6th argument */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xB0); /* rax=wbuf */
-    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x44);b8(&g->text,0x24);b8(&g->text,0x20); /* 第5参 */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x44);b8(&g->text,0x24);b8(&g->text,0x20); /* 5th argument */
     call_iat(g,IAT_M2W);
     /* CreateProcessW(NULL,wbuf,NULL,NULL,TRUE,CREATE_NO_WINDOW,NULL,NULL,si,pi) */
     b8(&g->text,0x31);b8(&g->text,0xC9);
@@ -6267,15 +6267,15 @@ static void emit_os_run(G *g){
     call_iat(g,IAT_CLOSEHANDLE);
     int j_spawnok=emit_jmp_placeholder(g);
     patch_here(g,j_fail);
-    /* 启动失败：error = "CreateProcess 失败：GetLastError=%lu"（与 VM 同文案） */
-    call_iat(g,IAT_GETLASTERR);                                              /* eax = 错误码 */
+    /* Spawn failure: error = "CreateProcess failed: GetLastError=%lu" (same wording as the VM) */
+    call_iat(g,IAT_GETLASTERR);                                              /* eax = error code */
     b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0x98);                   /* [rbp-0x98]=errcode */
     b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,160);
     call_iat(g,IAT_MALLOC);                                                  /* rax=ebuf */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xF0); /* [F0]=ebuf */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);                   /* rcx=ebuf */
     b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC2); b32(&g->text,160); /* rdx=160 */
-    b8(&g->text,0x4C);b8(&g->text,0x8D);b8(&g->text,0x05); rip_ref32(g,2,dr_erfmt); /* r8=fmt（dr_erfmt 是 DREF 编号） */
+    b8(&g->text,0x4C);b8(&g->text,0x8D);b8(&g->text,0x05); rip_ref32(g,2,dr_erfmt); /* r8=fmt (dr_erfmt is a DREF id) */
     b8(&g->text,0x44);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0x98); /* r9d=errcode */
     call_iat(g,IAT_SNPRINTF);
     b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x45);b8(&g->text,0xF8); b32(&g->text,0xFFFFFFFF); /* code=-1 */
@@ -6285,12 +6285,12 @@ static void emit_os_run(G *g){
     call_iat(g,IAT_CLOSEHANDLE);
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0x80);
     call_iat(g,IAT_CLOSEHANDLE);
-    /* stdout：整文件读（RT_RDALL，缓冲满时 2 倍 realloc），无 64KB 上限 */
+    /* stdout: read the whole file (RT_RDALL, doubling realloc when full), no 64KB cap */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xD0); /* rcx=outpath */
     call_rt(g,RT_RDALL);                                                     /* rax=buf rdx=len */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xE8); /* [E8]=buf */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x55);b8(&g->text,0xE0); /* [E0]=len */
-    /* stderr：同样整文件读，无 64KB 上限 */
+    /* stderr: read the whole file the same way, no 64KB cap */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xC8); /* rcx=errpath */
     call_rt(g,RT_RDALL);
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xA8); /* [A8]=buf */
@@ -6344,7 +6344,7 @@ static void emit_os_run(G *g){
     b8(&g->text,0x49);b8(&g->text,0x89);b8(&g->text,0xC0);
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xB8);
     call_rt(g,RT_MAP_SET);
-    /* 只有启动失败才追加 error 键（与 VM 一致） */
+    /* Only a spawn failure appends the error key (matching the VM) */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xF0); /* rax=[F0] */
     b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0);                   /* test rax,rax */
     int j_noer=jcc_rel(g,0x84);
@@ -6527,7 +6527,7 @@ static void emit_fs_list_dir(G *g){
     b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,11);
     b8(&g->text,0xF3);b8(&g->text,0xA4);
     b8(&g->text,0xC6);b8(&g->text,0x07);b8(&g->text,0x00);
-    /* cmdcopy = <cmd cstr>：按实际长度分配（旧版固定 4096，长路径会堆溢出） */
+    /* cmdcopy = <cmd cstr>: allocate by the real length (the old version used a fixed 4096 and overflowed the heap on long paths) */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xF8); /* rax=strV */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x48);b8(&g->text,0x08); /* rcx=data */
     call_iat(g,IAT_STRLEN);
@@ -6632,7 +6632,7 @@ static void emit_fs_list_dir(G *g){
     call_iat(g,IAT_CLOSEHANDLE);
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xA0);
     call_iat(g,IAT_CLOSEHANDLE);
-    /* 整目录列表：RT_RDALL 按需扩容，无 64KB 上限 */
+    /* Whole directory listing: RT_RDALL grows on demand, no 64KB cap */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF0); /* rcx=outpath */
     call_rt(g,RT_RDALL);                                                     /* rax=buf rdx=len */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xC0); /* [C0]=buf */
@@ -7383,8 +7383,8 @@ static void emit_user_fn(G *g,Node *fn){
     int np=fn->nitems;
     int saved_maxnloc=g->maxnloc; g->maxnloc=g->nloc;
     b8(&g->text,0x55); b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xE5);
-    /* 帧大小只能等函数体生成完才知道（局部变量和临时槽都在里面分配），
-     * 这里先占位一个足够大的空间，函数体生成完再回填真实值。 */
+    /* The frame size is only known once the whole body has been generated (locals and temporaries are allocated inside it),
+     * so reserve a generous placeholder here and backfill the real value when the body is done. */
     b8(&g->text,0x48);b8(&g->text,0x81);b8(&g->text,0xEC);
     int frame_pos=(int)g->text.len; b32(&g->text,0x200);
     for(int p=0;p<np;p++) spill_param(g,p,p);
@@ -7393,7 +7393,7 @@ static void emit_user_fn(G *g,Node *fn){
     scope_pop(g);
     emit_nil(g);
     epilogue(g);
-    /* 回填真实帧大小：按生成过程中 nloc 的峰值算，16 对齐，最小 0x40 */
+    /* Backfill the real frame size: computed from the peak of nloc during generation, 16-aligned, minimum 0x40 */
     {
         int real=(int)align_up((size_t)(8*(size_t)g->maxnloc),16);
         if(real<0x40) real=0x40;
@@ -7598,10 +7598,10 @@ static void write_map(const char *exe,G *g){
 }
 
 bool siu_native_build(const char *entry_path,DiagList *diags,const char *out_exe,SourceSet *sources){
-    /* 语义检查闸门：与 siu run / siu build 走同一套 siu_compile_entry。
-     * 以前这里只过 resolver，类型错误（如 bad_type 的 int + str）漏过去变成运行期
-     * E0501(exit 70) 并照样产出 EXE，而 VM 侧是编译期拒绝（exit 65、不产 exe）。
-     * 现在有 error 级诊断就直接返回 false，由 main.c 以 EXIT_COMPILE 收尾。 */
+    /* Semantic check gate: goes through the same siu_compile_entry as siu run / siu build.
+     * This used to run only the resolver, so type errors (such as int + str in bad_type) slipped through into a runtime
+     * E0501 (exit 70) while still writing an EXE, whereas the VM rejects them at compile time (exit 65, no exe).
+     * Now any error-level diagnostic returns false and main.c finishes with EXIT_COMPILE. */
     { Program *chk=siu_compile_entry(entry_path,diags,sources);
       if(chk) program_free(chk);
       if(dl_error_count(diags)>0) return false; }
@@ -7622,15 +7622,15 @@ bool siu_native_build(const char *entry_path,DiagList *diags,const char *out_exe
     g.rand_state_off=(int)g.data.len;
     for(int zi=0;zi<8;zi++) b8(&g.data,0);
     g.rand_seed_off=(int)g.data.len; b8(&g.data,0);
-    /* slab 分配器状态（8 对齐）：bump / end，各 8B，初值 0 表示未初始化 */
+    /* Slab allocator state (8-aligned): bump / end, 8B each, initial 0 means uninitialized */
     while(g.data.len%8) b8(&g.data,0);
     g.vbump_off=(int)g.data.len;
     for(int zi=0;zi<8;zi++) b8(&g.data,0);
     g.vend_off=(int)g.data.len;
     for(int zi=0;zi<8;zi++) b8(&g.data,0);
-    g.vfree_off=(int)g.data.len;                 /* 已归还的 32B 槽空闲链表头 */
+    g.vfree_off=(int)g.data.len;                 /* head of the free list of returned 32B slots */
     for(int zi=0;zi<8;zi++) b8(&g.data,0);
-    g.gflag_off=(int)g.data.len;                 /* 每个全局槽的"被函数读过"标志（各 1B） */
+    g.gflag_off=(int)g.data.len;                 /* the "was read by a function" flag per global slot (1B each) */
     for(int zi=0;zi<64;zi++) b8(&g.data,0);
     g.fmtg_doff=(int)g.data.len;
     for(int p=1;p<=17;p++){
@@ -7742,12 +7742,12 @@ bool siu_native_build(const char *entry_path,DiagList *diags,const char *out_exe
     emit_json_dump(&g);
     emit_json_value(&g);
     emit_json_parse(&g);
-    /* 入口点固定为 .text 起始（AddressOfEntryPoint=text_rva），所以分配器放最后。
-     * call_rt 只登记 fixup，真正的 rt_off 解析发生在 write_pe 阶段，位置不影响。 */
+    /* The entry point is fixed at the start of .text (AddressOfEntryPoint=text_rva), so the allocator goes last.
+     * call_rt only records a fixup; the real rt_off resolution happens in write_pe, so position does not matter. */
     emit_valloc(&g);
 
-    /* 函数体在 import 语句之前编译：先预登记全部 alias -> module，
-     * 否则 fn 体内的 i.writeln() 之类会因 nimp=0 落到 E0405。 */
+    /* Function bodies compile before the import statements: pre-register every alias -> module first,
+     * otherwise i.writeln() inside an fn body falls into E0405 with nimp=0. */
     for(int i=0;i<root->nitems;i++){
         Node *it=root->items[i];
         if(it->kind!=N_IMPORT) continue;
@@ -7774,7 +7774,7 @@ bool siu_native_build(const char *entry_path,DiagList *diags,const char *out_exe
     g.cur_fn=NULL; g.env_slot=-1; g.in_main=1;
     b8(&g.text,0x55); b8(&g.text,0x48);b8(&g.text,0x89);b8(&g.text,0xE5);
     b8(&g.text,0x48);b8(&g.text,0x81);b8(&g.text,0xEC);
-    int root_frame_pos=(int)g.text.len; b32(&g.text,0x200);   /* 占位，body 生成完回填 */
+    int root_frame_pos=(int)g.text.len; b32(&g.text,0x200);   /* placeholder, backfilled when the body is done */
     for(int i=0;i<root->nitems;i++){
         Node *it=root->items[i];
         if(it->kind==N_FN_DECL) continue;
@@ -7791,7 +7791,7 @@ bool siu_native_build(const char *entry_path,DiagList *diags,const char *out_exe
     b8(&g.text,0x48);b8(&g.text,0x89);b8(&g.text,0xEC); b8(&g.text,0x5D); b8(&g.text,0xC3);
 
     if(g.fail){ module_graph_free(mg); return false; }
-    /* 只有程序真的引用 re.* 才把正则引擎块接到 .text 末尾（不占 gate 的 32KB 判据） */
+    /* Append the regex engine block to the end of .text only when the program really references re.* (does not count toward the gate's 32KB criterion) */
     if(g.re_used){
         while(g.text.len%16) b8(&g.text,0);
         g.re_base=(int)g.text.len;

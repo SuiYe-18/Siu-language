@@ -1,22 +1,22 @@
 # Siu Language for VS Code
 
-Siu 编译器（`D:\Siu`）配套的 VSCode 语法扩展：`.siu` 文件高亮、括号/注释、代码片段。
+VSCode syntax extension bundled with the Siu compiler (`D:\Siu`): highlighting for `.siu` files, brackets/comments, and snippets.
 
-## 功能
+## Features
 
-- 13 个关键字：`let fn if else while for in return break continue import export as`
-- 保留字面量/逻辑词：`true false nil and or not`
-- 位运算符：`& | ^ ~ << >>`（与 `+ - * / % .. == != < <= > >= !` 一同高亮）
-- 数字：十进制/十六进制/二进制、下划线分隔、浮点与指数
-- 字符串：单/双引号、转义（含 `\u{XXXX}`）、跨行字符串
-- 注释：`//`、`#`、`/* ... */`
-- 内置函数：`print println eprint eprintln len type str int float range assert error`
-- 内置模块名：`math str list map io fs path json time rand env hash re os fmt test diag`
-- `fn`/`let`/`for` 声明名、函数调用、字段访问、map 键的区分
-- 代码片段：`fn` `fnx` `let` `if` `ife` `while` `forin` `import` `expfn` `map` `list`
-- 注释开关、括号自动闭合、缩进规则
+- 13 keywords: `let fn if else while for in return break continue import export as`
+- Reserved literals / logical words: `true false nil and or not`
+- Bitwise operators: `& | ^ ~ << >>` (highlighted together with `+ - * / % .. == != < <= > >= !`)
+- Numbers: decimal / hexadecimal / binary, underscore separators, floats and exponents
+- Strings: single/double quotes, escapes (including `\u{XXXX}`), multiline strings
+- Comments: `//`, `#`, `/* ... */`
+- Built-in functions: `print println eprint eprintln len type str int float range assert error`
+- Built-in module names: `math str list map io fs path json time rand env hash re os fmt test diag`
+- Distinction between declaration names in `fn`/`let`/`for`, function calls, field access, and map keys
+- Snippets: `fn` `fnx` `let` `if` `ife` `while` `forin` `import` `expfn` `map` `list`
+- Comment toggling, automatic bracket closing, indentation rules
 
-## 目录
+## Directory
 
 ```text
 vscode-siu/
@@ -27,27 +27,27 @@ vscode-siu/
   README.md
 ```
 
-## 安装
+## Installation
 
-### 方式一：VSIX
+### Option 1: VSIX
 
 ```powershell
-code --install-extension D:\Siu\vscode-siu\siu-language-0.1.0.vsix
+code --install-extension D:\Siu\vscode-siu\siu-language-0.2.0.vsix
 ```
 
-### 方式二：直接放扩展目录
+### Option 2: place directly in the extensions directory
 
-把整个 `vscode-siu` 文件夹复制为：
+Copy the entire `vscode-siu` folder to:
 
 ```text
-%USERPROFILE%\.vscode\extensions\siu-language-0.1.0
+%USERPROFILE%\.vscode\extensions\siu-language-0.2.0
 ```
 
-重启 VSCode 后打开任意 `.siu` 文件，右下角语言模式应显示 `Siu`。
+Restart VSCode, open any `.siu` file, and the language mode in the lower-right corner should show `Siu`.
 
-## 边界（不虚假宣称）
+## Limits (no overclaiming)
 
-- 这是 **TextMate 语法高亮**，不是 Language Server：不做语义分析、跳转、补全、诊断。
-- 模块内成员（如 `str.split`、`math.sqrt`）的成员名按普通属性高亮，未逐个建方法表。
-- 词法错误（非法转义、数字后紧跟标识符等）由 `siu check`/`siu run` 报，编辑器不重复实现一套诊断。
-- 当前只注册 `.siu`；`.siuc` 是字节码产物，不按源码高亮。
+- This is **TextMate syntax highlighting**, not a Language Server: no semantic analysis, go-to-definition, completion, or diagnostics.
+- Module members (such as `str.split`, `math.sqrt`) are highlighted as ordinary properties; no per-method table is built.
+- Lexical errors (invalid escapes, an identifier immediately following a number, etc.) are reported by `siu check`/`siu run`; the editor does not reimplement its own diagnostic set.
+- Only `.siu` is registered currently; `.siuc` is a bytecode artifact and is not highlighted as source.

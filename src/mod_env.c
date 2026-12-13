@@ -1,9 +1,9 @@
-/* mod_env.c — docs/04 §13，4 个函数（doc_row 115..118）
- *   115 env.get(name)   -> str|nil   未设置返回 nil（契约）
+/* mod_env.c - docs/04 §13, 4 functions (doc_row 115..118)
+ *   115 env.get(name)   -> str|nil   unset returns nil (contract)
  *   116 env.has(name)   -> bool
- *   117 env.args()      -> list<str> 程序参数（不含脚本名），来自 vm_argv
- *   118 env.cwd()       -> str       取不到 → E0604（不返回空串）
- * 失败码：E0515（name 非 str），E0604（cwd 失败）。
+ *   117 env.args()      -> list<str>  program arguments (excluding script name), from vm_argv
+ *   118 env.cwd()       -> str       unavailable -> E0604 (does not return an empty string)
+ * Failure codes: E0515 (name is not a str), E0604 (cwd failed).
  */
 #include "stdlib.h"
 #include "errors.h"
@@ -15,7 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* UTF-16 -> UTF-8（与 mod_fs.c 同款；siu_malloc 分配，调用方 siu_free） */
+/* UTF-16 -> UTF-8 (same as mod_fs.c; allocated with siu_malloc, freed by the caller with siu_free) */
 static char *w_to_utf8(const wchar_t *w) {
     int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
     if (n <= 0) return NULL;
@@ -30,22 +30,22 @@ static Status fn_env_get(NativeCall *c) {
     Str *name = NULL;
     if (nat_get_str(c, 0, &name) != SIU_OK) return SIU_ERR;
 
-    /* UTF-8 名字 -> UTF-16 */
+    /* UTF-8 name -> UTF-16 */
     int wn = MultiByteToWideChar(CP_UTF8, 0, name->data, -1, NULL, 0);
     if (wn <= 0) { nat_return_nil(c); return SIU_OK; }
     wchar_t *wname = (wchar_t *)siu_malloc(sizeof(wchar_t) * (size_t)wn);
-    if (!wname) return nat_raise(c, SIU_E9000, "分配缓冲区失败");
+    if (!wname) return nat_raise(c, SIU_E9000, "failed to allocate buffer");
     MultiByteToWideChar(CP_UTF8, 0, name->data, -1, wname, wn);
 
     DWORD n = GetEnvironmentVariableW(wname, NULL, 0);
     siu_free(wname);
     if (n == 0) {
-        /* 未设置（含 ERROR_ENVVAR_NOT_FOUND）一律返回 nil 契约 */
+        /* Unset (including ERROR_ENVVAR_NOT_FOUND) always returns nil by contract */
         nat_return_nil(c);
         return SIU_OK;
     }
     wchar_t *wbuf = (wchar_t *)siu_malloc(sizeof(wchar_t) * (size_t)n);
-    if (!wbuf) return nat_raise(c, SIU_E9000, "分配缓冲区失败");
+    if (!wbuf) return nat_raise(c, SIU_E9000, "failed to allocate buffer");
     DWORD got = GetEnvironmentVariableW(wname, wbuf, n);
     if (got == 0 || got >= n) {
         siu_free(wbuf);
@@ -54,10 +54,10 @@ static Status fn_env_get(NativeCall *c) {
     }
     char *u8 = w_to_utf8(wbuf);
     siu_free(wbuf);
-    if (!u8) return nat_raise(c, SIU_E9000, "分配缓冲区失败");
+    if (!u8) return nat_raise(c, SIU_E9000, "failed to allocate buffer");
     Value v = v_str(u8);
     free(u8);
-    if (v.type != V_STR) return nat_raise(c, SIU_E9000, "构造字符串失败");
+    if (v.type != V_STR) return nat_raise(c, SIU_E9000, "failed to construct string");
     nat_return(c, v);
     return SIU_OK;
 }
@@ -84,18 +84,18 @@ static Status fn_env_has(NativeCall *c) {
 static Status fn_env_args(NativeCall *c) {
     if (nat_check_arity(c, 0, 0) != SIU_OK) return SIU_ERR;
     List *out = list_new();
-    if (!out) return nat_raise(c, SIU_E9000, "分配列表失败");
+    if (!out) return nat_raise(c, SIU_E9000, "failed to allocate list");
     int argc = vm_argc(c->vm);
     char **argv = vm_argv(c->vm);
     for (int i = 0; i < argc; i++) {
         Value v = v_str(argv[i] ? argv[i] : "");
         if (v.type != V_STR) {
             list_release(out);
-            return nat_raise(c, SIU_E9000, "构造字符串失败");
+            return nat_raise(c, SIU_E9000, "failed to construct string");
         }
         if (!list_push(out, v)) {
             list_release(out);
-            return nat_raise(c, SIU_E9000, "列表扩容失败");
+            return nat_raise(c, SIU_E9000, "failed to grow list");
         }
     }
     nat_return(c, v_list(out));
@@ -106,23 +106,23 @@ static Status fn_env_cwd(NativeCall *c) {
     if (nat_check_arity(c, 0, 0) != SIU_OK) return SIU_ERR;
     DWORD n = GetCurrentDirectoryW(0, NULL);
     if (n == 0) {
-        return nat_raise(c, SIU_E0604, "无法获取当前工作目录：GetLastError=%lu",
+        return nat_raise(c, SIU_E0604, "cannot get current working directory: GetLastError=%lu",
                          (unsigned long)GetLastError());
     }
     wchar_t *wbuf = (wchar_t *)siu_malloc(sizeof(wchar_t) * (size_t)n);
-    if (!wbuf) return nat_raise(c, SIU_E9000, "分配缓冲区失败");
+    if (!wbuf) return nat_raise(c, SIU_E9000, "failed to allocate buffer");
     DWORD got = GetCurrentDirectoryW(n, wbuf);
     if (got == 0 || got >= n) {
         siu_free(wbuf);
-        return nat_raise(c, SIU_E0604, "无法获取当前工作目录：GetLastError=%lu",
+        return nat_raise(c, SIU_E0604, "cannot get current working directory: GetLastError=%lu",
                          (unsigned long)GetLastError());
     }
     char *u8 = w_to_utf8(wbuf);
     siu_free(wbuf);
-    if (!u8) return nat_raise(c, SIU_E9000, "分配缓冲区失败");
+    if (!u8) return nat_raise(c, SIU_E9000, "failed to allocate buffer");
     Value v = v_str(u8);
     free(u8);
-    if (v.type != V_STR) return nat_raise(c, SIU_E9000, "构造字符串失败");
+    if (v.type != V_STR) return nat_raise(c, SIU_E9000, "failed to construct string");
     nat_return(c, v);
     return SIU_OK;
 }

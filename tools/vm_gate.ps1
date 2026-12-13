@@ -1,13 +1,16 @@
-# vm_gate.ps1 — 原生与 VM 双向校验
+# vm_gate.ps1 - native vs VM bidirectional validation
 #
-# 用 23 个验收例子，逐个现场跑 `siu run`（VM）与原生 exe，逐字节比对 stdout 与退出码。
-# 目的：补上 gate.ps1 的盲区 —— 原来只比"原生 exe vs ctr/*.raw 静态快照"，VM 从不参与。
+# Runs the 23 acceptance cases against `siu run` (VM) and the native exe one by one,
+# comparing stdout and exit codes byte-for-byte.
+# Purpose: close the gap left by gate.ps1; previously only the "native exe vs
+# ctr/*.raw static snapshot" was compared, and the VM never participated.
 #
-# 只读 examples\ 与期望退出码，不修改 gate.ps1、不修改 ctr\*.raw、不修改 examples\。
+# Reads only examples\ and expected exit codes; does not modify gate.ps1,
+# ctr\*.raw, or examples\.
 #
-# 用法：
-#   .\tools\vm_gate.ps1              # 现场重新构建 23 个 exe（慢一点，但保证与当前源码一致）
-#   .\tools\vm_gate.ps1 -UseExisting # 复用 build\nativecore\v7\vm_gate\ 下已有 exe
+# Usage:
+#   .\tools\vm_gate.ps1              # rebuild the 23 exes on the fly (slower, but guaranteed to match the current source)
+#   .\tools\vm_gate.ps1 -UseExisting # reuse exes already in build\nativecore\v7\vm_gate\
 
 param([switch]$UseExisting)
 
@@ -18,7 +21,7 @@ $siu  = 'D:\Siu\build\siu.exe'
 $work = 'D:\Siu\build\nativecore\v7\vm_gate'
 New-Item -ItemType Directory -Force $work | Out-Null
 
-# 期望退出码（与 gate.ps1 的 $expect 保持一致）
+# Expected exit codes (kept in sync with $expect in gate.ps1)
 $expect = [ordered]@{
   hello=0; ifelse=0; vars=0; t_add=0; t_sub=0; t_div=0; t_mod=0; t_mod2=0
   t_concat=0; t_int=0; t_flt=0; t_vars=0; whileloop=0; recursion=0
@@ -43,7 +46,7 @@ foreach ($n in $expect.Keys) {
     $buildCode = $LASTEXITCODE
   }
 
-  # --- 编译期拒绝：原生侧没有 exe 时，只允许"和 VM 一样在编译期被拒" ---
+  # --- Compile-time rejection: when the native side has no exe, the only acceptable case is "rejected at compile time just like the VM" ---
   if (-not (Test-Path $exe)) {
     $vmOut0 = Join-Path $work "vm_$n.out"
     $vmErr0 = Join-Path $work "vm_$n.err"
@@ -55,15 +58,15 @@ foreach ($n in $expect.Keys) {
     $vmLen0  = if (Test-Path $vmOut0) { (Get-Item $vmOut0).Length } else { 0 }
     if ($buildCode -eq 65 -and $vmCode0 -eq 65 -and $vmLen0 -eq 0) {
       $pass++
-      Write-Output ("PASS {0,-12} 编译期拒绝 exit=65 stdout=0B（VM 与原生一致）" -f $n)
+      Write-Output ("PASS {0,-12} compile-time rejection exit=65 stdout=0B (VM matches native)" -f $n)
     } else {
       $fail++; $failList += $n
-      Write-Output ("FAIL {0,-12} 原生无 exe(build_exit={1})，VM exit={2} stdout={3}B" -f $n, $buildCode, $vmCode0, $vmLen0)
+      Write-Output ("FAIL {0,-12} native produced no exe (build_exit={1}), VM exit={2} stdout={3}B" -f $n, $buildCode, $vmCode0, $vmLen0)
     }
     continue
   }
 
-  # --- VM 侧 ---
+  # --- VM side ---
   $vmOut = Join-Path $work "vm_$n.out"
   $vmErr = Join-Path $work "vm_$n.err"
   foreach ($f in @($vmOut, $vmErr)) { if (Test-Path $f) { Remove-Item $f -Force } }
@@ -73,7 +76,7 @@ foreach ($n in $expect.Keys) {
   $vmCode = $p.ExitCode
   $vm = if (Test-Path $vmOut) { [System.IO.File]::ReadAllBytes($vmOut) } else { @() }
 
-  # --- 原生侧 ---
+  # --- Native side ---
   if (Test-Path $exe) {
     $natOut = Join-Path $work "nat_$n.out"
     $natErr = Join-Path $work "nat_$n.err"
@@ -89,7 +92,7 @@ foreach ($n in $expect.Keys) {
     $natErr = $null
   }
 
-  # --- 判定 ---
+  # --- Verdict ---
   $ok = $true; $why = ''
 
   if ($vmCode -ne $expect[$n]) { $ok = $false; $why += " vm_exit=$vmCode expect=$($expect[$n])" }
@@ -108,7 +111,7 @@ foreach ($n in $expect.Keys) {
     }
   }
 
-  # stderr 轴单独记录（不计入主判据）
+  # stderr tracked separately (not part of the main criterion)
   if ($natErr) {
     $vmErrLen  = if (Test-Path $vmErr)  { (Get-Item $vmErr).Length }  else { 0 }
     $natErrLen = if (Test-Path $natErr) { (Get-Item $natErr).Length } else { 0 }
@@ -128,5 +131,5 @@ Write-Output '-----'
 Write-Output "PASS=$pass FAIL=$fail"
 if ($failList.Count -gt 0) { Write-Output ('FAILED: ' + ($failList -join ', ')) }
 if ($stderrDiff.Count -gt 0) {
-  Write-Output ('STDERR-DIFF (不作为主判据): ' + ($stderrDiff -join '; '))
+  Write-Output ('STDERR-DIFF (not part of the main criterion): ' + ($stderrDiff -join '; '))
 }

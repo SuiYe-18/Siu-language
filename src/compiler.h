@@ -1,5 +1,6 @@
-/* Siu 编译入口：源码 → 模块图 → 字节码 Program（docs/01 §3）
- * 有 error 级诊断时返回 NULL，且调用方绝不能写 .siuc（N2）。
+/* Siu compile entry: source -> module graph -> bytecode Program (docs/01 section 3)
+ * Returns NULL when there are error-level diagnostics, and callers must never
+ * write a .siuc file (N2).
  */
 #ifndef SIU_COMPILER_H
 #define SIU_COMPILER_H

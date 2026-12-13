@@ -1,9 +1,9 @@
 {
   "name": "siu-language",
   "displayName": "Siu Language",
-  "description": "Siu 语言语法高亮、括号匹配、注释与代码片段（.siu）",
+  "description": "Syntax highlighting, bracket matching, comments, and snippets for the Siu language (.siu)",
   "icon": "icon.png",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "publisher": "suiye-tr",
   "author": {
     "name": "SuiYe_TR"

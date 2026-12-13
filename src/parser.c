@@ -1,5 +1,6 @@
-/* Siu 语法分析：递归下降，严格按 docs/02 §4 EBNF。
- * 换行/分号规则按 docs/02 §2.6；错误恢复保证一次报告多条。
+/* Siu parsing: recursive descent, strictly following the docs/02 section 4
+ * EBNF. Newline/semicolon rules follow docs/02 section 2.6; error recovery
+ * guarantees multiple diagnostics are reported in one pass.
  */
 #include "parser.h"
 #include "errors.h"
@@ -21,7 +22,7 @@ typedef struct Parser {
     int        depth;
 } Parser;
 
-/* 局部节点列表（临时，最终拷进 arena） */
+/* Local node list (temporary; eventually copied into the arena) */
 typedef struct { Node **p; int n; int cap; } NL;
 
 static void nl_push(Parser *p, NL *l, Node *nd) {
@@ -44,7 +45,7 @@ static Node **nl_finish(Parser *p, NL *l, int *outn) {
     return arr;
 }
 
-/* ---------- 基础 ---------- */
+/* ---------- Basics ---------- */
 
 static void advance(Parser *p) {
     p->prev = p->cur;
@@ -72,7 +73,7 @@ static const char *intern_ident(Parser *p, const Token *t) {
     return sp_intern_len(p->pool, s, n);
 }
 
-/* 语句开头不允许出现的二元运算符（一元 - / not / ! / ~ 允许） */
+/* Binary operators that may not start a statement (unary - / not / ! / ~ are allowed) */
 static bool is_stm_binop(TokenKind k) {
     switch (k) {
         case TK_PLUS: case TK_STAR: case TK_SLASH: case TK_PERCENT:
@@ -87,7 +88,7 @@ static bool is_stm_binop(TokenKind k) {
     }
 }
 
-/* 期望标识符位置遇到这些 → E0207 */
+/* These appear where an identifier is expected -> E0207 */
 static bool is_reserved(TokenKind k) {
     switch (k) {
         case TK_LET: case TK_FN: case TK_IF: case TK_ELSE: case TK_WHILE:
@@ -100,9 +101,11 @@ static bool is_reserved(TokenKind k) {
     }
 }
 
-/* 能作为一条语句开头的 token。块/程序级的错误恢复"同步"在遇到这类 token 时
- * 必须停下，否则会把下一条合法语句当成中间 token 吞掉（回归：if{} 后换行的 else
- * 绑定会吃掉紧随其后的 if 语句）。 */
+/* Tokens that may start a statement. Block/program-level error-recovery
+ * "synchronization" must stop when it reaches such a token; otherwise the
+ * next valid statement would be swallowed as an intermediate token (regression:
+ * an else bound to an if{} followed by a newline would eat the if statement
+ * right after it). */
 static bool starts_stmt(TokenKind k) {
     switch (k) {
         case TK_LET: case TK_FN: case TK_IF: case TK_WHILE: case TK_FOR:
@@ -117,23 +120,23 @@ static bool starts_stmt(TokenKind k) {
     }
 }
 
-/* ---------- 诊断助手 ---------- */
+/* ---------- Diagnostic helpers ---------- */
 
 static void err_expected(Parser *p, const char *what) {
     Diagnostic *d = dl_add(p->diags, SEV_ERROR, PH_PARSE, SIU_E0202,
-                           "期望 \"%s\"，却遇到 \"%s\"", what, token_display(&p->cur));
+                           "Expected \"%s\", but found \"%s\"", what, token_display(&p->cur));
     if (d) diag_primary(d, p->cur.span, NULL);
 }
 static void err_eof_close(Parser *p, Span open, const char *close_text) {
     Diagnostic *d = dl_add(p->diags, SEV_ERROR, PH_PARSE, SIU_E0205,
-                           "没有闭合的括号（缺少 \"%s\"）", close_text);
+                           "Unclosed bracket (missing \"%s\")", close_text);
     if (d) {
         diag_primary(d, p->cur.span, NULL);
-        diag_secondary(d, open, "这里开始未闭合");
-        diag_help(d, "补上 \"%s\"", close_text);
+        diag_secondary(d, open, "Opened here and not closed");
+        diag_help(d, "Add \"%s\"", close_text);
     }
 }
-/* 期望一个结束括号；EOF 走 E0205，其它走 E0202 */
+/* Expect a closing bracket; EOF goes through E0205, anything else through E0202 */
 static bool expect_close(Parser *p, TokenKind k, Span open, const char *what, const char *close_text) {
     if (p->cur.kind == k) { advance(p); return true; }
     if (at_end(p)) err_eof_close(p, open, close_text);
@@ -142,14 +145,14 @@ static bool expect_close(Parser *p, TokenKind k, Span open, const char *what, co
 }
 static void err_depth(Parser *p) {
     Diagnostic *d = dl_add(p->diags, SEV_ERROR, PH_PARSE, SIU_E0203,
-                           "嵌套结构过深（超过 %d 层）", SIU_MAX_DEPTH);
+                           "Nested structure too deep (more than %d levels)", SIU_MAX_DEPTH);
     if (d) {
         diag_primary(d, p->cur.span, NULL);
-        diag_help(d, "把表达式拆成多个中间变量，减少括号/块嵌套层数");
+        diag_help(d, "Split the expression into intermediate variables to reduce bracket/block nesting depth");
     }
 }
 
-/* 期望一个标识符；保留字 → E0207 */
+/* Expect an identifier; reserved words -> E0207 */
 static const char *expect_ident(Parser *p, const char *what) {
     if (p->cur.kind == TK_IDENT) {
         const char *name = intern_ident(p, &p->cur);
@@ -158,26 +161,26 @@ static const char *expect_ident(Parser *p, const char *what) {
     }
     if (is_reserved(p->cur.kind)) {
         Diagnostic *d = dl_add(p->diags, SEV_ERROR, PH_PARSE, SIU_E0207,
-                               "“%s” 是保留字，不能当变量名", token_display(&p->cur));
+                               "\"%s\" is a reserved word and cannot be used as a variable name", token_display(&p->cur));
         if (d) {
             diag_primary(d, p->cur.span, NULL);
-            diag_help(d, "换个名字，例如在后面加 _x");
+            diag_help(d, "Choose a different name, for example add _x at the end");
         }
     } else {
         Diagnostic *d = dl_add(p->diags, SEV_ERROR, PH_PARSE, SIU_E0202,
-                               "期望 %s，却遇到 \"%s\"", what, token_display(&p->cur));
+                               "Expected %s, but found \"%s\"", what, token_display(&p->cur));
         if (d) diag_primary(d, p->cur.span, NULL);
     }
     advance(p);
     return "";
 }
 
-/* ---------- 前向声明 ---------- */
+/* ---------- Forward declarations ---------- */
 static Node *parse_stmt(Parser *p);
 static Node *parse_expr(Parser *p);
 static Node *parse_block(Parser *p);
 
-/* ---------- 表达式 ---------- */
+/* ---------- Expressions ---------- */
 
 static Node *parse_or(Parser *p);
 
@@ -228,8 +231,9 @@ static Node *parse_and(Parser *p) {
     }
     return l;
 }
-/* 优先级（docs/02 §3.6，低→高）：and → | → ^ → & → not。
- * 二元全部左结合；每层右操作数落到下一层。 */
+/* Precedence (docs/02 section 3.6, low to high): and -> | -> ^ -> & -> not.
+ * All binary operators are left-associative; the right operand of each level
+ * descends to the next level. */
 static Node *parse_bitor(Parser *p) {
     Span start = p->cur.span;
     Node *l = parse_bitxor(p);
@@ -298,7 +302,7 @@ static Node *parse_comparison(Parser *p) {
     }
     return l;
 }
-/* 移位 << >>：紧于比较、松于 + - ..（docs/02 §3.6）；左结合。 */
+/* Shift << >>: tighter than comparison, looser than + - .. (docs/02 section 3.6); left-associative. */
 static Node *parse_shift(Parser *p) {
     Span start = p->cur.span;
     Node *l = parse_additive(p);
@@ -365,7 +369,7 @@ static Node *parse_postfix(Parser *p) {
                     break;
                 }
             }
-            expect_close(p, TK_RPAREN, start, "闭括号 )", ")");
+            expect_close(p, TK_RPAREN, start, "closing )", ")");
             int n = 0;
             Node **items = nl_finish(p, &args, &n);
             Node *call = ast_new(p->ar, N_CALL, start);
@@ -379,7 +383,7 @@ static Node *parse_postfix(Parser *p) {
             advance(p);
             skip_newlines(p);
             Node *idx = parse_expr(p);
-            expect_close(p, TK_RBRACKET, start, "闭括号 ]", "]");
+            expect_close(p, TK_RBRACKET, start, "closing ]", "]");
             Node *n = ast_new(p->ar, N_INDEX, start);
             if (n) {
                 n->a = e; n->b = idx;
@@ -389,7 +393,7 @@ static Node *parse_postfix(Parser *p) {
         } else if (p->cur.kind == TK_DOT) {
             Span start = e->span;
             advance(p);
-            const char *name = expect_ident(p, "字段名");
+            const char *name = expect_ident(p, "field name");
             Node *n = ast_new(p->ar, N_FIELD, start);
             if (n) {
                 n->a = e; n->name = name;
@@ -456,8 +460,8 @@ static Node *parse_primary(Parser *p) {
             advance(p);
             skip_newlines(p);
             Node *e = parse_expr(p);
-            skip_newlines(p); /* 括号内换行合法（§2.6 规则3）：表达式后可换行再写 ) */
-            expect_close(p, TK_RPAREN, start, "闭括号 )", ")");
+            skip_newlines(p); /* Newlines inside brackets are allowed (section 2.6 rule 3): a newline may appear after the expression before ) */
+            expect_close(p, TK_RPAREN, start, "closing )", ")");
             p->depth--;
             return e;
         }
@@ -472,7 +476,7 @@ static Node *parse_primary(Parser *p) {
             return ast_new(p->ar, N_LITERAL, start);
         default: {
             Diagnostic *d = dl_add(p->diags, SEV_ERROR, PH_PARSE, SIU_E0201,
-                                   "这里不应该出现 \"%s\"", token_display(&t));
+                                   "\"%s\" should not appear here", token_display(&t));
             if (d) diag_primary(d, t.span, NULL);
             advance(p);
             return ast_new(p->ar, N_LITERAL, start);
@@ -495,8 +499,8 @@ static Node *parse_list_lit(Parser *p) {
             break;
         }
     }
-    skip_newlines(p); /* 括号内换行合法（§2.6 规则3）：最后一项后可换行再写 ] */
-    expect_close(p, TK_RBRACKET, start, "闭括号 ]", "]");
+    skip_newlines(p); /* Newlines inside brackets are allowed (section 2.6 rule 3): a newline may appear after the last item before ] */
+    expect_close(p, TK_RBRACKET, start, "closing ]", "]");
     p->depth--;
     int n = 0;
     Node **arr = nl_finish(p, &items, &n);
@@ -520,15 +524,15 @@ static Node *parse_map_lit(Parser *p) {
         return n ? n : ast_new(p->ar, N_LITERAL, start);
     }
 
-    /* 非 map 形态的 { 在表达式位置 → E0211 裸块 */
+    /* A non-map { in expression position -> E0211 bare block */
     if (p->cur.kind != TK_IDENT && p->cur.kind != TK_STR) {
         Diagnostic *d = dl_add(p->diags, SEV_ERROR, PH_PARSE, SIU_E0211,
-                               "代码块 \"{}\" 不是表达式");
+                               "Code block \"{}\" is not an expression");
         if (d) {
             diag_primary(d, start, NULL);
-            diag_help(d, "用 fn () { ... } 定义函数值");
+            diag_help(d, "Define a function value with fn () { ... }");
         }
-        /* 粗恢复：跳过到匹配 } */
+        /* Panic recovery: skip to the matching } */
         int depth = 1;
         while (!at_end(p) && depth > 0) {
             if (p->cur.kind == TK_LBRACE) depth++;
@@ -545,7 +549,7 @@ static Node *parse_map_lit(Parser *p) {
         Node *key = NULL;
         if (p->cur.kind == TK_STR) {
             Value v = p->cur.value;
-            Span ksp = p->cur.span;   /* 键 span 必须指向字符串本身，而非 '{' */
+            Span ksp = p->cur.span;   /* The key span must point at the string itself, not at '{' */
             advance(p);
             key = ast_new(p->ar, N_LITERAL, ksp);
             if (key) { key->lit = v; }
@@ -557,17 +561,17 @@ static Node *parse_map_lit(Parser *p) {
             if (key) key->lit = v_str(name ? name : "");
         } else {
             Diagnostic *d = dl_add(p->diags, SEV_ERROR, PH_PARSE, SIU_E0212,
-                                   "map 的键必须是字符串或标识符");
+                                   "Map keys must be strings or identifiers");
             if (d) {
                 diag_primary(d, p->cur.span, NULL);
-                diag_help(d, "写成 \"键\": 值 或 键: 值");
+                diag_help(d, "Write \"key\": value or key: value");
             }
             advance(p);
             key = ast_new(p->ar, N_LITERAL, start);
         }
         nl_push(p, &kv, key);
 
-        if (p->cur.kind != TK_COLON) err_expected(p, "冒号 :");
+        if (p->cur.kind != TK_COLON) err_expected(p, "colon :");
         else advance(p);
         skip_newlines(p);
         Node *val = parse_expr(p);
@@ -581,8 +585,8 @@ static Node *parse_map_lit(Parser *p) {
         }
         break;
     }
-    skip_newlines(p); /* 括号内换行合法（§2.6 规则3）：最后一项后可换行再写 } */
-    expect_close(p, TK_RBRACE, start, "闭括号 }", "}");
+    skip_newlines(p); /* Newlines inside brackets are allowed (section 2.6 rule 3): a newline may appear after the last item before } */
+    expect_close(p, TK_RBRACE, start, "closing }", "}");
     p->depth--;
     int n = 0;
     Node **arr = nl_finish(p, &kv, &n);
@@ -591,18 +595,18 @@ static Node *parse_map_lit(Parser *p) {
     return mp ? mp : ast_new(p->ar, N_LITERAL, start);
 }
 
-/* 函数参数列表，遇到 ) 结束；返回参数节点数写入 outn */
+/* Function parameter list; ends at ). The number of parameter nodes is written to outn */
 static Node **parse_params(Parser *p, int *outn) {
     NL ps = {0};
     skip_newlines(p);
     if (p->cur.kind == TK_RPAREN) { *outn = 0; return ast_items_new(p->ar, 0); }
     for (;;) {
-        const char *name = expect_ident(p, "参数名");
+        const char *name = expect_ident(p, "parameter name");
         Span ksp = p->prev.span;
         for (int i = 0; i < ps.n; i++) {
             if (ps.p[i]->name && strcmp(ps.p[i]->name, name) == 0) {
                 Diagnostic *d = dl_add(p->diags, SEV_ERROR, PH_PARSE, SIU_E0206,
-                                       "参数 \"%s\" 重复", name);
+                                       "Parameter \"%s\" is duplicated", name);
                 if (d) diag_primary(d, ksp, NULL);
                 break;
             }
@@ -619,12 +623,12 @@ static Node **parse_params(Parser *p, int *outn) {
 static Node *parse_fn_expr(Parser *p) {
     Span start = p->cur.span;
     advance(p); /* fn */
-    if (p->cur.kind != TK_LPAREN) { err_expected(p, "参数列表 ("); }
+    if (p->cur.kind != TK_LPAREN) { err_expected(p, "parameter list ("); }
     else advance(p);
     int nparams = 0;
     Node **params = parse_params(p, &nparams);
-    expect_close(p, TK_RPAREN, start, "闭括号 )", ")");
-    skip_newlines(p); /* 函数体允许换行再写 { */
+    expect_close(p, TK_RPAREN, start, "closing )", ")");
+    skip_newlines(p); /* The function body may be preceded by a newline before { */
     Node *body = parse_block(p);
     Node *n = ast_new(p->ar, N_FN_EXPR, start);
     if (n) {
@@ -634,13 +638,13 @@ static Node *parse_fn_expr(Parser *p) {
     return n ? n : ast_new(p->ar, N_LITERAL, start);
 }
 
-/* ---------- 语句 ---------- */
+/* ---------- Statements ---------- */
 
 static Node *parse_let(Parser *p, bool exported) {
     Span start = p->cur.span;
     advance(p); /* let */
-    const char *name = expect_ident(p, "变量名");
-    if (p->cur.kind != TK_ASSIGN) err_expected(p, "赋值号 =");
+    const char *name = expect_ident(p, "variable name");
+    if (p->cur.kind != TK_ASSIGN) err_expected(p, "assignment =");
     else advance(p);
     skip_newlines(p);
     Node *val = parse_expr(p);
@@ -657,12 +661,12 @@ static Node *parse_fn_decl(Parser *p, bool exported) {
     advance(p); /* fn */
     if (p->cur.kind == TK_LPAREN) {
         Diagnostic *d = dl_add(p->diags, SEV_ERROR, PH_PARSE, SIU_E0209,
-                               "fn 后面缺少函数名");
+                               "Missing function name after fn");
         if (d) {
             diag_primary(d, start, NULL);
-            diag_help(d, "匿名函数请写成 let f = fn (参数) { ... }");
+            diag_help(d, "Write an anonymous function as let f = fn (param) { ... }");
         }
-        /* 粗恢复：吞掉参数表与函数体 */
+        /* Panic recovery: consume the parameter list and function body */
         advance(p); /* ( */
         int dummy = 0;
         (void)parse_params(p, &dummy);
@@ -670,13 +674,13 @@ static Node *parse_fn_decl(Parser *p, bool exported) {
         (void)parse_block(p);
         return ast_new(p->ar, N_LITERAL, start);
     }
-    const char *name = expect_ident(p, "函数名");
-    if (p->cur.kind != TK_LPAREN) err_expected(p, "参数列表 (");
+    const char *name = expect_ident(p, "function name");
+    if (p->cur.kind != TK_LPAREN) err_expected(p, "parameter list (");
     else advance(p);
     int nparams = 0;
     Node **params = parse_params(p, &nparams);
-    expect_close(p, TK_RPAREN, start, "闭括号 )", ")");
-    skip_newlines(p); /* docs/02 §2.6：函数体是语句的一部分，允许换行再写 { */
+    expect_close(p, TK_RPAREN, start, "closing )", ")");
+    skip_newlines(p); /* docs/02 section 2.6: the function body is part of the statement, so a newline before { is allowed */
     Node *body = parse_block(p);
     Node *n = ast_new(p->ar, N_FN_DECL, start);
     if (n) {
@@ -697,7 +701,7 @@ static Node *parse_if(Parser *p) {
     Node *n = ast_new(p->ar, N_IF, start);
     if (!n) return thenb;
     n->a = cond; n->b = thenb;
-    skip_newlines(p); /* docs/02 §2.6：else 不能作为新语句开头，换行后仍绑定本 if */
+    skip_newlines(p); /* docs/02 section 2.6: else cannot start a new statement; after a newline it still binds to this if */
     if (p->cur.kind == TK_ELSE) {
         advance(p);
         skip_newlines(p);
@@ -706,7 +710,7 @@ static Node *parse_if(Parser *p) {
         } else if (p->cur.kind == TK_LBRACE) {
             n->c = parse_block(p);
         } else if (!at_end(p)) {
-            err_expected(p, "else 后的 if 或代码块");
+            err_expected(p, "an if or code block after else");
         }
     }
     n->span = merge_span(start, p->prev.span);
@@ -729,13 +733,13 @@ static Node *parse_for(Parser *p) {
     Span start = p->cur.span;
     advance(p);
     skip_newlines(p);
-    const char *name = expect_ident(p, "循环变量名");
+    const char *name = expect_ident(p, "loop variable name");
     if (p->cur.kind != TK_IN) {
         Diagnostic *d = dl_add(p->diags, SEV_ERROR, PH_PARSE, SIU_E0208,
-                               "for 循环缺少 \"in\"");
+                               "for loop is missing \"in\"");
         if (d) {
             diag_primary(d, p->cur.span, NULL);
-            diag_help(d, "写成 for 变量 in 可迭代值 { ... }");
+            diag_help(d, "Write for variable in iterable { ... }");
         }
         if (p->cur.kind == TK_IDENT) advance(p);
     } else {
@@ -753,9 +757,11 @@ static Node *parse_for(Parser *p) {
 static Node *parse_return(Parser *p) {
     Span start = p->cur.span;
     advance(p);
-    /* docs/02 §2.6：换行在语句边界终止语句。"return" 不在续行例外清单
-     * （二元运算符/逗号/=/(/[/{）里，所以 return 后的换行 = 空 return；
-     * 不 skip_newlines，否则会把下一行误当成返回值（如 return\n42）。 */
+    /* docs/02 section 2.6: a newline terminates a statement at a statement
+     * boundary. "return" is not in the continuation exception list
+     * (binary operators / commas / = / ( / [ / {), so a newline after return
+     * means an empty return; do not skip_newlines, otherwise the next line would
+     * be mistaken for the return value (for example return\n42). */
     Node *val = NULL;
     if (p->cur.kind != TK_NEWLINE && p->cur.kind != TK_SEMI &&
         p->cur.kind != TK_RBRACE && !at_end(p)) {
@@ -781,7 +787,7 @@ static Node *parse_import(Parser *p) {
         if (pathlit) pathlit->lit = v;
         if (p->cur.kind == TK_AS) {
             advance(p);
-            name = expect_ident(p, "别名");
+            name = expect_ident(p, "alias");
         }
     } else if (p->cur.kind == TK_IDENT) {
         const char *modname = intern_ident(p, &p->cur);
@@ -793,14 +799,14 @@ static Node *parse_import(Parser *p) {
         name = modname;
         if (p->cur.kind == TK_AS) {
             advance(p);
-            name = expect_ident(p, "别名");
+            name = expect_ident(p, "alias");
         }
     } else {
         Diagnostic *d = dl_add(p->diags, SEV_ERROR, PH_PARSE, SIU_E0213,
-                               "import 后面只能是字符串路径或内置模块名");
+                               "After import only a string path or a built-in module name is allowed");
         if (d) {
             diag_primary(d, p->cur.span, NULL);
-            diag_help(d, "例如 import \"lib/util.siu\" 或 import math");
+            diag_help(d, "For example import \"lib/util.siu\" or import math");
         }
         return ast_new(p->ar, N_LITERAL, start);
     }
@@ -817,10 +823,11 @@ static Node *parse_export(Parser *p) {
     if (p->cur.kind == TK_FN) inner = parse_fn_decl(p, true);
     else if (p->cur.kind == TK_LET) inner = parse_let(p, true);
     else if (p->cur.kind == TK_EOF) {
-        /* 保持空 inner：resolver 报 E0308（export 缺少目标） */
+        /* Keep inner empty: the resolver reports E0308 (export missing a target) */
     } else {
-        /* 不发 E0202：照常解析后续语句/表达式并包成 N_EXPORT，
-         * 让 resolver 在 N_EXPORT 分支报 E0308（export 只能用于 fn/let）。 */
+        /* Do not emit E0202: keep parsing the following statement/expression and
+         * wrap it in N_EXPORT, letting the resolver report E0308 in the N_EXPORT
+         * branch (export may only be applied to fn/let). */
         inner = parse_stmt(p);
     }
     Node *n = ast_new(p->ar, N_EXPORT, start);
@@ -836,10 +843,10 @@ static Node *parse_expr_or_assign(Parser *p) {
         Node *rhs = parse_expr(p);
         if (e->kind != N_IDENT && e->kind != N_INDEX && e->kind != N_FIELD) {
             Diagnostic *d = dl_add(p->diags, SEV_ERROR, PH_PARSE, SIU_E0204,
-                                   "不能给这个表达式赋值");
+                                   "This expression cannot be assigned to");
             if (d) {
                 diag_primary(d, e->span, NULL);
-                diag_help(d, "只能给变量、索引或字段赋值");
+                diag_help(d, "Only variables, indices, and fields may be assigned to");
             }
         }
         Node *n = ast_new(p->ar, N_ASSIGN, e->span);
@@ -857,7 +864,7 @@ static Node *parse_expr_or_assign(Parser *p) {
 static Node *parse_block(Parser *p) {
     Span start = p->cur.span;
     if (p->cur.kind != TK_LBRACE) {
-        err_expected(p, "代码块 {");
+        err_expected(p, "code block {");
         return ast_new(p->ar, N_BLOCK, start);
     }
     p->depth++;
@@ -868,7 +875,7 @@ static Node *parse_block(Parser *p) {
     while (p->cur.kind != TK_RBRACE && !at_end(p)) {
         Node *s = parse_stmt(p);
         nl_push(p, &items, s);
-        /* 错误/语句后同步到语句边界；遇到下一条语句开头即停，勿吞 */
+        /* Synchronize to the statement boundary after an error/statement; stop at the next statement start, do not swallow it */
         while (!at_end(p) && p->cur.kind != TK_NEWLINE &&
                p->cur.kind != TK_SEMI && p->cur.kind != TK_RBRACE &&
                !starts_stmt(p->cur.kind)) {
@@ -912,10 +919,10 @@ static Node *parse_stmt(Parser *p) {
     }
     if (is_stm_binop(p->cur.kind)) {
         Diagnostic *d = dl_add(p->diags, SEV_ERROR, PH_PARSE, SIU_E0210,
-                               "语句不能以 \"%s\" 开头", token_display(&p->cur));
+                               "A statement may not start with \"%s\"", token_display(&p->cur));
         if (d) {
             diag_primary(d, p->cur.span, NULL);
-            diag_help(d, "把 \"%s\" 移到上一行行尾，或合并成一条语句", token_display(&p->cur));
+            diag_help(d, "Move \"%s\" to the end of the previous line, or merge it into one statement", token_display(&p->cur));
         }
         advance(p);
         return NULL;
@@ -924,7 +931,7 @@ static Node *parse_stmt(Parser *p) {
     return parse_expr_or_assign(p);
 }
 
-/* ---------- 入口 ---------- */
+/* ---------- Entry point ---------- */
 
 Node *parse_program(AstArena *ar, const char *file, const char *src, size_t len,
                     DiagList *diags, SourceSet *sources, StrPool *pool) {

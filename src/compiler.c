@@ -1,10 +1,13 @@
-/* Siu 编译器：模块图 → 字节码 Program（docs/05 §1–§3, §8）
+/* Siu compiler: module graph -> bytecode Program (docs/05 sections 1-3, section 8)
  *
- * - 每个模块顶层与每个函数/匿名函数各产出一个 Proto
- * - 严格按 48 条指令与栈效果生成；常量池按值去重；Span 表全程序共享去重
- * - max_stack 用抽象栈模拟（保守）
- * - 轻量静态类型跟踪：两边都确定的非法二元运算提前报 E0501（运行期仍兜底）
- * - 有 error 级诊断时绝不产出 Program
+ * - One Proto is produced per module top level and per function/anonymous function
+ * - Strictly generated according to the 48 instructions and stack effects; the
+ *   constant pool is deduplicated by value; the Span table is shared and
+ *   deduplicated across the whole program
+ * - max_stack is modeled with an abstract stack (conservative)
+ * - Lightweight static type tracking: illegal binary operations where both sides
+ *   are known are reported early as E0501 (the runtime still has a fallback)
+ * - A Program is never produced when there are error-level diagnostics
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,29 +28,30 @@
 #define MAX_CONST_LIMIT  1048576
 #define MAX_CODE_LIMIT   1048575
 
-/* ---- 轻量静态类型标签 ---- */
+/* ---- Lightweight static type labels ---- */
 typedef enum {
     T_UNKNOWN = 0,
     T_NIL, T_BOOL, T_INT, T_FLOAT, T_STR, T_LIST, T_MAP, T_FN
 } STy;
 
-/* 帧栈深度上限：解析器嵌套上限 256，再加模块根帧与余量。
- * 必须 >= 解析器的 SIU_MAX_PARSE_DEPTH，否则深层嵌套 fn 会越界写 frames[]。 */
+/* Frame stack depth limit: the parser nesting limit is 256, plus the module
+ * root frame and slack. Must be >= the parser's SIU_MAX_PARSE_DEPTH, otherwise
+ * deeply nested fns will write out of bounds in frames[]. */
 #define CX_MAX_FRAMES 320
 
 typedef struct EFrame {
-    int     proto_idx;   /* protos[] 下标；绝不能缓存 Proto*——protos 会 realloc */
+    int     proto_idx;   /* protos[] index; never cache Proto* -- protos may realloc */
     Insn   *code;
     int     ncode, capcode;
     int     stack, maxstack;
     STy    *slotty;
     int     slottycap;
-    int     loopdepth;   /* 当前帧内正在编译的循环嵌套层数（仅本帧） */
+    int     loopdepth;   /* Number of nested loops currently being compiled within this frame (this frame only) */
     int     constcap;
-    /* 常量去重哈希（本 proto 内 Value -> const 下标）。
-     * 槽存 const_index+1；0 表示空。开放寻址线性探测。 */
+    /* Constant deduplication hash (Value -> const index within this proto).
+     * Slots store const_index+1; 0 means empty. Open addressing with linear probing. */
     int    *ctab;
-    size_t  cslots;      /* 2 的幂 */
+    size_t  cslots;      /* Power of two */
     size_t  cused;
 } EFrame;
 
@@ -62,18 +66,18 @@ typedef struct Cx {
     int         *brk;  int nbrk, capbrk;
     int         *cont; int ncont, capcont;
     Span         last_span;
-    /* Span 去重哈希（全程序 Span -> spans 下标）。槽存 idx+1；0 空。 */
+    /* Span deduplication hash (whole-program Span -> spans index). Slots store idx+1; 0 means empty. */
     int         *spantab;
     size_t       spanslots;
     size_t       spanused;
 } Cx;
 
-/* ================= 基础工具 ================= */
+/* ================= Basic utilities ================= */
 
 static EFrame *fr(Cx *cx) { return &cx->frames[cx->nframe - 1]; }
 
-/* 永远通过下标现取 Proto：p->protos 会在 proto_new 里 realloc，
- * 缓存 Proto* 会在外层帧里变成 use-after-realloc（堆破坏）。 */
+/* Always fetch Proto through its index: p->protos reallocs inside proto_new,
+ * and caching Proto* becomes use-after-realloc in an outer frame (heap corruption). */
 static Proto *fr_proto(Cx *cx) { return &cx->prog->protos[fr(cx)->proto_idx]; }
 
 static const char *sty_name(STy t)
@@ -123,11 +127,11 @@ static const char *op_text(TokenKind op)
 
 static void oom_diag(DiagList *dl)
 {
-    Diagnostic *d = dl_add(dl, SEV_ERROR, PH_INTERNAL, SIU_E9000, "内存不足");
-    if (d) diag_note(d, "这是 Siu 的缺陷，不是你的代码问题");
+    Diagnostic *d = dl_add(dl, SEV_ERROR, PH_INTERNAL, SIU_E9000, "Out of memory");
+    if (d) diag_note(d, "This is a defect in Siu, not a problem in your code");
 }
 
-/* ---------------- Span 表 ---------------- */
+/* ---------------- Span table ---------------- */
 static uint64_t mix64(uint64_t h)
 {
     h ^= h >> 33; h *= UINT64_C(0xFF51AFD7ED558CCD);
@@ -158,7 +162,7 @@ static int span_idx(Cx *cx, Span sp)
     if (span_valid(sp)) cx->last_span = sp;
     Program *p = cx->prog;
 
-    /* 首次：建表（容量 16） */
+    /* First time: build the table (capacity 16) */
     if (!cx->spantab) {
         cx->spanslots = 16;
         cx->spantab = (int *)siu_calloc(cx->spanslots, sizeof(int));
@@ -169,12 +173,12 @@ static int span_idx(Cx *cx, Span sp)
     size_t h = (size_t)(span_hash(sp) & mask);
     for (;;) {
         int slot = cx->spantab[h];
-        if (slot == 0) break;                 /* 空槽：未命中 */
+        if (slot == 0) break;                 /* Empty slot: miss */
         if (span_eq(p->spans[slot - 1], sp)) return slot - 1;
         h = (h + 1) & mask;
     }
 
-    /* 未命中：追加到 spans 表 */
+    /* Miss: append to the spans table */
     if (p->nspans >= cx->spancap) {
         int nc = cx->spancap ? cx->spancap * 2 : 16;
         Span *ns = siu_realloc(p->spans, sizeof(Span) * (size_t)nc);
@@ -186,7 +190,7 @@ static int span_idx(Cx *cx, Span sp)
     cx->spantab[h] = idx + 1;
     cx->spanused++;
 
-    /* 负载 ~0.7 时扩容重建 */
+    /* Grow and rebuild at load factor ~0.7 */
     if (cx->spanused * 10 >= cx->spanslots * 7) {
         size_t ns = cx->spanslots * 2;
         int *nt = (int *)siu_calloc(ns, sizeof(int));
@@ -207,7 +211,7 @@ static int span_idx(Cx *cx, Span sp)
     return idx;
 }
 
-/* ---------------- 常量池 ---------------- */
+/* ---------------- Constant pool ---------------- */
 static bool const_eq(Value a, Value b)
 {
     if (a.type != b.type) return false;
@@ -255,7 +259,7 @@ static int add_const(Cx *cx, Value v)
     Proto *pr = fr_proto(cx);
     EFrame *f = fr(cx);
 
-    /* 首次：建表（容量 16） */
+    /* First time: build the table (capacity 16) */
     if (!f->ctab) {
         f->cslots = 16;
         f->ctab = (int *)siu_calloc(f->cslots, sizeof(int));
@@ -274,7 +278,7 @@ static int add_const(Cx *cx, Value v)
 
     if (pr->nconsts >= MAX_CONST_LIMIT) {
         dl_add(cx->diags, SEV_ERROR, PH_COMPILE, SIU_E0402,
-               "常量过多（%d，上限 %d）", pr->nconsts + 1, MAX_CONST_LIMIT);
+               "Too many constants (%d, limit %d)", pr->nconsts + 1, MAX_CONST_LIMIT);
         return 0;
     }
     if (pr->nconsts >= f->constcap) {
@@ -289,7 +293,7 @@ static int add_const(Cx *cx, Value v)
     f->ctab[h] = idx + 1;
     f->cused++;
 
-    /* 负载 ~0.7 扩容重建 */
+    /* Grow and rebuild at load factor ~0.7 */
     if (f->cused * 10 >= f->cslots * 7) {
         size_t ns = f->cslots * 2;
         int *nt = (int *)siu_calloc(ns, sizeof(int));
@@ -310,7 +314,7 @@ static int add_const(Cx *cx, Value v)
     return idx;
 }
 
-/* ---------------- 指令发射与栈效果 ---------------- */
+/* ---------------- Instruction emission and stack effects ---------------- */
 static void stack_delta(EFrame *f, int d)
 {
     f->stack += d;
@@ -328,7 +332,7 @@ static int emit(Cx *cx, int op, int operand, Span sp)
     }
     if (f->ncode >= MAX_CODE_LIMIT) {
         dl_add(cx->diags, SEV_ERROR, PH_COMPILE, SIU_E0403,
-               "函数 “%s” 指令过多（上限 %d）", fr_proto(cx)->name, MAX_CODE_LIMIT);
+               "Function \"%s\" has too many instructions (limit %d)", fr_proto(cx)->name, MAX_CODE_LIMIT);
         return f->ncode;
     }
     Insn in;
@@ -382,11 +386,11 @@ static void patch_jump(Cx *cx, int insn_idx, int target)
     int off = target - (insn_idx + 1);
     if (off < -MAX_CODE_LIMIT || off > MAX_CODE_LIMIT)
         dl_add(cx->diags, SEV_ERROR, PH_COMPILE, SIU_E0403,
-               "跳转距离过大（%d 条指令，上限 %d）", off, MAX_CODE_LIMIT);
+               "Jump offset too large (%d instructions, limit %d)", off, MAX_CODE_LIMIT);
     f->code[insn_idx].operand = off;
 }
 
-/* ---------------- Proto 构建 ---------------- */
+/* ---------------- Proto construction ---------------- */
 static Proto *proto_new(Cx *cx, const char *name, FnScopeInfo *fi)
 {
     Program *p = cx->prog;
@@ -419,7 +423,7 @@ static Proto *proto_new(Cx *cx, const char *name, FnScopeInfo *fi)
     }
     if (pr->nlocals > MAX_LOCALS_LIMIT)
         dl_add(cx->diags, SEV_ERROR, PH_COMPILE, SIU_E0401,
-               "函数 “%s” 的局部变量过多（%d，上限 %d）",
+               "Function \"%s\" has too many local variables (%d, limit %d)",
                pr->name, pr->nlocals, MAX_LOCALS_LIMIT);
     return pr;
 }
@@ -428,7 +432,7 @@ static void push_frame(Cx *cx, int proto_idx)
 {
     if (cx->nframe >= CX_MAX_FRAMES) {
         dl_add(cx->diags, SEV_ERROR, PH_COMPILE, SIU_E9000,
-               "编译帧栈过深（%d 层，上限 %d）", cx->nframe + 1, CX_MAX_FRAMES);
+               "Compilation frame stack too deep (%d levels, limit %d)", cx->nframe + 1, CX_MAX_FRAMES);
         return;
     }
     Proto *pr = &cx->prog->protos[proto_idx];
@@ -474,23 +478,23 @@ static STy get_ty(Cx *cx, int slot)
     return f->slotty[slot];
 }
 
-/* ---------------- 类型检查 ---------------- */
+/* ---------------- Type checking ---------------- */
 static void diag_type_err(Cx *cx, TokenKind op, STy ta, Span spa, STy tb, Span spb)
 {
     Diagnostic *d = dl_add(cx->diags, SEV_ERROR, PH_COMPILE, SIU_E0501,
-                           "运算符 “%s” 不支持 %s 与 %s",
+                           "Operator \"%s\" does not support %s and %s",
                            op_text(op), sty_name(ta), sty_name(tb));
     if (!d) return;
     if (span_valid(spa)) diag_primary(d, spa, NULL);
     if (span_valid(spb)) diag_secondary(d, spb, NULL);
     if (op == TK_PLUS && ((ta == T_INT || ta == T_FLOAT) && tb == T_STR))
-        diag_help(d, "用 str(数值) .. 字符串 把数字转成字符串再拼接");
+        diag_help(d, "Convert the number to a string with str(value) .. string before concatenating");
     else if (op == TK_PLUS && (ta == T_STR && (tb == T_INT || tb == T_FLOAT)))
-        diag_help(d, "用 字符串 .. str(数值) 把数字转成字符串再拼接");
+        diag_help(d, "Convert the number to a string with string .. str(value) before concatenating");
     else if (op == TK_DOTDOT)
-        diag_help(d, ".. 两侧都必须是 str，数字请先用 str() 转换");
+        diag_help(d, "Both sides of .. must be str; convert numbers with str() first");
     else
-        diag_help(d, "统一两侧类型后再运算");
+        diag_help(d, "Unify the types on both sides before operating");
 }
 
 static STy check_arith(Cx *cx, TokenKind op, STy ta, Span spa, STy tb, Span spb)
@@ -524,9 +528,11 @@ static STy check_arith(Cx *cx, TokenKind op, STy ta, Span spa, STy tb, Span spb)
         return T_BOOL;
     case TK_BITAND: case TK_BITOR: case TK_BXOR:
     case TK_SHL: case TK_SHR:
-        /* 位运算（docs/02 §3.6）：VM 在运行期统一做 int 检查（E0501）与
-         * 移位量范围检查（E0520）。这里不提前报编译期 E0501，保证 `1.5 & 1`
-         * 走运行期诊断（exit 70）而非编译期（exit 65）；结果恒为 int。 */
+        /* Bitwise operations (docs/02 section 3.6): the VM performs the int check
+         * (E0501) and shift-amount range check (E0520) at runtime. We do not report
+         * compile-time E0501 early here, so that `1.5 & 1` goes through the runtime
+         * diagnostic (exit 70) instead of a compile-time one (exit 65); the result
+         * is always int. */
         (void)known; (void)ta; (void)tb; (void)spa; (void)spb;
         return T_INT;
     default:
@@ -542,7 +548,7 @@ static bool __attribute__((unused)) lit_is_zero(Node *e)
     return false;
 }
 
-/* ---------------- 前向声明 ---------------- */
+/* ---------------- Forward declarations ---------------- */
 static STy c_expr(Cx *cx, Node *e);
 static void c_stmt(Cx *cx, Node *s);
 static int compile_function(Cx *cx, Node *fnn);
@@ -558,7 +564,7 @@ static STy builtin_ret_type(const char *name)
     return T_UNKNOWN;
 }
 
-/* ---------------- 表达式 ---------------- */
+/* ---------------- Expressions ---------------- */
 static STy c_expr(Cx *cx, Node *e)
 {
     EFrame *f = fr(cx);
@@ -600,7 +606,7 @@ static STy c_expr(Cx *cx, Node *e)
                               -1, e->a->span);
             STy tb = c_expr(cx, e->b);
             emit(cx, OP_CHECK_BOOL, -1, e->b ? e->b->span : e->span);
-            int merge_depth = f->stack;  /* 两条分支汇合后栈深 = 一个 bool 结果 */
+            int merge_depth = f->stack;  /* Stack depth after the two branches merge = one bool result */
             if (ta != T_UNKNOWN && ta != T_BOOL)
                 diag_type_err(cx, op, ta, e->a->span, T_BOOL, e->a->span);
             if (tb != T_UNKNOWN && tb != T_BOOL && e->b)
@@ -609,16 +615,19 @@ static STy c_expr(Cx *cx, Node *e)
             patch_jump(cx, jshort, f->ncode);
             emit(cx, OP_CONST, add_const(cx, v_bool(op == TK_OR)), e->span);
             patch_jump(cx, jend, f->ncode);
-            /* 上面这条 CONST 只在短路分支执行；线性栈追踪会高估一层，
-             * 这里回到汇合深度，避免 max_stack 随 and/or 数量无界漂移。 */
+            /* This CONST above only executes in the short-circuit branch; linear
+             * stack tracking overestimates by one level. Return to the merge depth
+             * here so max_stack does not drift without bound with the number of
+             * and/or nodes. */
             f->stack = merge_depth;
             return T_BOOL;
         }
         STy ta = c_expr(cx, e->a);
         STy tb = c_expr(cx, e->b);
         STy res = check_arith(cx, op, ta, e->a->span, tb, e->b ? e->b->span : e->span);
-        /* D4 裁决：除数为零不在编译期报 E0502（那会让运行期码配编译段 exit=65）。
-         * 留给 VM 在运行期抛出 E0502 -> exit=70，与 docs/03 §3.5 一致。 */
+        /* D4 decision: division by zero is not reported as E0502 at compile time
+         * (that would pair runtime code with a compile-section exit=65). Leave
+         * E0502 to the VM at runtime -> exit=70, consistent with docs/03 section 3.5. */
         switch (op) {
         case TK_PLUS: emit(cx, OP_ADD, -1, e->span); break;
         case TK_MINUS: emit(cx, OP_SUB, -1, e->span); break;
@@ -644,8 +653,9 @@ static STy c_expr(Cx *cx, Node *e)
     case N_UNARY: {
         STy ta = c_expr(cx, e->a);
         if (e->op == TK_BNOT) {
-            /* 一元按位取反（docs/02 §3.6）：VM 运行期做 int 检查（E0501），
-             * 不提前报编译期错误；结果恒为 int。位运算不做常量折叠。 */
+            /* Unary bitwise NOT (docs/02 section 3.6): the VM performs the int check
+             * (E0501) at runtime, with no early compile-time error; the result is
+             * always int. Bitwise operations are not constant-folded. */
             (void)ta;
             emit(cx, OP_BNOT, -1, e->span);
             return T_INT;
@@ -699,7 +709,7 @@ static STy c_expr(Cx *cx, Node *e)
     }
 }
 
-/* ---------------- 语句 ---------------- */
+/* ---------------- Statements ---------------- */
 static void c_block(Cx *cx, Node *b)
 {
     if (!b) return;
@@ -723,7 +733,7 @@ static void c_stmt(Cx *cx, Node *s)
     switch (s->kind) {
     case N_LET: {
         STy t = c_expr(cx, s->a);
-        /* 循环体内被捕获的 let：每轮新建 cell 再写入，使每轮闭包捕获独立变量。 */
+        /* A let captured inside a loop body: allocate a new cell each round before writing, so each round's closure captures an independent variable. */
         if (f->loopdepth > 0) {
             Proto *pr = fr_proto(cx);
             if (pr->boxed && s->sym_index >= 0 && s->sym_index < pr->nlocals
@@ -783,8 +793,9 @@ static void c_stmt(Cx *cx, Node *s)
         emit(cx, OP_ITER_NEW, -1, s->span);
         int top = f->ncode;
         int jnext = emit(cx, OP_ITER_NEXT, -1, s->span);
-        /* 循环变量若被内层闭包捕获（boxed），每轮先换一个新 cell，
-         * 再把本迭代元素写进去——每轮闭包捕获独立变量（Lua for 语义）。 */
+        /* If the loop variable is captured (boxed) by an inner closure, allocate a
+         * fresh cell each round before writing this iteration's element into it --
+         * each round's closure captures an independent variable (Lua for semantics). */
         {
             Proto *pr = fr_proto(cx);
             if (pr->boxed && s->sym_index >= 0 && s->sym_index < pr->nlocals
@@ -798,8 +809,8 @@ static void c_stmt(Cx *cx, Node *s)
         f->loopdepth--;
         int back = emit(cx, OP_JUMP, 0, s->span);
         patch_jump(cx, back, top);
-        int end = f->ncode;          /* 下标：循环尾 POP（仅 break 路径用到，此时 iter 仍在栈上） */
-        int after_loop = end + 1;    /* 自然出口：ITER_NEXT 失败时已自行 pop iter，须跳过这条 POP */
+        int end = f->ncode;          /* Index: POP at loop tail (only the break path uses it; the iter is still on the stack then) */
+        int after_loop = end + 1;    /* Natural exit: when ITER_NEXT fails it has already popped the iter itself, so this POP must be skipped */
         patch_jump(cx, jnext, after_loop);
         emit(cx, OP_POP, -1, s->span);
         for (int i = nbrk; i < cx->nbrk; i++) patch_jump(cx, cx->brk[i], end);
@@ -851,7 +862,7 @@ static void c_stmt(Cx *cx, Node *s)
                 emit(cx, OP_STORE_UPVAL, dst->sym_index, dst->span);
             }
         } else if (dst->kind == N_INDEX) {
-            /* 求值顺序：容器 → 索引 → 值 → SET_INDEX */
+            /* Evaluation order: container -> index -> value -> SET_INDEX */
             c_expr(cx, dst->a);
             c_expr(cx, dst->b);
             c_expr(cx, s->b);
@@ -869,7 +880,7 @@ static void c_stmt(Cx *cx, Node *s)
     }
 }
 
-/* ---------------- 函数编译 ---------------- */
+/* ---------------- Function compilation ---------------- */
 static int compile_function(Cx *cx, Node *fnn)
 {
     FnScopeInfo *fi = fnn->fninfo;
@@ -878,9 +889,10 @@ static int compile_function(Cx *cx, Node *fnn)
     if (!pr) return 0;
     int idx = (int)(cx->prog->nprotos - 1);
 
-    /* 无论顶层函数声明 (N_FN_DECL) 还是 lambda 表达式 (N_FN_EXPR)，
-     * 都把形参名写进 pr->params。否则 lambda 的 proto nparams>0 而 params==NULL，
-     * build_payload 在 bytecode.c:249 解引用空指针 → 0xC0000005（crashfix 包）。 */
+    /* Whether a top-level function declaration (N_FN_DECL) or a lambda expression
+     * (N_FN_EXPR), write the parameter names into pr->params. Otherwise the lambda's
+     * proto has nparams>0 while params==NULL, and build_payload dereferences a null
+     * pointer at bytecode.c:249 -> 0xC0000005 (crashfix package). */
     if (fnn->nitems > 0) {
         pr->params = siu_calloc((size_t)(fnn->nitems + 1), sizeof(char *));
         for (int i = 0; i < fnn->nitems; i++)
@@ -895,7 +907,7 @@ static int compile_function(Cx *cx, Node *fnn)
     return idx;
 }
 
-/* ================= 入口 ================= */
+/* ================= Entry point ================= */
 Program *siu_compile_entry(const char *entry_path, DiagList *diags, SourceSet *sources)
 {
     ModuleGraph *g = resolver_build_graph(entry_path, diags, sources);
@@ -913,10 +925,12 @@ Program *siu_compile_entry(const char *entry_path, DiagList *diags, SourceSet *s
     cx.prog = prog;
     cx.diags = diags;
 
-    /* 记录每个模块 root proto 在 protos 表中的真实下标。
-     * 注意：模块 root proto 与它内部的函数 proto 同处 protos 表，且 root 先建、
-     * 内部函数后追加；md->proto 必须是 protos 下标，绝不能用 modules 表下标
-     * （二者在"模块内还定义了函数"时会错位，导致 import 压错 proto 帧）。 */
+    /* Record the real index of each module root proto in the protos table.
+     * Note: the module root proto and its inner function protos live in the same
+     * protos table, with the root created first and inner functions appended later;
+     * md->proto must be a protos index, never a modules table index (the two go out
+     * of sync when a module also defines functions, causing import to push the wrong
+     * proto frame). */
     ModuleUnit **mp_unit = NULL;
     int         *mp_proto = NULL;
     int          mp_n = 0, mp_cap = 0;
@@ -926,7 +940,7 @@ Program *siu_compile_entry(const char *entry_path, DiagList *diags, SourceSet *s
         if (u->is_builtin || !u->ast) continue;
         Proto *pr = proto_new(&cx, u->name, u->ast->fninfo);
         if (!pr) continue;
-        int root_proto_idx = (int)prog->nprotos - 1; /* proto_new 刚追加的那一项 */
+        int root_proto_idx = (int)prog->nprotos - 1; /* The item just appended by proto_new */
         if (mp_n >= mp_cap) {
             int nc = mp_cap ? mp_cap * 2 : 8;
             ModuleUnit **nu = siu_realloc(mp_unit, sizeof(ModuleUnit *) * (size_t)nc);

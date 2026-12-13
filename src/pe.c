@@ -1,10 +1,10 @@
-/* Siu PE32+ 产物写出器（docs/09 路线 B）。
+/* Siu PE32+ artifact writer (docs/09 route B).
  *
- * 策略：运行时镜像 siurt_image.bin 本身是 gcc/MinGW 产出的合法 PE32+，
- * 我们保留它全部既有节（.text/.rdata/.data/.idata/.pdata/... 及其数据目录），
- * 仅做"外科手术"：NumberOfSections+1、SizeOfImage 扩展、关闭 ASLR，
- * 并追加一个 .siud 节承载用户字节码与源码包。不重定位任何既有 RVA，
- * 因为镜像仍被装载在其首选 ImageBase（0x140000000，关闭 DYNAMIC_BASE）。
+ * Strategy: the runtime image siurt_image.bin itself is a valid PE32+ produced by gcc/MinGW;
+ * we keep all its existing sections (.text/.rdata/.data/.idata/.pdata/... and their data directories)
+ * and perform only "surgery": NumberOfSections+1, extend SizeOfImage, disable ASLR,
+ * and append a .siud section to hold the user bytecode and source package. No existing RVA is relocated,
+ * because the image is still loaded at its preferred ImageBase (0x140000000, DYNAMIC_BASE disabled).
  */
 #define _CRT_SECURE_NO_WARNINGS
 #include <stdio.h>
@@ -19,7 +19,7 @@
 #define SIUD_VERSION   1u
 #define SCN_HDR_SIZE   40u
 
-/* Optional Header (PE32+) 字段偏移 */
+/* Optional Header (PE32+) field offsets */
 #define OH_ENTRY       0x10u
 #define OH_IMAGEBASE   0x18u
 #define OH_SECTALIGN   0x20u
@@ -60,7 +60,7 @@ static size_t align_up(size_t v, size_t a)
     return (v + a - 1) / a * a;
 }
 
-/* 读取整个文件；失败返回 NULL。 */
+/* Read the whole file; returns NULL on failure. */
 static unsigned char *read_whole(const char *path, size_t *out_len)
 {
     FILE *f = fopen(path, "rb");
@@ -89,7 +89,7 @@ bool pe_build_exe(const char *image_path,
     size_t img_len = 0;
     unsigned char *img = read_whole(image_path, &img_len);
     if (!img) {
-        if (errcap) snprintf(errbuf, errcap, "无法读取运行时镜像 “%s”", image_path);
+        if (errcap) snprintf(errbuf, errcap, "Cannot read runtime image \"%s\"", image_path);
         return false;
     }
 
@@ -97,20 +97,20 @@ bool pe_build_exe(const char *image_path,
     unsigned char *out = NULL;
     char *tmp = NULL;
 
-    /* ---- 解析 DOS / PE 头 ---- */
+    /* ---- Parse the DOS / PE headers ---- */
     do {
         if (img_len < 0x40 || img[0] != 'M' || img[1] != 'Z') {
-            snprintf(errbuf, errcap, "运行时镜像不是 MZ/PE");
+            snprintf(errbuf, errcap, "Runtime image is not MZ/PE");
             break;
         }
         uint32_t e_lfanew = rd32(img + 0x3C);
         if ((size_t)e_lfanew + 24 > img_len) {
-            snprintf(errbuf, errcap, "运行时镜像 PE 头越界");
+            snprintf(errbuf, errcap, "Runtime image PE header out of range");
             break;
         }
         unsigned char *nt = img + e_lfanew;
         if (memcmp(nt, "PE\0\0", 4) != 0) {
-            snprintf(errbuf, errcap, "运行时镜像缺 PE\\0\\0 签名");
+            snprintf(errbuf, errcap, "Runtime image is missing the PE\\0\\0 signature");
             break;
         }
         unsigned char *fh = nt + 4;                 /* COFF FileHeader */
@@ -119,16 +119,16 @@ bool pe_build_exe(const char *image_path,
         uint16_t num_sec = rd16(fh + 2);
         uint16_t opt_size = rd16(fh + 16);   /* SizeOfOptionalHeader */
         if (machine != 0x8664u) {
-            snprintf(errbuf, errcap, "运行时镜像 Machine=0x%X 非 AMD64", machine);
+            snprintf(errbuf, errcap, "Runtime image Machine=0x%X is not AMD64", machine);
             break;
         }
         if (rd16(oh + 0) != 0x20Bu) {
-            snprintf(errbuf, errcap, "运行时镜像 Optional Magic 非 PE32+");
+            snprintf(errbuf, errcap, "Runtime image Optional Magic is not PE32+");
             break;
         }
         unsigned char *sect_tab = nt + 24 + opt_size;
         if ((size_t)(num_sec + 1) * SCN_HDR_SIZE > img_len - (size_t)(sect_tab - img)) {
-            snprintf(errbuf, errcap, "运行时镜像节表越界");
+            snprintf(errbuf, errcap, "Runtime image section table out of range");
             break;
         }
 
@@ -137,12 +137,13 @@ bool pe_build_exe(const char *image_path,
         uint32_t size_of_img = rd32(oh + OH_SIZEOFIMG);
         uint32_t size_of_hdr = rd32(oh + OH_SIZEOFHDR);
         if (sect_align == 0 || file_align == 0) {
-            snprintf(errbuf, errcap, "运行时镜像对齐字段为 0");
+            snprintf(errbuf, errcap, "Runtime image alignment fields are 0");
             break;
         }
 
-        /* 现有节原始数据最大末尾；文件可能还有 overlay，取二者较大者，
-         * 新节 raw 必须排在整个既有文件之后，绝不覆盖既有字节。 */
+        /* Largest end of the existing sections' raw data; the file may also have an overlay,
+         * so take the larger of the two. The new section's raw data must follow the entire existing file;
+         * never overwrite existing bytes. */
         size_t max_raw_end = img_len;
         for (uint16_t i = 0; i < num_sec; i++) {
             unsigned char *s = sect_tab + (size_t)i * SCN_HDR_SIZE;
@@ -154,11 +155,11 @@ bool pe_build_exe(const char *image_path,
         size_t new_raw_ptr = align_up(max_raw_end, file_align);
         uint32_t new_rva = (uint32_t)align_up(size_of_img, sect_align);
 
-        /* ---- 组装 .siud 载荷 ---- */
+        /* ---- Assemble the .siud payload ---- */
         uint32_t crc = siu_crc32(siuc, siuc_len);
         size_t payload_len = 20u + siuc_len + srcpkg_len;
         unsigned char *payload = siu_malloc(payload_len);
-        if (!payload) { snprintf(errbuf, errcap, "内存不足"); break; }
+        if (!payload) { snprintf(errbuf, errcap, "Out of memory"); break; }
         unsigned char *w = payload;
         memcpy(w, "SIUD", 4); w += 4;
         wr32(w, SIUD_VERSION); w += 4;
@@ -171,18 +172,18 @@ bool pe_build_exe(const char *image_path,
         uint32_t new_raw_sz = (uint32_t)align_up(payload_len, file_align);
         uint32_t new_size_of_img = new_rva + (uint32_t)align_up(payload_len, sect_align);
 
-        /* 头区是否有空间多放一个节表项 */
+        /* Whether the header has room for one more section table entry */
         size_t need_hdr = (size_t)(sect_tab - img) + (size_t)(num_sec + 1) * SCN_HDR_SIZE;
         if (need_hdr > size_of_hdr) {
             siu_free(payload);
-            snprintf(errbuf, errcap, "运行时镜像头区不足，无法追加节");
+            snprintf(errbuf, errcap, "Runtime image header has no room to append a section");
             break;
         }
 
-        /* ---- 构造输出：复制镜像，打补丁，追加节 ---- */
+        /* ---- Build the output: copy the image, patch it, append the section ---- */
         size_t out_len = new_raw_ptr + new_raw_sz;
         out = siu_malloc(out_len);
-        if (!out) { siu_free(payload); snprintf(errbuf, errcap, "内存不足"); break; }
+        if (!out) { siu_free(payload); snprintf(errbuf, errcap, "Out of memory"); break; }
         memcpy(out, img, img_len);
         memset(out + img_len, 0, out_len - img_len);
 
@@ -198,7 +199,7 @@ bool pe_build_exe(const char *image_path,
                             IMAGE_DLLCHARACTERISTICS_DYNAMIC_BASE);
         wr16(oh2 + OH_DLLCHAR, dllc);
 
-        /* 新节表项 */
+        /* New section table entry */
         unsigned char *ns = st2 + (size_t)num_sec * SCN_HDR_SIZE;
         memset(ns, 0, SCN_HDR_SIZE);
         memcpy(ns, ".siud", 5);
@@ -211,24 +212,24 @@ bool pe_build_exe(const char *image_path,
         memcpy(out + new_raw_ptr, payload, payload_len);
         siu_free(payload);
 
-        /* ---- 原子写：先写 .tmp 再替换 ---- */
+        /* ---- Atomic write: write .tmp first, then replace ---- */
         size_t tlen = strlen(out_exe) + 8;
         tmp = siu_malloc(tlen);
-        if (!tmp) { snprintf(errbuf, errcap, "内存不足"); break; }
+        if (!tmp) { snprintf(errbuf, errcap, "Out of memory"); break; }
         snprintf(tmp, tlen, "%s.tmp", out_exe);
 
         FILE *f = fopen(tmp, "wb");
-        if (!f) { snprintf(errbuf, errcap, "无法创建临时文件 “%s”", tmp); break; }
+        if (!f) { snprintf(errbuf, errcap, "Cannot create temporary file \"%s\"", tmp); break; }
         size_t written = fwrite(out, 1, out_len, f);
         int close_rc = fclose(f);
 #ifdef SIU_ENABLE_TEST_HOOKS
-        /* 确定性故障注入（仅测试钩子构建生效，生产构建零影响）：
-         *   SIU_TEST_FAIL_FCLOSE_PE=1  → 强制收尾 fclose 报非零，
-         *   触发 "written!=out_len || close_rc!=0" 失败分支。
-         * 真实 fclose 已执行（数据已 flush 到临时文件），这里只覆盖返回值；
-         * 同时把临时文件快照到 <tmp>.snap 作为取证（生产路径随后 remove(tmp)），
-         * 用以证明"损坏的临时文件不会被 rename 成正式 .exe"。
-         * 仅当真实 fclose 已成功时才注入，避免掩盖真实故障。 */
+        /* Deterministic fault injection (active only in test-hook builds; zero impact on production):
+         *   SIU_TEST_FAIL_FCLOSE_PE=1  ->  force the final fclose to report non-zero,
+         *   triggering the "written!=out_len || close_rc!=0" failure branch.
+         * The real fclose has already run (data flushed to the temp file); here only the return value is overridden.
+         * The temp file is also snapshotted to <tmp>.snap as forensic evidence (the production path then remove(tmp)),
+         * to prove that "a corrupt temp file is not renamed into the final .exe".
+         * Injection happens only when the real fclose already succeeded, to avoid masking a real failure. */
         if (close_rc == 0) {
             const char *hook = getenv("SIU_TEST_FAIL_FCLOSE_PE");
             if (hook && hook[0] != '\0' && strcmp(hook, "0") != 0) {
@@ -256,13 +257,13 @@ bool pe_build_exe(const char *image_path,
 #endif
         if (written != out_len || close_rc != 0) {
             remove(tmp);
-            snprintf(errbuf, errcap, "写临时文件不完整");
+            snprintf(errbuf, errcap, "Incomplete write to temporary file");
             break;
         }
         remove(out_exe);
         if (rename(tmp, out_exe) != 0) {
             remove(tmp);
-            snprintf(errbuf, errcap, "替换 “%s” 失败", out_exe);
+            snprintf(errbuf, errcap, "Failed to replace \"%s\"", out_exe);
             break;
         }
         ok = true;
@@ -274,8 +275,8 @@ bool pe_build_exe(const char *image_path,
     return ok;
 }
 
-/* ---------------- 源码包 ----------------
- * 布局（小端、无对齐）：
+/* ---------------- source package ----------------
+ * Layout (little-endian, no alignment):
  *   u32 count
  *   repeat: u32 path_len, path bytes, u32 text_len, text bytes
  */
@@ -328,7 +329,7 @@ int pe_unpack_sources(const unsigned char *blob, size_t len, SourceSet *ss)
         if (pos + 4 > len) { siu_free(path); return -1; }
         uint32_t tl = rd32(blob + pos); pos += 4;
         if (pos + tl > len) { siu_free(path); return -1; }
-        /* ss_add 拷贝文本；这里传 NUL 结尾副本 */
+        /* ss_add copies the text; pass a NUL-terminated copy here */
         char *text = siu_malloc(tl + 1);
         if (!text) { siu_free(path); return -1; }
         memcpy(text, blob + pos, tl); text[tl] = '\0'; pos += tl;

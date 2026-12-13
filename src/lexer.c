@@ -1,5 +1,6 @@
-/* Siu 词法分析（docs/02 §2，docs/03 §3.1）。
- * 词法错误不中断扫描：记录诊断后产出 TK_ERROR，继续下一个 token。
+/* Lexical analysis (docs/02 section 2, docs/03 section 3.1).
+ * Lexical errors do not abort the scan: after recording a diagnostic, a
+ * TK_ERROR token is produced and scanning continues with the next token.
  */
 #include "lexer.h"
 #include "common.h"
@@ -17,13 +18,13 @@ struct Lexer {
     const char *src;
     size_t      len;
     size_t      pos;
-    int         line;      /* 1 基 */
-    int         col;       /* 1 基，按码点计列 */
+    int         line;      /* 1-based */
+    int         col;       /* 1-based; column counted in code points */
     DiagList   *diags;
     SourceSet  *sources;
 };
 
-/* ---------- 小工具 ---------- */
+/* ---------- Helpers ---------- */
 
 static inline char lx_peek(Lexer *lx) {
     if (lx->pos >= lx->len) return '\0';
@@ -35,7 +36,8 @@ static inline char lx_peek_at(Lexer *lx, int off) {
     return lx->src[p];
 }
 
-/* 消费一个字节并维护行列。调用方应保证 c 是单字节 ASCII。 */
+/* Consume one byte and maintain line/column. Callers must guarantee c is a
+ * single-byte ASCII character. */
 static inline void lx_adv(Lexer *lx) {
     char c = lx->src[lx->pos];
     lx->pos++;
@@ -43,8 +45,10 @@ static inline void lx_adv(Lexer *lx) {
     else           { lx->col++; }
 }
 
-/* 按一个 UTF-8 码点推进（注释里用）：多字节码点只占 1 列（docs/07 §5），
- * 遇到 \n 仍累计行号。注释内容不产生 token，但注释后的 token 行列号必须正确。 */
+/* Advance by one UTF-8 code point (used inside comments): a multibyte code
+ * point occupies one column (docs/07 section 5), and \n still increments the
+ * line number. Comment text produces no token, but the line/column of the
+ * token after the comment must be correct. */
 static void lx_adv_cp(Lexer *lx) {
     unsigned char c = (unsigned char)lx->src[lx->pos];
     if (c < 0x80) { lx_adv(lx); return; }
@@ -82,7 +86,7 @@ static Token mk_tok(Lexer *lx, TokenKind k, int sl, int sc) {
     return t;
 }
 
-/* ---------- 关键字表 ---------- */
+/* ---------- Keyword table ---------- */
 typedef struct { const char *w; size_t n; TokenKind k; } Kw;
 static const Kw KW_TABLE[] = {
     {"let",        3, TK_LET},
@@ -106,7 +110,7 @@ static const Kw KW_TABLE[] = {
     {"not",        3, TK_NOT},
 };
 
-/* ---------- 注释 ---------- */
+/* ---------- Comments ---------- */
 static void skip_line_comment(Lexer *lx) {
     while (lx->pos < lx->len && lx_peek(lx) != '\n') {
         lx_adv_cp(lx);
@@ -125,16 +129,16 @@ static void skip_block_comment(Lexer *lx) {
         lx_adv_cp(lx);
     }
     Diagnostic *d = dl_add(lx->diags, SEV_ERROR, PH_LEX, SIU_E0105,
-                           "块注释没有闭合（缺少 \"*/\"）");
+                           "Unclosed block comment (missing \"*/\")");
     if (d) {
         Span sp = span_make(lx->file, sl, sc, sl, sc + 2);
         diag_primary(d, sp, NULL);
-        diag_note(d, "块注释从第 %d 行第 %d 列开始", sl, sc);
-        diag_help(d, "在注释结尾补上 \"*/\"");
+        diag_note(d, "Block comment starts at line %d, column %d", sl, sc);
+        diag_help(d, "Add \"*/\" at the end of the comment");
     }
 }
 
-/* ---------- 标识符 ---------- */
+/* ---------- Identifiers ---------- */
 static Token lex_ident(Lexer *lx) {
     int sl = lx->line, sc = lx->col;
     size_t start = lx->pos;
@@ -155,17 +159,17 @@ static Token lex_ident(Lexer *lx) {
 
     if (kind == TK_IDENT && len > 255) {
         Diagnostic *d = dl_add(lx->diags, SEV_ERROR, PH_LEX, SIU_E0107,
-                               "标识符过长（%zu 个字符，上限 255）", len);
+                               "Identifier too long (%zu characters, limit 255)", len);
         if (d) {
             diag_primary(d, t.span, NULL);
-            diag_help(d, "缩短变量/函数名");
+            diag_help(d, "Shorten the variable or function name");
         }
         t.kind = TK_ERROR;
     }
     return t;
 }
 
-/* ---------- 数字 ---------- */
+/* ---------- Numbers ---------- */
 static Token lex_number(Lexer *lx, char first) {
     int sl = lx->line, sc = lx->col;
     size_t start = lx->pos;
@@ -190,7 +194,7 @@ static Token lex_number(Lexer *lx, char first) {
         had_prefix = true;
     }
 
-    /* 无前缀时首字符本身就是有效数字；有 0x/0b 前缀时还需后续数字 */
+    /* Without a prefix, the first character itself is a valid digit; with a 0x/0b prefix, more digits are still required */
     bool any_digit = !had_prefix;
     for (;;) {
         char c = lx_peek(lx);
@@ -212,7 +216,7 @@ static Token lex_number(Lexer *lx, char first) {
     bool is_float = false;
     if (base == 10 && lx_peek(lx) == '.') {
         if (lx_peek_at(lx, 1) == '.') {
-            /* .. 运算符，不归数字吃 */
+            /* .. operator; not consumed as part of a number */
         } else if (is_digit(lx_peek_at(lx, 1))) {
             is_float = true;
             NPUT('.'); lx_adv(lx);
@@ -247,16 +251,16 @@ static Token lex_number(Lexer *lx, char first) {
 
     if (bad) {
         Diagnostic *d = dl_add(lx->diags, SEV_ERROR, PH_LEX, SIU_E0104,
-                               "数字字面量 \"%.*s\" 写法不对",
+                               "Invalid numeric literal \"%.*s\",",
                                (int)(lx->pos - start), lx->src + start);
         if (d) {
             diag_primary(d, t.span, NULL);
             if (lx->src[start] == '.' ) {
-                diag_help(d, "写成 0.5 这种形式");
+                diag_help(d, "Write it in the form 0.5");
             } else if (blen > 0 && buf[blen-1] == '.') {
-                diag_help(d, "小数点后要有数字，如 1.0");
+                diag_help(d, "The fractional part needs a digit, for example 1.0");
             } else {
-                diag_help(d, "数字与标识符之间需要空格或运算符");
+                diag_help(d, "A number and an identifier must be separated by a space or operator");
             }
         }
         return t;
@@ -268,7 +272,7 @@ static Token lex_number(Lexer *lx, char first) {
         return t;
     }
 
-    /* 整数解析，带溢出检查 */
+    /* Integer parsing with overflow checks */
     int64_t v = 0;
     bool overflow = false;
     const char *p = buf;
@@ -295,10 +299,10 @@ static Token lex_number(Lexer *lx, char first) {
     }
     if (overflow) {
         Diagnostic *d = dl_add(lx->diags, SEV_ERROR, PH_LEX, SIU_E0108,
-                               "整数字面量 \"%s\" 超出 64 位整数范围", buf);
+                               "Integer literal \"%s\" exceeds the 64-bit integer range", buf);
         if (d) {
             diag_primary(d, t.span, NULL);
-            diag_help(d, "改用浮点数，或缩小数值");
+            diag_help(d, "Use a floating-point number or reduce the value");
         }
         return t;
     }
@@ -308,7 +312,7 @@ static Token lex_number(Lexer *lx, char first) {
     #undef NPUT
 }
 
-/* '.' 开头：可能是 .. 、.5（错）、或字段访问 . */
+/* Leading '.': may be .., .5 (invalid), or field access . */
 static Token lex_dot(Lexer *lx) {
     int sl = lx->line, sc = lx->col;
     if (lx_peek_at(lx, 1) == '.') {
@@ -323,11 +327,11 @@ static Token lex_dot(Lexer *lx) {
         while (is_digit(lx_peek(lx))) lx_adv(lx);
         Token t = mk_tok(lx, TK_ERROR, sl, sc);
         Diagnostic *d = dl_add(lx->diags, SEV_ERROR, PH_LEX, SIU_E0104,
-                               "数字字面量 \"%.*s\" 写法不对",
+                               "Invalid numeric literal \"%.*s\",",
                                (int)(lx->pos - start), lx->src + start);
         if (d) {
             diag_primary(d, t.span, NULL);
-            diag_help(d, "小数点前要有数字，如 0.5");
+            diag_help(d, "The integer part needs a digit, for example 0.5");
         }
         return t;
     }
@@ -337,11 +341,11 @@ static Token lex_dot(Lexer *lx) {
     return t;
 }
 
-/* ---------- 字符串 ---------- */
+/* ---------- Strings ---------- */
 static Token lex_string(Lexer *lx, char quote) {
     int sl = lx->line, sc = lx->col;
     Span open_sp = span_make(lx->file, sl, sc, sl, sc + 1);
-    lx_adv(lx); /* 开引号 */
+    lx_adv(lx); /* opening quote */
 
     StrBuf sb; sb_init(&sb);
     bool closed = false;
@@ -350,8 +354,10 @@ static Token lex_string(Lexer *lx, char quote) {
     while (lx->pos < lx->len) {
         char c = lx_peek(lx);
         if (c == quote) { lx_adv(lx); closed = true; break; }
-        /* docs/02 §2.4：字符串内允许真实换行（多行字符串），\n 经下方 ASCII 分支
-         * 追加并由 lx_adv 累计行号；不再在换行处提前断开报未闭合。 */
+        /* docs/02 section 2.4: raw newlines are allowed inside strings
+         * (multiline strings); \n goes through the ASCII branch below and is
+         * appended, with lx_adv incrementing the line number. No longer breaks
+         * early at a newline to report an unterminated string. */
 
         if (c == '\\') {
             lx_adv(lx);
@@ -376,8 +382,8 @@ static Token lex_string(Lexer *lx, char quote) {
                     }
                     if (!ok || lx_peek(lx) != '}') {
                         Diagnostic *d = dl_add(lx->diags, SEV_ERROR, PH_LEX, SIU_E0103,
-                                               "字符串里的转义 \"\\u\" 无效");
-                        if (d) diag_help(d, "写成 \\u{XXXX}，X 为 1-6 位十六进制");
+                                               "Invalid escape sequence \"\\u\" in string");
+                        if (d) diag_help(d, "Write \\u{XXXX}, where X is 1-6 hexadecimal digits");
                         had_err = true;
                         break;
                     }
@@ -385,7 +391,7 @@ static Token lex_string(Lexer *lx, char quote) {
                     char tmp[8]; size_t w = utf8_write_cp(tmp, cp);
                     if (w == 0) {
                         Diagnostic *d = dl_add(lx->diags, SEV_ERROR, PH_LEX, SIU_E0103,
-                                               "字符串里的转义 \"\\u{...}\" 不是合法码点");
+                                               "Escape \"\\u{...}\" in string is not a valid code point");
                         (void)d;
                         had_err = true;
                         break;
@@ -398,8 +404,8 @@ static Token lex_string(Lexer *lx, char quote) {
                     char msg[8];
                     snprintf(msg, sizeof(msg), "\\%c", e);
                     Diagnostic *d = dl_add(lx->diags, SEV_ERROR, PH_LEX, SIU_E0103,
-                                           "字符串里的转义 \"%s\" 无效", msg);
-                    if (d) diag_help(d, "合法转义：\\\\ \\\" \\' \\n \\r \\t \\0 \\u{XXXX}");
+                                           "Invalid escape sequence \"%s\" in string", msg);
+                    if (d) diag_help(d, "Valid escapes: \\\\ \\\" \\' \\n \\r \\t \\0 \\u{XXXX}");
                     had_err = true;
                     lx_adv(lx);
                     break;
@@ -427,11 +433,11 @@ static Token lex_string(Lexer *lx, char quote) {
 
     if (!closed) {
         Diagnostic *d = dl_add(lx->diags, SEV_ERROR, PH_LEX, SIU_E0102,
-                               "字符串没有结束引号");
+                               "String is missing its closing quote");
         if (d) {
             diag_primary(d, open_sp, NULL);
-            diag_note(d, "字符串从第 %d 行第 %d 列开始未闭合", sl, sc);
-            diag_help(d, "补上结束引号 \"%c\"", quote);
+            diag_note(d, "String opened at line %d, column %d is not closed", sl, sc);
+            diag_help(d, "Add the closing quote \"%c\"", quote);
         }
         sb_free(&sb);
         return t;
@@ -451,7 +457,7 @@ static Token lex_string(Lexer *lx, char quote) {
     return t;
 }
 
-/* ---------- 无法识别的字符 ---------- */
+/* ---------- Unrecognized characters ---------- */
 static Token lex_unknown(Lexer *lx) {
     int sl = lx->line, sc = lx->col;
     unsigned char b = (unsigned char)lx_peek(lx);
@@ -462,21 +468,21 @@ static Token lex_unknown(Lexer *lx) {
     Diagnostic *d;
     if (b >= 0x20 && b < 0x7f) {
         d = dl_add(lx->diags, SEV_ERROR, PH_LEX, SIU_E0101,
-                   "无法识别的字符 \"%c\"（U+%04X）", (char)b, (unsigned)cp);
+                   "Unrecognized character \"%c\" (U+%04X)", (char)b, (unsigned)cp);
     } else {
         d = dl_add(lx->diags, SEV_ERROR, PH_LEX, SIU_E0101,
-                   "无法识别的字符（U+%04X）", (unsigned)cp);
+                   "Unrecognized character (U+%04X)", (unsigned)cp);
     }
     if (d) {
         Span sp = span_make(lx->file, sl, sc, sl, sc + 1);
         diag_primary(d, sp, NULL);
-        diag_help(d, "标识符只允许 ASCII 字母、数字、下划线");
+        diag_help(d, "Identifiers may only contain ASCII letters, digits, and underscores");
     }
     lx->pos = next; lx->col++;
     return mk_tok(lx, TK_ERROR, sl, sc);
 }
 
-/* ---------- 对外接口 ---------- */
+/* ---------- Public interface ---------- */
 
 Lexer *lexer_new(const char *file, const char *src, size_t len,
                  DiagList *diags, SourceSet *sources) {
@@ -496,11 +502,11 @@ Lexer *lexer_new(const char *file, const char *src, size_t len,
         size_t off = utf8_validate((const unsigned char *)src, len);
         if (off != 0) {
             Diagnostic *d = dl_add(diags, SEV_ERROR, PH_LEX, SIU_E0106,
-                                   "源码文件不是合法的 UTF-8（第 %zu 字节）", off + 1);
+                                   "Source file is not valid UTF-8 (byte %zu)", off + 1);
             if (d) {
                 Span sp = span_make(lx->file, 1, 1, 1, 2);
                 diag_primary(d, sp, NULL);
-                diag_help(d, "请用 UTF-8 编码保存源码");
+                diag_help(d, "Save the source file in UTF-8 encoding");
             }
         }
     }

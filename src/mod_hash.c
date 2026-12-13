@@ -1,12 +1,12 @@
-/* mod_hash.c — docs/04 §14，6 个函数（doc_row 119..124）
- *   119 hash.md5(s)            -> str   小写 hex（RFC 1321 真实实现）
- *   120 hash.sha1(s)           -> str   小写 hex（FIPS 180-4 真实实现）
- *   121 hash.sha256(s)         -> str   小写 hex（FIPS 180-4 真实实现）
- *   122 hash.base64_encode(s)  -> str   标准 Base64，无换行
- *   123 hash.base64_decode(s)  -> str   非法输入 → E0515（含首个非法字符位置）
- *   124 hash.hex(s)            -> str   UTF-8 字节转小写十六进制
- * 失败码：E0515（参数类型/取值非法）。
- * 零第三方；MD5/SHA1/SHA256 含完整填充、分组、轮函数。
+/* mod_hash.c - docs/04 §14, 6 functions (doc_row 119..124)
+ *   119 hash.md5(s)            -> str   lowercase hex (real RFC 1321 implementation)
+ *   120 hash.sha1(s)           -> str   lowercase hex (real FIPS 180-4 implementation)
+ *   121 hash.sha256(s)         -> str   lowercase hex (real FIPS 180-4 implementation)
+ *   122 hash.base64_encode(s)  -> str   standard Base64, no newlines
+ *   123 hash.base64_decode(s)  -> str   invalid input -> E0515 (includes the position of the first invalid character)
+ *   124 hash.hex(s)            -> str   UTF-8 bytes to lowercase hexadecimal
+ * Failure codes: E0515 (invalid argument type/value).
+ * No third-party code; MD5/SHA1/SHA256 include full padding, block processing, and round functions.
  */
 #include "stdlib.h"
 #include "errors.h"
@@ -19,7 +19,7 @@
 #include <math.h>
 
 /* ========================================================================
- * 公共小工具
+ * Common helpers
  * ======================================================================== */
 static uint32_t rotr32(uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }
 static uint32_t rotl32(uint32_t x, int n) { return (x << n) | (x >> (32 - n)); }
@@ -42,10 +42,10 @@ static uint32_t get_le32(const uint8_t *p) {
 }
 
 /* ========================================================================
- * MD5（RFC 1321）
+ * MD5 (RFC 1321)
  * ======================================================================== */
-/* T[i] = floor(2^32 * abs(sin(i+1)))，i=0..63。按 RFC 原文在首次调用时计算，
- * 避免硬编码表漏项（曾因只写了 48 项导致第 4 轮轮常量为 0）。 */
+/* T[i] = floor(2^32 * abs(sin(i+1))), i=0..63. Computed on first call per the RFC text,
+ * to avoid missing entries in a hard-coded table (once only 48 entries were written, making the round constants of round 4 zero). */
 static uint32_t MD5_T[64];
 static bool     MD5_T_ready = false;
 
@@ -69,13 +69,13 @@ static void md5_hash(const uint8_t *data, size_t len, uint8_t out[16]) {
     uint32_t c0 = 0x98badcfeu, d0 = 0x10325476u;
 
     uint64_t bitlen = (uint64_t)len * 8u;
-    /* 填充：0x80，然后 0 直到 ≡ 56 (mod 64)，再 8 字节 little-endian 长度 */
+    /* Padding: 0x80, then zeros until ≡ 56 (mod 64), then the 8-byte little-endian length */
     size_t newlen = ((len + 8) / 64 + 1) * 64;
     uint8_t *msg = (uint8_t *)calloc(newlen, 1);
-    if (!msg) return; /* 调用方依赖 out 未初始化 — 见下方 OOM 处理 */
+    if (!msg) return; /* The caller relies on out being uninitialized - see the OOM handling below */
     memcpy(msg, data, len);
     msg[len] = 0x80;
-    /* 最后 8 字节 little-endian 位长 */
+    /* the final 8-byte little-endian bit length */
     for (int i = 0; i < 8; i++) msg[newlen - 8 + i] = (uint8_t)(bitlen >> (8 * i));
 
     for (size_t off = 0; off < newlen; off += 64) {
@@ -103,7 +103,7 @@ static void md5_hash(const uint8_t *data, size_t len, uint8_t out[16]) {
 }
 
 /* ========================================================================
- * SHA-1（FIPS 180-4）
+ * SHA-1 (FIPS 180-4)
  * ======================================================================== */
 static void sha1_hash(const uint8_t *data, size_t len, uint8_t out[20]) {
     uint32_t H[5] = { 0x67452301u, 0xefcdab89u, 0x98badcfeu,
@@ -138,7 +138,7 @@ static void sha1_hash(const uint8_t *data, size_t len, uint8_t out[20]) {
 }
 
 /* ========================================================================
- * SHA-256（FIPS 180-4）
+ * SHA-256 (FIPS 180-4)
  * ======================================================================== */
 static const uint32_t SHA256_K[64] = {
     0x428a2f98u,0x71374491u,0xb5c0fbcfu,0xe9b5dba5u,
@@ -199,7 +199,7 @@ static void sha256_hash(const uint8_t *data, size_t len, uint8_t out[32]) {
 }
 
 /* ========================================================================
- * hex 编码：字节 -> 小写 hex 字符串
+ * hex encoding: bytes -> lowercase hex string
  * ======================================================================== */
 static void to_hex_lower(const uint8_t *in, size_t n, char *out) {
     static const char hexd[] = "0123456789abcdef";
@@ -211,7 +211,7 @@ static void to_hex_lower(const uint8_t *in, size_t n, char *out) {
 }
 
 /* ========================================================================
- * 三个 hash 函数的 Siu 入口
+ * Siu entry points for the three hash functions
  * ======================================================================== */
 typedef void (*HashFn)(const uint8_t *, size_t, uint8_t *);
 
@@ -224,11 +224,11 @@ static Status do_hash(NativeCall *c, HashFn fn, size_t out_len,
     uint8_t digest[64];
     fn((const uint8_t *)s->data, s->len_bytes, digest);
     char *hex = (char *)malloc(out_len * 2 + 1);
-    if (!hex) return nat_raise(c, SIU_E9000, "分配缓冲区失败");
+    if (!hex) return nat_raise(c, SIU_E9000, "Failed to allocate buffer");
     to_hex_lower(digest, out_len, hex);
     Value v = v_str(hex);
     free(hex);
-    if (v.type != V_STR) return nat_raise(c, SIU_E9000, "构造字符串失败");
+    if (v.type != V_STR) return nat_raise(c, SIU_E9000, "Failed to construct string");
     nat_return(c, v);
     return SIU_OK;
 }
@@ -259,7 +259,7 @@ static Status fn_b64_encode(NativeCall *c) {
     size_t n = s->len_bytes;
     size_t out_cap = ((n + 2) / 3) * 4 + 1;
     char *out = (char *)malloc(out_cap);
-    if (!out) return nat_raise(c, SIU_E9000, "分配缓冲区失败");
+    if (!out) return nat_raise(c, SIU_E9000, "Failed to allocate buffer");
     size_t j = 0;
     size_t i = 0;
     const uint8_t *p = (const uint8_t *)s->data;
@@ -288,7 +288,7 @@ static Status fn_b64_encode(NativeCall *c) {
     out[j] = '\0';
     Str *rs = str_new(out, j);
     free(out);
-    if (!rs) return nat_raise(c, SIU_E9000, "构造字符串失败");
+    if (!rs) return nat_raise(c, SIU_E9000, "Failed to construct string");
     nat_return(c, v_str_owned(rs));
     return SIU_OK;
 }
@@ -300,31 +300,31 @@ static Status fn_b64_decode(NativeCall *c) {
     size_t n = s->len_bytes;
     const char *p = s->data;
 
-    /* 长度必须是 4 的倍数（base64 总是带 padding 到 4 字节） */
+    /* Length must be a multiple of 4 (base64 is always padded to 4 bytes) */
     if (n % 4 != 0) {
         return nat_raise(c, SIU_E0515,
-            "hash.base64_decode 输入长度必须是 4 的倍数，实际 %zu 个字符", n);
+            "hash.base64_decode input length must be a multiple of 4; actual %zu characters", n);
     }
-    /* 逐字符校验 + 解码 */
+    /* Per-character validation + decoding */
     uint8_t *out = (uint8_t *)malloc(n / 4 * 3 + 1);
-    if (!out) return nat_raise(c, SIU_E9000, "分配缓冲区失败");
+    if (!out) return nat_raise(c, SIU_E9000, "Failed to allocate buffer");
     size_t j = 0;
     size_t i = 0;
     while (i < n) {
-        /* padding 只允许出现在末尾 1~2 个位置 */
+        /* padding may appear only in the last 1-2 positions */
         if (p[i] == '=') {
-            /* '=' 只能在 i == n-1 或 i == n-2；且中间不能夹普通字符 */
+            /* '=' may only be at i == n-1 or i == n-2; no ordinary character may sit between them */
             if (i != n - 1 && i != n - 2) {
                 free(out);
                 return nat_raise(c, SIU_E0515,
-                    "hash.base64_decode 第 %zu 个字符是非法位置的 '='", i);
+                    "hash.base64_decode character %zu is an illegally placed '='", i);
             }
-            /* 剩余必须都是 '=' */
+            /* the rest must all be '=' */
             for (size_t k = i; k < n; k++) {
                 if (p[k] != '=') {
                     free(out);
                     return nat_raise(c, SIU_E0515,
-                        "hash.base64_decode 第 %zu 个字符是非法位置的 '='", k);
+                        "hash.base64_decode character %zu is an illegally placed '='", k);
                 }
             }
             break;
@@ -334,13 +334,13 @@ static Status fn_b64_decode(NativeCall *c) {
         int dd = (i+2 < n) ? b64_dec_val(p[i+2]) : -1;
         int e  = (i+3 < n) ? b64_dec_val(p[i+3]) : -1;
         if (a < 0) { free(out); return nat_raise(c, SIU_E0515,
-            "hash.base64_decode 第 %zu 个字符 '%c' 不是合法 Base64 字符", i, p[i]); }
+            "hash.base64_decode character %zu '%c' is not a valid Base64 character", i, p[i]); }
         if (b < 0) { free(out); return nat_raise(c, SIU_E0515,
-            "hash.base64_decode 第 %zu 个字符 '%c' 不是合法 Base64 字符", i+1, p[i+1]); }
+            "hash.base64_decode character %zu '%c' is not a valid Base64 character", i+1, p[i+1]); }
         if (dd < 0 && p[i+2] != '=') { free(out); return nat_raise(c, SIU_E0515,
-            "hash.base64_decode 第 %zu 个字符 '%c' 不是合法 Base64 字符", i+2, p[i+2]); }
+            "hash.base64_decode character %zu '%c' is not a valid Base64 character", i+2, p[i+2]); }
         if (e < 0 && p[i+3] != '=') { free(out); return nat_raise(c, SIU_E0515,
-            "hash.base64_decode 第 %zu 个字符 '%c' 不是合法 Base64 字符", i+3, p[i+3]); }
+            "hash.base64_decode character %zu '%c' is not a valid Base64 character", i+3, p[i+3]); }
 
         uint32_t v = ((uint32_t)a << 18) | ((uint32_t)b << 12);
         out[j++] = (uint8_t)(v >> 16);
@@ -356,7 +356,7 @@ static Status fn_b64_decode(NativeCall *c) {
     }
     Str *rs = str_new((char *)out, j);
     free(out);
-    if (!rs) return nat_raise(c, SIU_E9000, "构造字符串失败");
+    if (!rs) return nat_raise(c, SIU_E9000, "Failed to construct string");
     nat_return(c, v_str_owned(rs));
     return SIU_OK;
 }
@@ -366,11 +366,11 @@ static Status fn_hex(NativeCall *c) {
     Str *s = NULL;
     if (nat_get_str(c, 0, &s) != SIU_OK) return SIU_ERR;
     char *out = (char *)malloc(s->len_bytes * 2 + 1);
-    if (!out) return nat_raise(c, SIU_E9000, "分配缓冲区失败");
+    if (!out) return nat_raise(c, SIU_E9000, "Failed to allocate buffer");
     to_hex_lower((const uint8_t *)s->data, s->len_bytes, out);
     Value v = v_str(out);
     free(out);
-    if (v.type != V_STR) return nat_raise(c, SIU_E9000, "构造字符串失败");
+    if (v.type != V_STR) return nat_raise(c, SIU_E9000, "Failed to construct string");
     nat_return(c, v);
     return SIU_OK;
 }

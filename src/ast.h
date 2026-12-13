@@ -1,29 +1,29 @@
-/* Siu AST（parser 与 resolver/compiler 之间唯一契约）
+/* Siu AST (sole contract between parser and resolver/compiler)
  *
- * 节点字段含义（务必逐字遵守，跨文件协作靠这张表）：
- *   N_PROGRAM  items=顶层语句; fninfo=模块作用域; exports/nexports=导出表
- *   N_BLOCK    items=语句列表
- *   N_LET      name=变量名; a=初始化表达式; flag=是否 export; sym_index=槽号
- *   N_FN_DECL  name=函数名; items=参数(N_IDENT); b=函数体(N_BLOCK); flag=export; fninfo
- *   N_IF       a=条件; b=then 块(N_BLOCK); c=else 块/N_IF/NULL
- *   N_WHILE    a=条件; b=循环体
- *   N_FOR      name=循环变量; a=可迭代表达式; b=循环体
- *   N_RETURN   a=返回值表达式或 NULL
- *   N_BREAK / N_CONTINUE  无子节点
- *   N_IMPORT   name=绑定名; a=N_LITERAL(路径字符串); flag=true 表示内置模块名形式
- *   N_EXPORT   a=N_FN_DECL 或 N_LET
- *   N_EXPR_STMT a=表达式
- *   N_ASSIGN   a=赋值目标(N_IDENT/N_INDEX/N_FIELD); b=右值
- *   N_BINARY   op=运算符 TokenKind; a=左; b=右
- *   N_UNARY    op=TK_MINUS/TK_NOT; a=操作数
- *   N_CALL     a=被调用者; items=实参
- *   N_INDEX    a=容器; b=下标表达式
- *   N_FIELD    a=容器; name=字段名
- *   N_IDENT    name=标识符; sym_kind/sym_index 由 resolver 填写
- *   N_LITERAL  lit=字面量值
- *   N_LIST_LIT items=元素
- *   N_MAP_LIT  items=[k0,v0,k1,v1,...]，k 必须是 N_LITERAL(str)
- *   N_FN_EXPR  items=参数; b=函数体; fninfo
+ * Node field meanings (follow verbatim; cross-file collaboration relies on this table):
+ *   N_PROGRAM  items=top-level statements; fninfo=module scope; exports/nexports=export table
+ *   N_BLOCK    items=statement list
+ *   N_LET      name=variable name; a=initializer expression; flag=whether exported; sym_index=slot number
+ *   N_FN_DECL  name=function name; items=parameters (N_IDENT); b=function body (N_BLOCK); flag=export; fninfo
+ *   N_IF       a=condition; b=then block (N_BLOCK); c=else block / N_IF / NULL
+ *   N_WHILE    a=condition; b=loop body
+ *   N_FOR      name=loop variable; a=iterable expression; b=loop body
+ *   N_RETURN   a=return value expression, or NULL
+ *   N_BREAK / N_CONTINUE  no child nodes
+ *   N_IMPORT   name=binding name; a=N_LITERAL(path string); flag=true means a built-in module name form
+ *   N_EXPORT   a=N_FN_DECL or N_LET
+ *   N_EXPR_STMT a=expression
+ *   N_ASSIGN   a=assignment target (N_IDENT/N_INDEX/N_FIELD); b=right-hand value
+ *   N_BINARY   op=operator TokenKind; a=left; b=right
+ *   N_UNARY    op=TK_MINUS/TK_NOT; a=operand
+ *   N_CALL     a=callee; items=arguments
+ *   N_INDEX    a=container; b=index expression
+ *   N_FIELD    a=container; name=field name
+ *   N_IDENT    name=identifier; sym_kind/sym_index filled in by resolver
+ *   N_LITERAL  lit=literal value
+ *   N_LIST_LIT items=elements
+ *   N_MAP_LIT  items=[k0,v0,k1,v1,...]; k must be N_LITERAL(str)
+ *   N_FN_EXPR  items=parameters; b=function body; fninfo
  */
 #ifndef SIU_AST_H
 #define SIU_AST_H
@@ -65,16 +65,16 @@ typedef enum NodeKind {
     N_FN_EXPR
 } NodeKind;
 
-/* resolver 填写的符号类别 */
+/* Symbol kind filled in by resolver */
 typedef enum SymKind {
     SYM_NONE = 0,
     SYM_LOCAL,
     SYM_UPVAL,
-    SYM_BUILTIN      /* sym_index = 12 个内建的序号 0..11 */
+    SYM_BUILTIN      /* sym_index = 0..11 index of the 12 built-ins */
 } SymKind;
 
 typedef struct UpvalDescInfo {
-    bool from_local;   /* true=捕获父帧局部槽；false=透传父闭包上值 */
+    bool from_local;   /* true=captures a local slot of the parent frame; false=passes through an upvalue of the parent closure */
     int  index;
 } UpvalDescInfo;
 
@@ -83,7 +83,7 @@ struct FnScopeInfo {
     int            nlocals;
     int            nupvals;
     UpvalDescInfo *upvals;
-    bool          *boxed;      /* 长度 nlocals：该槽被内层函数捕获，需要装箱 */
+    bool          *boxed;      /* length nlocals: this slot is captured by an inner function and must be boxed */
 };
 
 typedef struct ExportRec {
@@ -104,12 +104,12 @@ struct Node {
     TokenKind       op;
     bool            flag;
 
-    /* resolver 注解 */
+    /* resolver annotations */
     int             sym_kind;
     int             sym_index;
     FnScopeInfo    *fninfo;
 
-    /* 仅 N_PROGRAM 使用 */
+    /* N_PROGRAM only */
     ExportRec      *exports;
     int             nexports;
 };

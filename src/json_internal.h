@@ -1,5 +1,5 @@
-/* Siu 内部 JSON 基础设施（bytecode.c 的容器读写 与 mod_json.c 共用）
- * 对外不暴露给 Siu 语言；只提供 C 层解析/序列化/构造。
+/* Siu internal JSON infrastructure (shared by bytecode.c's container read/write and mod_json.c)
+ * Not exposed to the Siu language; provides C-layer parsing/serialization/construction only.
  */
 #ifndef SIU_JSON_INTERNAL_H
 #define SIU_JSON_INTERNAL_H
@@ -16,13 +16,13 @@ typedef struct JVal {
     bool     b;
     int64_t  i;
     double   f;
-    char    *s;        /* J_STR 文本（NUL 结尾） */
+    char    *s;        /* J_STR text (NUL-terminated) */
     size_t   s_len;
-    struct JVal **items;   /* J_ARR / J_OBJ 的值 */
-    char   **keys;         /* 仅 J_OBJ，与 items 对齐 */
+    struct JVal **items;   /* values of J_ARR / J_OBJ */
+    char   **keys;         /* J_OBJ only, aligned with items */
     int      nitems;
     int      cap;
-    int      line;         /* 1 基，供 E0518 */
+    int      line;         /* 1-based, for E0518 */
     int      col;
 } JVal;
 
@@ -38,17 +38,17 @@ bool  jv_obj_set(JVal *obj, const char *key, JVal *item);
 const JVal *jv_obj_get(const JVal *obj, const char *key);
 void  jv_free(JVal *v);
 
-/* 解析失败返回 NULL，并在 err/err_line/err_col 写入原因与位置 */
+/* On parse failure returns NULL and writes the reason and location into err/err_line/err_col */
 JVal *json_internal_parse(const char *text, size_t len, int depth_limit,
                           char *err, size_t errcap, int *err_line, int *err_col);
 
-/* 序列化：紧凑或缩进（indent 2 表示 2 空格，0 表示紧凑） */
+/* Serialize: compact or indented (indent 2 means 2 spaces, 0 means compact) */
 char *json_internal_stringify(const JVal *v, int indent);
 
-/* JSON 字符串转义（写入 sb，含首尾双引号） */
+/* JSON string escaping (written to sb, including leading and trailing double quotes) */
 bool  json_internal_escape_into(StrBuf *sb, const char *s, size_t len);
 
-/* 把浮点按 JSON 规则格式化（拒绝 NaN/Inf，返回 false） */
+/* Format a double per JSON rules (reject NaN/Inf, return false) */
 bool  json_internal_number(double v, char *buf, size_t cap);
 
 #endif /* SIU_JSON_INTERNAL_H */

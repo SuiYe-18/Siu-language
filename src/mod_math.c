@@ -1,12 +1,12 @@
-/* mod_math.c — math 模块（docs/04 §3，doc_row 13..32，共 20 个函数）。
+/* mod_math.c - math module (docs/04 §3, doc_row 13..32, 20 functions).
  *
- * 函数清单与失败码：
+ * Function list and failure codes:
  *   13 abs      14 min      15 max      16 floor    17 ceil
  *   18 round    19 trunc    20 sqrt     21 pow      22 exp
  *   23 ln       24 log10   25 log2     26 sin      27 cos
  *   28 tan      29 atan2   30 hypot    31 clamp    32 sign
- * 失败出口：参数类型/取值非法 → E0515；int 溢出 → E0511。
- * 所有权：argv 为借用；返回值通过 nat_return 转移所有权给调用方栈。
+ * Failure exits: invalid argument type/value -> E0515; int overflow -> E0511.
+ * Ownership: argv are borrowed; the return value transfers ownership to the caller's stack via nat_return.
  */
 #include "stdlib.h"
 #include "errors.h"
@@ -16,14 +16,14 @@
 #include <string.h>
 #include <stdint.h>
 
-/* int64 边界（double 表示）：与 g_int 保持一致的溢出判定 */
+/* int64 bounds (double representation): overflow check consistent with g_int */
 #define I64_MAX_AS_DBL  (9223372036854775808.0)
 #define I64_MIN_AS_DBL  (-9223372036854775808.0)
 
-/* 把 double 安全转 int64；越界/非有限 → E0511 */
+/* Safely convert double to int64; out of range/non-finite -> E0511 */
 static Status double_to_i64(NativeCall *c, double d, Value *out, const char *fn) {
     if (!isfinite(d) || d >= I64_MAX_AS_DBL || d <= I64_MIN_AS_DBL) {
-        return nat_raise(c, SIU_E0511, "math.%s(%g) 超出 int64 范围", fn, d);
+        return nat_raise(c, SIU_E0511, "math.%s(%g) is out of int64 range", fn, d);
     }
     *out = v_int((int64_t)d);
     return SIU_OK;
@@ -38,7 +38,7 @@ static Status fn_abs(NativeCall *c) {
     if (x->type == V_INT) {
         if (x->as.i == INT64_MIN) {
             return nat_raise(c, SIU_E0511,
-                             "math.abs(%lld) 溢出：int 无法表示 -2^63 的绝对值",
+                             "math.abs(%lld) overflow: int cannot represent the absolute value of -2^63",
                              (long long)x->as.i);
         }
         nat_return(c, v_int(x->as.i < 0 ? -x->as.i : x->as.i));
@@ -49,7 +49,7 @@ static Status fn_abs(NativeCall *c) {
         return SIU_OK;
     }
     return nat_raise(c, SIU_E0515,
-                     "math.abs 的第 1 个参数必须是 number，实际是 %s",
+                     "math.abs: argument 1 must be a number, got %s",
                      vtype_name(x->type));
 }
 
@@ -61,7 +61,7 @@ static Status do_minmax(NativeCall *c, bool is_max) {
     const Value *b = &c->argv[1];
     if (a->type != b->type) {
         return nat_raise(c, SIU_E0515,
-                         "%s 的两个参数必须同类型，实际是 %s 和 %s",
+                         "%s: both arguments must have the same type, got %s and %s",
                          is_max ? "math.max" : "math.min",
                          vtype_name(a->type), vtype_name(b->type));
     }
@@ -72,12 +72,12 @@ static Status do_minmax(NativeCall *c, bool is_max) {
         case V_STR:   a_wins = (strcmp(a->as.s->data, b->as.s->data) < 0); break;
         default:
             return nat_raise(c, SIU_E0515,
-                             "%s 只支持 int/float/str，实际是 %s",
+                             "%s supports only int/float/str, got %s",
                              is_max ? "math.max" : "math.min",
                              vtype_name(a->type));
     }
     if (is_max) a_wins = !a_wins;
-    /* 直接转移 argv 中选中值的所有权（栈上一份引用随返回值回到调用方） */
+    /* Transfer ownership of the selected argv value directly (one stack reference returns to the caller with the result) */
     nat_return(c, a_wins ? *a : *b);
     return SIU_OK;
 }
@@ -99,7 +99,7 @@ static Status fn_floor(NativeCall *c) {
     if (x->type == V_INT) { nat_return(c, v_int(x->as.i)); return SIU_OK; }
     if (x->type != V_FLOAT) {
         return nat_raise(c, SIU_E0515,
-                         "math.floor 的第 1 个参数必须是 number，实际是 %s",
+                         "math.floor: argument 1 must be a number, got %s",
                          vtype_name(x->type));
     }
     Value r;
@@ -115,7 +115,7 @@ static Status fn_ceil(NativeCall *c) {
     if (x->type == V_INT) { nat_return(c, v_int(x->as.i)); return SIU_OK; }
     if (x->type != V_FLOAT) {
         return nat_raise(c, SIU_E0515,
-                         "math.ceil 的第 1 个参数必须是 number，实际是 %s",
+                         "math.ceil: argument 1 must be a number, got %s",
                          vtype_name(x->type));
     }
     Value r;
@@ -125,14 +125,14 @@ static Status fn_ceil(NativeCall *c) {
     return SIU_OK;
 }
 
-/* round：.5 远离零（2.5→3，-2.5→-3） */
+/* round: .5 rounds away from zero (2.5 -> 3, -2.5 -> -3) */
 static Status fn_round(NativeCall *c) {
     if (nat_check_arity(c, 1, 1) != SIU_OK) return SIU_ERR;
     const Value *x = &c->argv[0];
     if (x->type == V_INT) { nat_return(c, v_int(x->as.i)); return SIU_OK; }
     if (x->type != V_FLOAT) {
         return nat_raise(c, SIU_E0515,
-                         "math.round 的第 1 个参数必须是 number，实际是 %s",
+                         "math.round: argument 1 must be a number, got %s",
                          vtype_name(x->type));
     }
     double d = x->as.f;
@@ -151,7 +151,7 @@ static Status fn_trunc(NativeCall *c) {
     if (x->type == V_INT) { nat_return(c, v_int(x->as.i)); return SIU_OK; }
     if (x->type != V_FLOAT) {
         return nat_raise(c, SIU_E0515,
-                         "math.trunc 的第 1 个参数必须是 number，实际是 %s",
+                         "math.trunc: argument 1 must be a number, got %s",
                          vtype_name(x->type));
     }
     Value r;
@@ -169,14 +169,14 @@ static Status fn_sqrt(NativeCall *c) {
     double d;
     if (nat_get_num(c, 0, &d) != SIU_OK) return SIU_ERR;
     if (d < 0) {
-        return nat_raise(c, SIU_E0515, "math.sqrt 的参数不能为负，实际是 %g", d);
+        return nat_raise(c, SIU_E0515, "math.sqrt: argument must not be negative, got %g", d);
     }
     nat_return(c, v_float(sqrt(d)));
     return SIU_OK;
 }
 
 /* ------------------------------------------------------------------ */
-/* 21 pow(a, b) / 22 exp(x) -> float（溢出得 inf，不报错）             */
+/* 21 pow(a, b) / 22 exp(x) -> float (overflow yields inf, no error)      */
 /* ------------------------------------------------------------------ */
 static Status fn_pow(NativeCall *c) {
     if (nat_check_arity(c, 2, 2) != SIU_OK) return SIU_ERR;
@@ -196,13 +196,13 @@ static Status fn_exp(NativeCall *c) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 23 ln / 24 log10 / 25 log2 -> float（x<=0 → E0515）                 */
+/* 23 ln / 24 log10 / 25 log2 -> float (x<=0 -> E0515)                  */
 /* ------------------------------------------------------------------ */
 static Status do_log(NativeCall *c, double (*f)(double), const char *name) {
     double d;
     if (nat_get_num(c, 0, &d) != SIU_OK) return SIU_ERR;
     if (d <= 0) {
-        return nat_raise(c, SIU_E0515, "math.%s 的参数必须大于 0，实际是 %g",
+        return nat_raise(c, SIU_E0515, "math.%s: argument must be greater than 0, got %g",
                          name, d);
     }
     nat_return(c, v_float(f(d)));
@@ -222,7 +222,7 @@ static Status fn_log2(NativeCall *c) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 26 sin / 27 cos / 28 tan -> float（弧度制）                         */
+/* 26 sin / 27 cos / 28 tan -> float (radians)                         */
 /* ------------------------------------------------------------------ */
 static Status fn_sin(NativeCall *c) {
     if (nat_check_arity(c, 1, 1) != SIU_OK) return SIU_ERR;
@@ -267,7 +267,7 @@ static Status fn_hypot(NativeCall *c) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 31 clamp(x, lo, hi) -> int|float（三参同类型，lo>hi → E0515）        */
+/* 31 clamp(x, lo, hi) -> int|float (three args same type, lo>hi -> E0515) */
 /* ------------------------------------------------------------------ */
 static Status fn_clamp(NativeCall *c) {
     if (nat_check_arity(c, 3, 3) != SIU_OK) return SIU_ERR;
@@ -276,14 +276,14 @@ static Status fn_clamp(NativeCall *c) {
     const Value *hi = &c->argv[2];
     if (x->type != lo->type || x->type != hi->type) {
         return nat_raise(c, SIU_E0515,
-                         "math.clamp 的三个参数必须同类型，实际是 %s/%s/%s",
+                         "math.clamp: all three arguments must have the same type, got %s/%s/%s",
                          vtype_name(x->type), vtype_name(lo->type),
                          vtype_name(hi->type));
     }
     if (x->type == V_INT) {
         if (lo->as.i > hi->as.i) {
             return nat_raise(c, SIU_E0515,
-                             "math.clamp 的下界 %lld 大于上界 %lld",
+                             "math.clamp: lower bound %lld is greater than upper bound %lld",
                              (long long)lo->as.i, (long long)hi->as.i);
         }
         int64_t r = x->as.i;
@@ -295,7 +295,7 @@ static Status fn_clamp(NativeCall *c) {
     if (x->type == V_FLOAT) {
         if (lo->as.f > hi->as.f) {
             return nat_raise(c, SIU_E0515,
-                             "math.clamp 的下界 %g 大于上界 %g",
+                             "math.clamp: lower bound %g is greater than upper bound %g",
                              lo->as.f, hi->as.f);
         }
         double r = x->as.f;
@@ -305,12 +305,12 @@ static Status fn_clamp(NativeCall *c) {
         return SIU_OK;
     }
     return nat_raise(c, SIU_E0515,
-                     "math.clamp 的参数必须是 int 或 float，实际是 %s",
+                     "math.clamp: arguments must be int or float, got %s",
                      vtype_name(x->type));
 }
 
 /* ------------------------------------------------------------------ */
-/* 32 sign(x) -> int（nan → 0）                                        */
+/* 32 sign(x) -> int (nan -> 0)                                        */
 /* ------------------------------------------------------------------ */
 static Status fn_sign(NativeCall *c) {
     if (nat_check_arity(c, 1, 1) != SIU_OK) return SIU_ERR;
@@ -324,7 +324,7 @@ static Status fn_sign(NativeCall *c) {
         else s = (d > 0) ? 1 : (d < 0 ? -1 : 0);
     } else {
         return nat_raise(c, SIU_E0515,
-                         "math.sign 的第 1 个参数必须是 number，实际是 %s",
+                         "math.sign: argument 1 must be a number, got %s",
                          vtype_name(x->type));
     }
     nat_return(c, v_int(s));
@@ -332,7 +332,7 @@ static Status fn_sign(NativeCall *c) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 注册表                                                               */
+/* Registry                                                             */
 /* ------------------------------------------------------------------ */
 static const NativeEntry entries[] = {
     {"math", "abs",     fn_abs,     1, 1, false, "abs(x) -> int|float",          "int|float",      "raise:SIU-E0515", false, 13},

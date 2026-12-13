@@ -24,12 +24,16 @@ echo [build] compiler:
 %CC% --version
 
 rem Build the runtime image runtime\siurt_image.bin needed for native EXE output (docs/09 route B).
+rem Reuse the checked-in image unless it is missing or SIU_REBUILD_RUNTIME=1 is set;
+rem rebuilding it on every build would churn a 350KB binary in git for no gain.
+if exist "%~dp0runtime\siurt_image.bin" if not "%SIU_REBUILD_RUNTIME%"=="1" goto siu_runtime_ready
 echo [build] building runtime image (runtime\siurt_image.bin)
 call "%~dp0tools\build_runtime.bat"
 if errorlevel 1 (
     echo [build] ERROR: runtime image build failed
     exit /b 1
 )
+:siu_runtime_ready
 
 set "OBJS="
 for %%n in (%CORE% %MODS%) do (

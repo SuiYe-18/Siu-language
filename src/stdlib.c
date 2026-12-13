@@ -1,6 +1,7 @@
-/* Siu 标准库注册表与全局内建（docs/04 硬契约）
- * 146 = 12 个全局内建（本文件实现）+ 17 个 mod_*.c 的 134 个函数。
- * 本文件只做注册表拼接与参数校验助手，具体算法在 mod_*.c。
+/* Siu standard library registry and global builtins (docs/04 hard contract)
+ * 146 = 12 global builtins (implemented here) + 134 functions in 17 mod_*.c files.
+ * This file only assembles the registry and provides argument-checking
+ * helpers; the concrete algorithms live in mod_*.c.
  */
 #include "stdlib.h"
 #include "errors.h"
@@ -13,11 +14,11 @@
 #include <errno.h>
 
 /* ========================================================================
- * 参数校验助手（失败即 E0515 / E0506）
+ * Type-checking helpers (failure raises E0515 / E0506)
  * ======================================================================== */
 
 static Status type_err(NativeCall *c, int idx, const char *expected, const Value *v) {
-    return nat_raise(c, SIU_E0515, "%s.%s 的第 %d 个参数必须是 %s，实际是 %s",
+    return nat_raise(c, SIU_E0515, "%s.%s argument %d must be %s, got %s",
                      c->module ? c->module : "?",
                      c->name ? c->name : "?",
                      idx + 1, expected, vtype_name(v->type));
@@ -36,7 +37,7 @@ Status nat_check_arity(NativeCall *c, int min_args, int max_args) {
     int got = c->argc;
     if (got < min_args || (max_args >= 0 && got > max_args)) {
         int expected = got < min_args ? min_args : max_args;
-        return nat_raise(c, SIU_E0506, "函数 “%s.%s” 需要 %d 个参数，实际传了 %d 个",
+        return nat_raise(c, SIU_E0506, "function \"%s.%s\" expects %d argument(s), got %d",
                          c->module ? c->module : "?",
                          c->name ? c->name : "?",
                          expected, got);
@@ -93,7 +94,7 @@ Status nat_get_map(NativeCall *c, int index, Map **out) {
 
 Status nat_get_fn(NativeCall *c, int index, Closure **out) {
     const Value *v = &c->argv[index];
-    if (v->type != V_FN) return type_err(c, index, "函数", v);
+    if (v->type != V_FN) return type_err(c, index, "function", v);
     *out = v->as.fn;
     return SIU_OK;
 }
@@ -111,7 +112,7 @@ const Value *nat_arg(const NativeCall *c, int index) {
 }
 
 /* ========================================================================
- * 12 个全局内建（docs/04 §2，doc_row 1..12）
+ * 12 global builtins (docs/04 section 2, doc_row 1..12)
  * ======================================================================== */
 
 static Status do_print(NativeCall *c, FILE *out, bool newline) {
@@ -173,7 +174,7 @@ static Status g_int(NativeCall *c) {
         case V_FLOAT: {
             double d = v->as.f;
             if (!isfinite(d) || d <= -9223372036854775808.0 || d >= 9223372036854775808.0) {
-                return nat_raise(c, SIU_E0517, "%g 不能转换为 int", d);
+                return nat_raise(c, SIU_E0517, "%g cannot be converted to int", d);
             }
             nat_return(c, v_int((int64_t)d));
             return SIU_OK;
@@ -186,7 +187,7 @@ static Status g_int(NativeCall *c) {
             const char *p = end;
             while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
             if (end == t || *p != '\0' || errno == ERANGE) {
-                return nat_raise(c, SIU_E0515, "str “%s” 不能解析为整数", t);
+                return nat_raise(c, SIU_E0515, "str \"%s\" cannot be parsed as an integer", t);
             }
             nat_return(c, v_int((int64_t)r));
             return SIU_OK;
@@ -210,7 +211,7 @@ static Status g_float(NativeCall *c) {
             const char *p = end;
             while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
             if (end == t || *p != '\0') {
-                return nat_raise(c, SIU_E0515, "str “%s” 不能解析为 float", t);
+                return nat_raise(c, SIU_E0515, "str \"%s\" cannot be parsed as a float", t);
             }
             nat_return(c, v_float(r));
             return SIU_OK;
@@ -234,22 +235,22 @@ static Status g_range(NativeCall *c) {
         if (nat_get_int(c, 2, &step) != SIU_OK) return SIU_ERR;
     }
     if (step == 0) {
-        return nat_raise(c, SIU_E0515, "range 的第 3 个参数步长不能为 0");
+        return nat_raise(c, SIU_E0515, "range: step (argument 3) cannot be 0");
     }
     List *l = list_new();
-    if (!l) return nat_raise(c, SIU_E9000, "分配列表失败");
+    if (!l) return nat_raise(c, SIU_E9000, "failed to allocate list");
     if (step > 0) {
         for (int64_t i = a; i < b; i += step) {
             if (!list_push(l, v_int(i))) {
                 list_release(l);
-                return nat_raise(c, SIU_E9000, "列表扩容失败");
+                return nat_raise(c, SIU_E9000, "failed to grow list");
             }
         }
     } else {
         for (int64_t i = a; i > b; i += step) {
             if (!list_push(l, v_int(i))) {
                 list_release(l);
-                return nat_raise(c, SIU_E9000, "列表扩容失败");
+                return nat_raise(c, SIU_E9000, "failed to grow list");
             }
         }
     }
@@ -261,31 +262,31 @@ static Status g_assert(NativeCall *c) {
     if (nat_check_arity(c, 1, 2) != SIU_OK) return SIU_ERR;
     const Value *cond = &c->argv[0];
     if (cond->type != V_BOOL) {
-        return nat_raise(c, SIU_E0510, "条件必须是 bool，实际是 %s", vtype_name(cond->type));
+        return nat_raise(c, SIU_E0510, "condition must be bool, got %s", vtype_name(cond->type));
     }
     if (cond->as.b) return SIU_OK;
 
-    char expr[256] = "条件表达式";
+    char expr[256] = "condition expression";
     if (c->vm && c->span) {
         vm_span_text(c->vm, c->span, expr, sizeof expr);
     }
     if (c->argc >= 2) {
         const Value *msg = &c->argv[1];
         if (msg->type != V_STR) return type_err(c, 1, "str", msg);
-        return nat_raise(c, SIU_E0508, "断言失败：%s：%s", expr, msg->as.s->data);
+        return nat_raise(c, SIU_E0508, "assertion failed: %s: %s", expr, msg->as.s->data);
     }
-    return nat_raise(c, SIU_E0508, "断言失败：%s", expr);
+    return nat_raise(c, SIU_E0508, "assertion failed: %s", expr);
 }
 
 static Status g_error(NativeCall *c) {
     if (nat_check_arity(c, 1, 1) != SIU_OK) return SIU_ERR;
     const Value *msg = &c->argv[0];
     if (msg->type != V_STR) return type_err(c, 0, "str", msg);
-    return nat_raise(c, SIU_E0509, "程序主动报错：%s", msg->as.s->data);
+    return nat_raise(c, SIU_E0509, "program raised an error: %s", msg->as.s->data);
 }
 
 /* ========================================================================
- * 注册表
+ * Registry
  * ======================================================================== */
 
 static const NativeEntry g_builtins[12] = {
@@ -332,7 +333,7 @@ static void ensure_table(void) {
     PULL(mod_test_entries);
     PULL(mod_diag_entries);
 #undef PULL
-    /* 按 doc_row 升序（插入排序，n=146） */
+    /* sort by doc_row ascending (insertion sort, n=146) */
     for (size_t i = 1; i < g_n; i++) {
         NativeEntry k = g_all[i];
         size_t j = i;
@@ -367,7 +368,7 @@ const NativeEntry *stdlib_find(const char *module, const char *name) {
 const NativeEntry *stdlib_builtin(int index) {
     ensure_table();
     if (index < 0 || index >= 12) return NULL;
-    return &g_all[index]; /* doc_row 1..12 排序后即前 12 条 */
+    return &g_all[index]; /* after sorting, doc_row 1..12 are the first 12 entries */
 }
 
 int stdlib_builtin_index(const char *name) {
@@ -407,7 +408,7 @@ bool stdlib_all_have_fn(void) {
 }
 
 /* ========================================================================
- * 数字 -> 字符串（docs/07 §6）
+ * Number -> string (docs/07 section 6)
  * ======================================================================== */
 
 bool siu_i64_to_str(int64_t v, char *buf, size_t cap) {

@@ -1,9 +1,11 @@
-/* Siu 名字解析与模块图（docs/02 §5–§6, docs/07 §2）
+/* Siu name resolution and module graph (docs/02 section 5-6, docs/07 section 2)
  *
- * 职责：作用域/重复声明/未定义名/break/continue/return 位置、import 图与循环引入、
- * export 表、W0301（未使用）/W0302（不可达）/W0303（遮蔽）。
- * 解析完成后，每个 N_IDENT 的 sym_kind/sym_index 已填写，每个函数节点的 fninfo
- * 已填写（槽数、上值描述、装箱标记），编译器直接使用。
+ * Responsibilities: scope / duplicate declarations / undefined names /
+ * break/continue/return placement, the import graph and circular imports,
+ * export tables, and W0301 (unused) / W0302 (unreachable) / W0303 (shadowing).
+ * After resolution, every N_IDENT has sym_kind/sym_index filled, and every
+ * function node has fninfo filled (slot count, upvalue descriptions, boxing
+ * flags); the compiler consumes these directly.
  */
 #ifndef SIU_RESOLVER_H
 #define SIU_RESOLVER_H
@@ -15,17 +17,17 @@
 #include "common.h"
 
 typedef struct ModuleUnit {
-    char       *path;          /* 源码路径（相对或绝对，由调用方给出） */
-    char       *dir;           /* 目录部分，用于相对 import */
-    char       *name;          /* 模块名（入口为 "main"） */
-    char       *source;        /* 源码文本（UTF-8，无 BOM） */
+    char       *path;          /* source path (relative or absolute, supplied by the caller) */
+    char       *dir;           /* directory portion, used for relative imports */
+    char       *name;          /* module name ("main" for the entry) */
+    char       *source;        /* source text (UTF-8, no BOM) */
     size_t      source_len;
     Node       *ast;
     AstArena   *arena;
-    int         index;         /* 在本图内的序号 */
-    int         state;         /* 0 未访问 / 1 访问中 / 2 完成 */
+    int         index;         /* index within this graph */
+    int         state;         /* 0 unvisited / 1 visiting / 2 done */
     bool        is_entry;
-    bool        is_builtin;    /* import math 这类内置模块 */
+    bool        is_builtin;    /* built-in module such as import math */
     const char *builtin_name;
     ExportRec  *exports;
     int         nexports;
@@ -33,9 +35,10 @@ typedef struct ModuleUnit {
 
 typedef struct ModuleGraph ModuleGraph;
 
-/* 加载入口及其全部 import，逐个解析（parse + resolve）。
- * 入口文件读不到时返回 NULL（E0601 已记入 diags）；语法/语义错误不返回 NULL，
- * 调用方用 dl_error_count(diags) 判断。 */
+/* Load the entry and all its imports, resolving them one by one (parse +
+ * resolve). Returns NULL when the entry file cannot be read (E0601 already
+ * recorded in diags); syntax / semantic errors do not return NULL, and the
+ * caller checks dl_error_count(diags) to decide. */
 ModuleGraph *resolver_build_graph(const char *entry_path, DiagList *diags,
                                   SourceSet *sources);
 

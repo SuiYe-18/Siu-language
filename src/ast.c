@@ -1,7 +1,7 @@
-/* Siu AST 分块分配器（docs/07 §3：AST 用 arena 一次性释放）。
+/* Siu AST block allocator (docs/07 sec 3: the AST is released all at once via arena).
  *
- * AstArena 头部在 ast.h 中冻结，只暴露 blocks/nblocks/cap。
- * 因此块自身的游标信息存在每个块的头部里，不占用 AstArena 字段。
+ * The AstArena header is frozen in ast.h; only blocks/nblocks/cap are exposed.
+ * Therefore the per-block cursor state lives in each block header and does not occupy AstArena fields.
  */
 #include "ast.h"
 #include "common.h"
@@ -13,8 +13,8 @@
 #define AST_ALIGN     16u
 
 typedef struct AstBlockHdr {
-    size_t cap;          /* data 区可用字节数 */
-    size_t used;         /* data 区已用字节数 */
+    size_t cap;          /* usable bytes in the data region */
+    size_t used;         /* bytes used in the data region */
     char   data[];
 } AstBlockHdr;
 
@@ -40,7 +40,7 @@ void *ast_alloc(AstArena *ar, size_t n) {
     if (!ar) return NULL;
     n = align_up(n);
 
-    /* 尝试在最后一个块里划出空间 */
+    /* Try to carve space from the last block */
     if (ar->nblocks > 0) {
         AstBlockHdr *last = (AstBlockHdr *)ar->blocks[ar->nblocks - 1];
         if (last->used + n <= last->cap) {
@@ -50,14 +50,14 @@ void *ast_alloc(AstArena *ar, size_t n) {
         }
     }
 
-    /* 新开一块：至少能装下这次申请，避免大块永远装不进默认块 */
+    /* Open a new block: large enough for this request, so a big allocation never fails to fit the default block */
     size_t want = n > AST_BLOCK_MIN ? n : AST_BLOCK_MIN;
     AstBlockHdr *blk = (AstBlockHdr *)siu_malloc(sizeof(AstBlockHdr) + want);
     if (!blk) return NULL;
     blk->cap = want;
     blk->used = n;
 
-    /* 登记到 blocks 数组 */
+    /* Register in the blocks array */
     if (ar->nblocks >= ar->cap) {
         int newcap = ar->cap < 4 ? 4 : ar->cap * 2;
         void **nb = (void **)siu_realloc(ar->blocks, (size_t)newcap * sizeof(void *));
@@ -84,7 +84,7 @@ Node *ast_new(AstArena *ar, NodeKind kind, Span span) {
 }
 
 Node **ast_items_new(AstArena *ar, size_t n) {
-    if (n == 0) n = 1; /* 空 items 也给一个合法指针，调用方按 nitems 读取 */
+    if (n == 0) n = 1; /* even an empty items array gets a valid pointer; the caller reads by nitems */
     Node **arr = (Node **)ast_alloc(ar, n * sizeof(Node *));
     if (!arr) return NULL;
     for (size_t i = 0; i < n; i++) arr[i] = NULL;

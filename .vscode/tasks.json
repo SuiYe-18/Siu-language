@@ -2,7 +2,7 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Siu: 检查当前文件",
+      "label": "Siu: Check current file",
       "type": "shell",
       "command": "${workspaceFolder}/build/siu",
       "windows": {
@@ -44,7 +44,7 @@
       }
     },
     {
-      "label": "Siu: 运行当前文件",
+      "label": "Siu: Run current file",
       "type": "shell",
       "command": "${workspaceFolder}/build/siu",
       "windows": {
@@ -83,7 +83,7 @@
       }
     },
     {
-      "label": "Siu: 编译当前文件（exe + siuc）",
+      "label": "Siu: Build current file (exe + siuc)",
       "type": "shell",
       "command": "${workspaceFolder}/build/siu",
       "windows": {
@@ -123,7 +123,7 @@
       }
     },
     {
-      "label": "Siu: 运行字节码文件",
+      "label": "Siu: Run bytecode file",
       "type": "shell",
       "command": "${workspaceFolder}/build/siu",
       "windows": {
@@ -162,7 +162,7 @@
       }
     },
     {
-      "label": "Siu: 查看当前文件 token",
+      "label": "Siu: Show tokens for current file",
       "type": "shell",
       "command": "${workspaceFolder}/build/siu",
       "windows": {
@@ -182,7 +182,7 @@
       }
     },
     {
-      "label": "Siu: 版本",
+      "label": "Siu: Version",
       "type": "shell",
       "command": "${workspaceFolder}/build/siu",
       "windows": {

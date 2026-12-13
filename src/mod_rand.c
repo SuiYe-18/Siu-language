@@ -1,10 +1,10 @@
-/* mod_rand.c — docs/04 §12，5 个函数（doc_row 110..114）
- *   110 rand.int(lo, hi)    -> int    半开 [lo, hi)；lo>=hi → E0515
+/* mod_rand.c - docs/04 §12, 5 functions (doc_row 110..114)
+ *   110 rand.int(lo, hi)    -> int    half-open [lo, hi); lo>=hi -> E0515
  *   111 rand.float()        -> float  [0, 1)
- *   112 rand.choice(list)   -> value  空列表 → E0515
- *   113 rand.shuffle(list)  -> list   新列表（Fisher-Yates），不改入参
- *   114 rand.seed(n)        -> nil    确定性种子
- * PRNG：splitmix64（真实算法），进程首次使用时用 GetSystemTimeAsFileTime+GetCurrentProcessId 播种。
+ *   112 rand.choice(list)   -> value  empty list -> E0515
+ *   113 rand.shuffle(list)  -> list   new list (Fisher-Yates), does not modify the argument
+ *   114 rand.seed(n)        -> nil    deterministic seed
+ * PRNG: splitmix64 (real algorithm); seeded with GetSystemTimeAsFileTime+GetCurrentProcessId on first use in the process.
  */
 #include "stdlib.h"
 #include "errors.h"
@@ -27,10 +27,10 @@ static void rand_seed_default(void) {
     u.HighPart = ft.dwHighDateTime;
     uint64_t seed = u.QuadPart;
     seed ^= (uint64_t)GetCurrentProcessId() * 0x9E3779B97F4A7C15ULL;
-    seed ^= (uint64_t)(uintptr_t)&seed;   /* 地址熵 */
+    seed ^= (uint64_t)(uintptr_t)&seed;   /* address entropy */
     g_rand_state = seed;
     g_rand_seeded = true;
-    /* 多迭代几次把初始状态打散 */
+    /* Iterate a few more times to scramble the initial state */
     for (int i = 0; i < 8; i++) {
         g_rand_state += 0x9E3779B97F4A7C15ULL;
         uint64_t z = g_rand_state;
@@ -50,15 +50,15 @@ static uint64_t splitmix64_next(void) {
     return z ^ (z >> 31);
 }
 
-/* 返回 [0, 2^64) 的均匀整数 */
+/* Returns a uniform integer in [0, 2^64) */
 static uint64_t rand_u64(void) {
     return splitmix64_next();
 }
 
-/* 返回 [0, 1) double */
+/* Returns a double in [0, 1) */
 static double rand_double(void) {
     uint64_t x = splitmix64_next();
-    /* 取高 53 位映射到 [0,1) */
+    /* Take the high 53 bits and map to [0,1) */
     return (double)(x >> 11) * (1.0 / 9007199254740992.0);
 }
 
@@ -69,11 +69,11 @@ static Status fn_rand_int(NativeCall *c) {
     if (nat_get_int(c, 1, &hi) != SIU_OK) return SIU_ERR;
     if (lo >= hi) {
         return nat_raise(c, SIU_E0515,
-                         "rand.int 需要 lo < hi，实际 lo=%lld, hi=%lld",
+                         "rand.int requires lo < hi, got lo=%lld, hi=%lld",
                          (long long)lo, (long long)hi);
     }
     uint64_t range = (uint64_t)(hi - lo);
-    /* 拒绝采样消除模偏差 */
+    /* Rejection sampling eliminates modulo bias */
     uint64_t limit = UINT64_MAX - (UINT64_MAX % range);
     uint64_t r;
     do {
@@ -95,11 +95,11 @@ static Status fn_rand_choice(NativeCall *c) {
     List *l = NULL;
     if (nat_get_list(c, 0, &l) != SIU_OK) return SIU_ERR;
     if (l->len == 0) {
-        return nat_raise(c, SIU_E0515, "rand.choice 不能作用于空列表");
+        return nat_raise(c, SIU_E0515, "rand.choice cannot operate on an empty list");
     }
     uint64_t idx = rand_u64() % l->len;
     Value v = l->items[idx];
-    value_retain(v);   /* 调用方持有一份 */
+    value_retain(v);   /* the caller holds one reference */
     nat_return(c, v);
     return SIU_OK;
 }
@@ -109,16 +109,16 @@ static Status fn_rand_shuffle(NativeCall *c) {
     List *l = NULL;
     if (nat_get_list(c, 0, &l) != SIU_OK) return SIU_ERR;
     List *out = list_new_cap(l->len);
-    if (!out) return nat_raise(c, SIU_E9000, "分配列表失败");
+    if (!out) return nat_raise(c, SIU_E9000, "failed to allocate list");
     for (size_t i = 0; i < l->len; i++) {
         Value v = l->items[i];
         value_retain(v);
         if (!list_push(out, v)) {
             list_release(out);
-            return nat_raise(c, SIU_E9000, "列表扩容失败");
+            return nat_raise(c, SIU_E9000, "failed to grow list");
         }
     }
-    /* Fisher-Yates 从后往前 */
+    /* Fisher-Yates, from back to front */
     for (size_t i = out->len; i > 1; i--) {
         size_t j = (size_t)(rand_u64() % i);
         Value t = out->items[i - 1];

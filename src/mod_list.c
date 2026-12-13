@@ -1,15 +1,15 @@
-/* mod_list.c — list 模块（docs/04 §5，doc_row 51..70，共 20 个函数）。
+/* mod_list.c - list module (docs/04 §5, doc_row 51..70, 20 functions).
  *
- * 函数清单：
+ * Function list:
  *   51 push 52 pop 53 insert 54 remove_at 55 clear 56 index_of 57 contains
  *   58 slice 59 concat 60 reverse 61 sort 62 sort_by 63 map 64 filter
  *   65 reduce 66 each 67 any 68 all 69 unique 70 flatten
  *
- * 约定：
- *  - push/pop/insert/remove_at/clear 为【原地】；slice/reverse/sort/... 返回新列表。
- *  - 排序为稳定 O(n log n)（自底向上归并排序）。
- *  - 回调经 vm_call_value 调用；实参先 value_retain：Siu 闭包的帧接管这些引用，
- *    原生闭包借用、由本文件负责释放。
+ * Conventions:
+ *  - push/pop/insert/remove_at/clear are in-place; slice/reverse/sort/... return a new list.
+ *  - Sorting is a stable O(n log n) bottom-up merge sort.
+ *  - Callbacks are invoked through vm_call_value; arguments are value_retained first: the Siu closure frame takes over these references,
+ *    native closures borrow them and this file releases them.
  */
 #include "stdlib.h"
 #include "errors.h"
@@ -18,7 +18,7 @@
 #include <stdint.h>
 
 /* ------------------------------------------------------------------ */
-/* 回调辅助                                                            */
+/* Callback helpers                                                            */
 /* ------------------------------------------------------------------ */
 
 static int cb_arity_of(Closure *cl) {
@@ -27,9 +27,9 @@ static int cb_arity_of(Closure *cl) {
     return 1;
 }
 
-/* 调 fn(argc, argv)，成功返回 SIU_OK 且 *out 归调用方所有。
- * retained：调用方已对 argv 各元素 value_retain；若 callee 是原生闭包，
- * 本函数在返回前把这些 retain 释放掉。 */
+/* Call fn(argc, argv); on success returns SIU_OK and *out is owned by the caller.
+ * retained: the caller has value_retained each argv element; if the callee is a native closure,
+ * this function releases those retains before returning. */
 static Status invoke_cb(NativeCall *c, Closure *cl, int argc, Value *argv,
                         Value *out) {
     Status st = vm_call_value(c->vm, v_closure(cl), argc, argv, c->span, out);
@@ -39,7 +39,7 @@ static Status invoke_cb(NativeCall *c, Closure *cl, int argc, Value *argv,
     return st;
 }
 
-/* 准备回调实参：0 = 元素值（retain），1 = 下标（按需） */
+/* Prepare callback arguments: 0 = element value (retained), 1 = index (when required) */
 static int cb_prepare_args(Closure *cl, const Value *elem, size_t idx,
                            Value *argv) {
     int arity = cb_arity_of(cl);
@@ -59,13 +59,13 @@ static Status fn_push(NativeCall *c) {
     if (nat_check_arity(c, 2, 2) != SIU_OK) return SIU_ERR;
     List *l;
     if (nat_get_list(c, 0, &l) != SIU_OK) return SIU_ERR;
-    /* argv 是【借用】：本函数要把 v 长期存进列表，必须自行 retain 一份；
-     * VM 在原生调用返回后会释放它弹栈时持有的那份引用。 */
+    /* argv is borrowed: this function stores v in the list long-term and must retain its own copy;
+     * the VM releases the reference it held when popping the stack after the native call returns. */
     Value v = c->argv[1];
     value_retain(v);
     if (!list_push(l, v)) {
         value_release(v);
-        return nat_raise(c, SIU_E9000, "列表扩容失败");
+        return nat_raise(c, SIU_E9000, "Failed to grow the list");
     }
     nat_return(c, v_int((int64_t)l->len));
     return SIU_OK;
@@ -76,9 +76,9 @@ static Status fn_pop(NativeCall *c) {
     List *l;
     if (nat_get_list(c, 0, &l) != SIU_OK) return SIU_ERR;
     if (l->len == 0) {
-        return nat_raise(c, SIU_E0503, "list.pop 不能对空列表调用（长度 0）");
+        return nat_raise(c, SIU_E0503, "list.pop cannot be called on an empty list (length 0)");
     }
-    Value v = list_remove_at(l, l->len - 1); /* 所有权转移给返回值 */
+    Value v = list_remove_at(l, l->len - 1); /* Ownership transfers to the return value */
     nat_return(c, v);
     return SIU_OK;
 }
@@ -91,14 +91,14 @@ static Status fn_insert(NativeCall *c) {
     if (nat_get_int(c, 1, &idx) != SIU_OK) return SIU_ERR;
     if (idx < 0 || (size_t)idx > l->len) {
         return nat_raise(c, SIU_E0503,
-                         "list.insert 的索引 %lld 超出范围（长度 %d，有效 0..%d）",
+                         "list.insert index %lld is out of range (length %d, valid 0..%d)",
                          (long long)idx, (int)l->len, (int)l->len);
     }
     Value v = c->argv[2];
-    value_retain(v);   /* argv 借用：长期存入列表需自 retain */
+    value_retain(v);   /* argv borrowed: retaining a copy before long-term storage in the list */
     if (!list_insert(l, (size_t)idx, v)) {
         value_release(v);
-        return nat_raise(c, SIU_E9000, "列表扩容失败");
+        return nat_raise(c, SIU_E9000, "Failed to grow the list");
     }
     nat_return_nil(c);
     return SIU_OK;
@@ -112,7 +112,7 @@ static Status fn_remove_at(NativeCall *c) {
     if (nat_get_int(c, 1, &idx) != SIU_OK) return SIU_ERR;
     if (idx < 0 || (size_t)idx >= l->len) {
         return nat_raise(c, SIU_E0503,
-                         "list.remove_at 的索引 %lld 超出范围（长度 %d，有效 0..%d）",
+                         "list.remove_at index %lld is out of range (length %d, valid 0..%d)",
                          (long long)idx, (int)l->len, (int)(l->len - 1));
     }
     Value v = list_remove_at(l, (size_t)idx);
@@ -161,7 +161,7 @@ static Status fn_contains(NativeCall *c) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 复制一个列表元素到新列表（retain 后移交）                            */
+/* Copy one list element into a new list (retain then transfer ownership)                            */
 /* ------------------------------------------------------------------ */
 static Status push_retained(NativeCall *c, List *out, const Value *v) {
     Value copy = *v;
@@ -169,7 +169,7 @@ static Status push_retained(NativeCall *c, List *out, const Value *v) {
     if (!list_push(out, copy)) {
         value_release(copy);
         list_release(out);
-        return nat_raise(c, SIU_E9000, "列表扩容失败");
+        return nat_raise(c, SIU_E9000, "Failed to grow the list");
     }
     return SIU_OK;
 }
@@ -193,7 +193,7 @@ static Status fn_slice(NativeCall *c) {
     if ((size_t)end > len) end = (int64_t)len;
 
     List *out = list_new();
-    if (!out) return nat_raise(c, SIU_E9000, "分配列表失败");
+    if (!out) return nat_raise(c, SIU_E9000, "Failed to allocate list");
     if (start <= end) {
         for (int64_t i = start; i < end; i++) {
             Status st = push_retained(c, out, &l->items[(size_t)i]);
@@ -210,7 +210,7 @@ static Status fn_concat(NativeCall *c) {
     if (nat_get_list(c, 0, &a) != SIU_OK) return SIU_ERR;
     if (nat_get_list(c, 1, &b) != SIU_OK) return SIU_ERR;
     List *out = list_new();
-    if (!out) return nat_raise(c, SIU_E9000, "分配列表失败");
+    if (!out) return nat_raise(c, SIU_E9000, "Failed to allocate list");
     for (size_t i = 0; i < a->len; i++) {
         Status st = push_retained(c, out, &a->items[i]);
         if (st != SIU_OK) return st;
@@ -228,7 +228,7 @@ static Status fn_reverse(NativeCall *c) {
     List *l;
     if (nat_get_list(c, 0, &l) != SIU_OK) return SIU_ERR;
     List *out = list_new();
-    if (!out) return nat_raise(c, SIU_E9000, "分配列表失败");
+    if (!out) return nat_raise(c, SIU_E9000, "Failed to allocate list");
     for (size_t i = l->len; i-- > 0; ) {
         Status st = push_retained(c, out, &l->items[i]);
         if (st != SIU_OK) return st;
@@ -238,7 +238,7 @@ static Status fn_reverse(NativeCall *c) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 61 sort：稳定归并；元素必须全 int / 全 float / 全 str                */
+/* 61 sort: stable merge; elements must all be int / all float / all str                */
 /* ------------------------------------------------------------------ */
 static int cmp_plain(const Value *a, const Value *b, int type) {
     if (type == V_INT) {
@@ -253,7 +253,7 @@ static int cmp_plain(const Value *a, const Value *b, int type) {
     return strcmp(a->as.s->data, b->as.s->data);
 }
 
-/* 自底向上稳定归并；cmp<=0 表示左侧优先（稳定） */
+/* Bottom-up stable merge; cmp<=0 means the left side goes first (stable) */
 static void merge_sort_plain(Value *a, Value *tmp, size_t n, int type) {
     for (size_t width = 1; width < n; width *= 2) {
         for (size_t lo = 0; lo < n; lo += 2 * width) {
@@ -282,20 +282,20 @@ static Status fn_sort(NativeCall *c) {
         VType t = l->items[i].type;
         if (t != V_INT && t != V_FLOAT && t != V_STR) {
             return nat_raise(c, SIU_E0515,
-                             "list.sort 的第 %d 个元素类型是 %s，只能全为 int/float/str",
+                             "list.sort: element %d has type %s; all elements must be int/float/str",
                              (int)i, vtype_name(t));
         }
         if (!have) { type = t; have = true; }
         else if (t != type) {
             return nat_raise(c, SIU_E0515,
-                             "list.sort 的第 %d 个元素是 %s，与前面的 %s 不一致",
+                             "list.sort: element %d is %s, inconsistent with the earlier %s",
                              (int)i, vtype_name(t), vtype_name(type));
         }
     }
 
     size_t n = l->len;
     List *out = list_new();
-    if (!out) return nat_raise(c, SIU_E9000, "分配列表失败");
+    if (!out) return nat_raise(c, SIU_E9000, "Failed to allocate list");
     if (n == 0) {
         nat_return(c, v_list(out));
         return SIU_OK;
@@ -306,7 +306,7 @@ static Status fn_sort(NativeCall *c) {
         siu_free(arr);
         siu_free(tmp);
         list_release(out);
-        return nat_raise(c, SIU_E9000, "分配排序缓冲失败");
+        return nat_raise(c, SIU_E9000, "Failed to allocate sort buffer");
     }
     for (size_t i = 0; i < n; i++) {
         arr[i] = l->items[i];
@@ -315,11 +315,11 @@ static Status fn_sort(NativeCall *c) {
     merge_sort_plain(arr, tmp, n, type);
     siu_free(tmp);
     for (size_t i = 0; i < n; i++) {
-        if (!list_push(out, arr[i])) { /* 移交 retain */
+        if (!list_push(out, arr[i])) { /* retain transferred */
             for (size_t j = i; j < n; j++) value_release(arr[j]);
             siu_free(arr);
             list_release(out);
-            return nat_raise(c, SIU_E9000, "列表扩容失败");
+            return nat_raise(c, SIU_E9000, "Failed to grow the list");
         }
     }
     siu_free(arr);
@@ -328,7 +328,7 @@ static Status fn_sort(NativeCall *c) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 62 sort_by：比较函数 fn(a,b) -> int|float，稳定                     */
+/* 62 sort_by: comparator fn(a,b) -> int|float, stable                     */
 /* ------------------------------------------------------------------ */
 struct SortCtx {
     NativeCall *c;
@@ -352,7 +352,7 @@ static int cmp_by_cb(struct SortCtx *ctx, const Value *a, const Value *b) {
     } else {
         value_release(out);
         (void)nat_raise(c, SIU_E0515,
-                        "list.sort_by 的比较函数必须返回 int/float，实际是 %s",
+                        "list.sort_by comparator must return int/float; actual %s",
                         vtype_name(out.type));
         ctx->fatal = 1;
         return 0;
@@ -388,7 +388,7 @@ static Status fn_sort_by(NativeCall *c) {
 
     size_t n = l->len;
     List *out = list_new();
-    if (!out) return nat_raise(c, SIU_E9000, "分配列表失败");
+    if (!out) return nat_raise(c, SIU_E9000, "Failed to allocate list");
     if (n == 0) {
         nat_return(c, v_list(out));
         return SIU_OK;
@@ -399,7 +399,7 @@ static Status fn_sort_by(NativeCall *c) {
         siu_free(arr);
         siu_free(tmp);
         list_release(out);
-        return nat_raise(c, SIU_E9000, "分配排序缓冲失败");
+        return nat_raise(c, SIU_E9000, "Failed to allocate sort buffer");
     }
     for (size_t i = 0; i < n; i++) {
         arr[i] = l->items[i];
@@ -412,14 +412,14 @@ static Status fn_sort_by(NativeCall *c) {
         for (size_t i = 0; i < n; i++) value_release(arr[i]);
         siu_free(arr);
         list_release(out);
-        return SIU_ERR; /* vm 已有诊断 */
+        return SIU_ERR; /* the VM already has a diagnostic */
     }
     for (size_t i = 0; i < n; i++) {
         if (!list_push(out, arr[i])) {
             for (size_t j = i; j < n; j++) value_release(arr[j]);
             siu_free(arr);
             list_release(out);
-            return nat_raise(c, SIU_E9000, "列表扩容失败");
+            return nat_raise(c, SIU_E9000, "Failed to grow the list");
         }
     }
     siu_free(arr);
@@ -438,17 +438,17 @@ static Status fn_map(NativeCall *c) {
     if (nat_get_fn(c, 1, &cl) != SIU_OK) return SIU_ERR;
 
     List *out = list_new();
-    if (!out) return nat_raise(c, SIU_E9000, "分配列表失败");
+    if (!out) return nat_raise(c, SIU_E9000, "Failed to allocate list");
     for (size_t i = 0; i < l->len; i++) {
         Value argv[2];
         int argc = cb_prepare_args(cl, &l->items[i], i, argv);
         Value mapped;
         Status st = invoke_cb(c, cl, argc, argv, &mapped);
         if (st != SIU_OK) { list_release(out); return st; }
-        if (!list_push(out, mapped)) { /* 接管 mapped */
+        if (!list_push(out, mapped)) { /* take over mapped */
             value_release(mapped);
             list_release(out);
-            return nat_raise(c, SIU_E9000, "列表扩容失败");
+            return nat_raise(c, SIU_E9000, "Failed to grow the list");
         }
     }
     nat_return(c, v_list(out));
@@ -463,7 +463,7 @@ static Status fn_filter(NativeCall *c) {
     if (nat_get_fn(c, 1, &cl) != SIU_OK) return SIU_ERR;
 
     List *out = list_new();
-    if (!out) return nat_raise(c, SIU_E9000, "分配列表失败");
+    if (!out) return nat_raise(c, SIU_E9000, "Failed to allocate list");
     for (size_t i = 0; i < l->len; i++) {
         Value argv[2];
         int argc = cb_prepare_args(cl, &l->items[i], i, argv);
@@ -474,7 +474,7 @@ static Status fn_filter(NativeCall *c) {
             value_release(pred);
             list_release(out);
             return nat_raise(c, SIU_E0510,
-                             "filter 的谓词必须返回 bool，实际是 %s",
+                             "filter predicate must return bool; actual %s",
                              vtype_name(pred.type));
         }
         bool keep = pred.as.b;
@@ -521,7 +521,7 @@ static Status fn_any(NativeCall *c) {
         if (pred.type != V_BOOL) {
             value_release(pred);
             return nat_raise(c, SIU_E0510,
-                             "any 的谓词必须返回 bool，实际是 %s",
+                             "any predicate must return bool; actual %s",
                              vtype_name(pred.type));
         }
         bool r = pred.as.b;
@@ -547,7 +547,7 @@ static Status fn_all(NativeCall *c) {
         if (pred.type != V_BOOL) {
             value_release(pred);
             return nat_raise(c, SIU_E0510,
-                             "all 的谓词必须返回 bool，实际是 %s",
+                             "all predicate must return bool; actual %s",
                              vtype_name(pred.type));
         }
         bool r = pred.as.b;
@@ -576,7 +576,7 @@ static Status fn_reduce(NativeCall *c) {
     } else {
         if (l->len == 0) {
             return nat_raise(c, SIU_E0515,
-                             "list.reduce 对空列表必须提供初始值");
+                             "list.reduce requires an initial value for an empty list");
         }
         acc = l->items[0];
         value_retain(acc);
@@ -588,23 +588,23 @@ static Status fn_reduce(NativeCall *c) {
         argv[1] = l->items[i]; value_retain(argv[1]);
         Value out;
         Status st = invoke_cb(c, cl, 2, argv, &out);
-        value_release(acc); /* 旧 acc 不再需要 */
+        value_release(acc); /* the old acc is no longer needed */
         if (st != SIU_OK) return st;
-        acc = out; /* 接管 */
+        acc = out; /* take over */
     }
     nat_return(c, acc);
     return SIU_OK;
 }
 
 /* ------------------------------------------------------------------ */
-/* 69 unique（保序深比较去重）/ 70 flatten（只展开一层）                 */
+/* 69 unique (order-preserving deep-comparison dedup) / 70 flatten (expand only one level)                 */
 /* ------------------------------------------------------------------ */
 static Status fn_unique(NativeCall *c) {
     if (nat_check_arity(c, 1, 1) != SIU_OK) return SIU_ERR;
     List *l;
     if (nat_get_list(c, 0, &l) != SIU_OK) return SIU_ERR;
     List *out = list_new();
-    if (!out) return nat_raise(c, SIU_E9000, "分配列表失败");
+    if (!out) return nat_raise(c, SIU_E9000, "Failed to allocate list");
     for (size_t i = 0; i < l->len; i++) {
         bool dup = false;
         for (size_t j = 0; j < out->len; j++) {
@@ -623,7 +623,7 @@ static Status fn_flatten(NativeCall *c) {
     List *l;
     if (nat_get_list(c, 0, &l) != SIU_OK) return SIU_ERR;
     List *out = list_new();
-    if (!out) return nat_raise(c, SIU_E9000, "分配列表失败");
+    if (!out) return nat_raise(c, SIU_E9000, "Failed to allocate list");
     for (size_t i = 0; i < l->len; i++) {
         const Value *e = &l->items[i];
         if (e->type == V_LIST) {
@@ -641,7 +641,7 @@ static Status fn_flatten(NativeCall *c) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 注册表                                                               */
+/* Registry                                                               */
 /* ------------------------------------------------------------------ */
 static const NativeEntry entries[] = {
     {"list", "push",      fn_push,      2, 2, false, "push(list, v) -> int",                "int",    "raise:SIU-E0515", true,  51},

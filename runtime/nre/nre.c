@@ -1,12 +1,12 @@
-/* nre.c — Siu 原生 PE 后端的正则引擎（freestanding，无 libc）
+/* nre.c - Regex engine for the Siu native PE backend (freestanding, no libc)
  *
- * 语义与 src/mod_re.c 逐条对齐：pattern -> 指令序列 -> 显式栈回溯，
- * 长度/下标全部按 Unicode 码点。本文件不用任何 libc 符号：
- * 内存、值构造、报错全部经 NreApi 函数指针表回调原生运行时。
+ * Semantics are aligned line by line with src/mod_re.c: pattern -> instruction sequence -> explicit stack backtracking,
+ * all lengths/indexes are Unicode code points. This file uses no libc symbols:
+ * memory, value construction, and errors all call back into the native runtime through the NreApi function pointer table.
  *
- * 编译产物被 tools/build_nre_blob.ps1 压成一段可重定位代码块，
- * 生成 src/nre_blob.h 内嵌进 siu.exe；只有在程序引用 re.* 时，
- * nativegen 才把这段代码追加进目标 EXE 的 .text。
+ * The compiled artifact is packed by tools/build_nre_blob.ps1 into one relocatable code block,
+ * generating src/nre_blob.h embedded into siu.exe; only when a program references re.*
+ * does nativegen append this code to the target EXE's .text.
  */
 typedef unsigned long long u64;
 typedef long long i64;
@@ -26,11 +26,11 @@ struct NreApi {
     void *(*bool_new)(i64);
     void *(*map_new)(void);
     void  (*map_set)(void *, void *, void *);
-    void  (*fail)(const char *, u64);     /* 写 stderr 并退出，不返回 */
-    void *nil;                            /* 指向 tag=7 的 nil 值 */
+    void  (*fail)(const char *, u64);     /* Write to stderr and exit, does not return */
+    void *nil;                            /* Points to the nil value with tag=7 */
 };
 
-/* 原生值记录布局（nativegen 的 V）：[0]=tag [8]=payload [16]=len/count [24]=cap */
+/* Native value record layout (nativegen's V): [0]=tag [8]=payload [16]=len/count [24]=cap */
 typedef struct { i64 tag; i64 a; i64 b; i64 c; } V;
 
 #define RE_MAX_GROUPS     9
@@ -68,14 +68,14 @@ struct RNode {
     i32 cls;
     i32 gid;
     i32 mn;
-    i32 mx;   /* -1 = 无上限 */
+    i32 mx;   /* -1 = no limit */
     RNode *x;
     RNode *y;
 };
 
 enum { N_EMPTY = 0, N_CHAR, N_ANY, N_CLASS, N_BOL, N_EOL, N_GROUP, N_CAT, N_ALT, N_REP, N_BACKREF };
 
-/* 编译期/执行期错误文案（与 src/mod_re.c 一致） */
+/* Compile-time/run-time error messages (identical to src/mod_re.c) */
 enum {
     M_NODES = 0, M_PROG, M_CLASSES, M_CLS_BSLASH, M_CLS_RANGE, M_CLS_RBRACKET,
     M_PROPS, M_NEST, M_QLOOK, M_GROUPS, M_GROUP_CLOSE,
@@ -86,44 +86,44 @@ enum {
     M_COUNT
 };
 
-/* 文案按 id 直接 return 字面量：不用指针数组，避免块内出现绝对地址。 */
+/* Return message literals directly by id: no pointer array, to avoid absolute addresses in the block. */
 static const char *msg_of(i32 id) {
     switch (id) {
-    case M_NODES:       return "正则过于复杂：节点数过多";
-    case M_PROG:        return "正则过于复杂：指令数过多";
-    case M_CLASSES:     return "正则过于复杂：字符类过多";
-    case M_CLS_BSLASH:  return "字符类以反斜杠结尾";
-    case M_CLS_RANGE:   return "字符类范围起点大于终点";
-    case M_CLS_RBRACKET:return "字符类缺少右方括号 ]";
-    case M_PROPS:       return "不支持 Unicode 属性类 \\p";
-    case M_NEST:        return "正则嵌套超过 64 层";
-    case M_QLOOK:       return "不支持 (?...) 构造（lookaround / 命名分组 / 内联标志）；支持：字面量 . * + ? {m,n} [] [^] ^ $ | () \\d \\w \\s \\D \\W \\S \\1..\\9";
-    case M_GROUPS:      return "捕获分组过多（最多 9 个）";
-    case M_GROUP_CLOSE: return "分组缺少右括号 )";
-    case M_QSTAR:       return "量词 * 没有可重复的对象";
-    case M_QPLUS:       return "量词 + 没有可重复的对象";
-    case M_QQUEST:      return "量词 ? 没有可重复的对象";
-    case M_QBRACE:      return "量词 {m,n} 没有可重复的对象";
-    case M_TRAIL_BSLASH:return "正则不能以反斜杠结尾";
-    case M_BACKREF:     return "反向引用指向不存在的分组";
-    case M_WORDB:       return "不支持单词边界 \\b；支持：\\d \\w \\s \\D \\W \\S \\1..\\9";
-    case M_PAT_LONG:    return "pattern 过长（最多 1024 个码点）";
-    case M_PAT_UTF8:    return "pattern 含非法 UTF-8 字节";
-    case M_EXTRA_RPAREN:return "多余的右括号 )";
-    case M_BRACE_LO:    return "{m,n} 的下界不能超过 1000";
-    case M_BRACE_HI:    return "{m,n} 的上界不能超过 1000";
-    case M_BRACE_NOLO:  return "{m,n} 缺少下界数字";
-    case M_BRACE_ORDER: return "{m,n} 要求 m <= n";
-    case M_BRACE_RBRACE:return "{m,n} 缺少右花括号 }";
-    case M_BRACE_FORM:  return "{m,n} 写法不合法";
-    case M_STEPS:       return "正则执行步数超限（可能的灾难性回溯）";
-    case M_STATES:      return "正则执行步数超限（回溯状态过多）";
-    case M_OOM:         return "内存不足";
-    case M_AST:         return "内部错误：未知 AST 节点";
-    case M_INST:        return "内部错误：非法正则指令";
-    case M_REP_AGAIN:   return "不能对已带量词的对象再加量词";
-    case M_LAZY:        return "不支持惰性量词（*? +? ?? {m,n}?）";
-    default:            return "内部错误";
+    case M_NODES:       return "Regex too complex: too many nodes";
+    case M_PROG:        return "Regex too complex: too many instructions";
+    case M_CLASSES:     return "Regex too complex: too many character classes";
+    case M_CLS_BSLASH:  return "Character class ends with a backslash";
+    case M_CLS_RANGE:   return "Character class range start is greater than end";
+    case M_CLS_RBRACKET:return "Character class missing closing bracket ]";
+    case M_PROPS:       return "Unicode property class \\p is not supported";
+    case M_NEST:        return "Regex nesting exceeds 64 levels";
+    case M_QLOOK:       return "Unsupported (?...) construct (lookaround / named groups / inline flags); supported: literals . * + ? {m,n} [] [^] ^ $ | () \\d \\w \\s \\D \\W \\S \\1..\\9";
+    case M_GROUPS:      return "Too many capture groups (at most 9)";
+    case M_GROUP_CLOSE: return "Group missing closing parenthesis )";
+    case M_QSTAR:       return "Quantifier * has nothing to repeat";
+    case M_QPLUS:       return "Quantifier + has nothing to repeat";
+    case M_QQUEST:      return "Quantifier ? has nothing to repeat";
+    case M_QBRACE:      return "Quantifier {m,n} has nothing to repeat";
+    case M_TRAIL_BSLASH:return "Regex cannot end with a backslash";
+    case M_BACKREF:     return "Backreference refers to a nonexistent group";
+    case M_WORDB:       return "Word boundary \\b is not supported; supported: \\d \\w \\s \\D \\W \\S \\1..\\9";
+    case M_PAT_LONG:    return "Pattern too long (at most 1024 code points)";
+    case M_PAT_UTF8:    return "Pattern contains invalid UTF-8 bytes";
+    case M_EXTRA_RPAREN:return "Extra closing parenthesis )";
+    case M_BRACE_LO:    return "The lower bound of {m,n} cannot exceed 1000";
+    case M_BRACE_HI:    return "The upper bound of {m,n} cannot exceed 1000";
+    case M_BRACE_NOLO:  return "{m,n} missing lower bound digit";
+    case M_BRACE_ORDER: return "{m,n} requires m <= n";
+    case M_BRACE_RBRACE:return "{m,n} missing closing brace }";
+    case M_BRACE_FORM:  return "Invalid {m,n} form";
+    case M_STEPS:       return "Regex execution step limit exceeded (possible catastrophic backtracking)";
+    case M_STATES:      return "Regex execution step limit exceeded (too many backtracking states)";
+    case M_OOM:         return "Out of memory";
+    case M_AST:         return "Internal error: unknown AST node";
+    case M_INST:        return "Internal error: invalid regex instruction";
+    case M_REP_AGAIN:   return "Cannot quantify an already quantified expression";
+    case M_LAZY:        return "Lazy quantifiers (*? +? ?? {m,n}?) are not supported";
+    default:            return "Internal error";
     }
 }
 
@@ -149,7 +149,7 @@ typedef struct {
     i32 cap[2 * (RE_MAX_GROUPS + 1)];
 } BT;
 
-/* ---------------- 无 libc 助手 ---------------- */
+/* ---------------- libc-free helpers ---------------- */
 
 static u64 n_strlen(const char *s) {
     u64 n = 0;
@@ -196,7 +196,7 @@ static void buf_push(NreApi *api, Buf *b, const char *s, u64 n) {
     b->len += n;
 }
 
-/* 报错：拼成一整行后单次回调（api->fail 内部写 stderr 并 exit 70，不返回） */
+/* Error reporting: assemble one whole line then make a single callback (api->fail writes stderr and exits 70 internally, does not return) */
 static void die(NreApi *api, i32 msgid) {
     Buf b;
     buf_init(&b);
@@ -206,10 +206,10 @@ static void die(NreApi *api, i32 msgid) {
     api->fail(b.p, b.len);
 }
 
-/* 带 pattern 内下标的报错："error[SIU-E0515]: 非法 pattern：" + msg + "（pattern 内下标 N）" */
+/* Error report with a pattern index: "error[SIU-E0515]: Invalid pattern: " + msg + " (pattern index N)" */
 static void die_pat(NreApi *api, i32 msgid, i32 pos) {
-    const char *suf = "（pattern 内下标 ";
-    const char *end = "）\n";
+    const char *suf = " (pattern index ";
+    const char *end = ")\n";
     char num[16];
     i32 k = 0, i;
     u32 v;
@@ -226,7 +226,7 @@ static void die_pat(NreApi *api, i32 msgid, i32 pos) {
         for (i = t - 1; i >= 0; i--) num[k++] = tmp[i];
     }
     buf_init(&b);
-    buf_push(api, &b, "error[SIU-E0515]: 非法 pattern：", n_strlen("error[SIU-E0515]: 非法 pattern："));
+    buf_push(api, &b, "error[SIU-E0515]: Invalid pattern: ", n_strlen("error[SIU-E0515]: Invalid pattern: "));
     buf_push(api, &b, msg_of(msgid), n_strlen(msg_of(msgid)));
     buf_push(api, &b, suf, n_strlen(suf));
     buf_push(api, &b, num, (u64)k);
@@ -237,7 +237,7 @@ static void die_pat(NreApi *api, i32 msgid, i32 pos) {
 static void die_oom(NreApi *api) {
     Buf b;
     buf_init(&b);
-    buf_push(api, &b, "error[SIU-E9000]: 内存不足\n", n_strlen("error[SIU-E9000]: 内存不足\n"));
+    buf_push(api, &b, "error[SIU-E9000]: Out of memory\n", n_strlen("error[SIU-E9000]: Out of memory\n"));
     api->fail(b.p, b.len);
 }
 
@@ -249,7 +249,7 @@ static i32 cp_valid(u32 cp) {
     return 1;
 }
 
-/* 解码 at 处的码点；越界/非法返回 0 */
+/* Decode the code point at position at; return 0 on out-of-range/invalid */
 static i32 utf8_decode_at(const char *s, u64 len, u64 at, u32 *cp, u64 *next) {
     const u8 *p = (const u8 *)s;
     u8 c;
@@ -278,7 +278,7 @@ static i32 utf8_decode_at(const char *s, u64 len, u64 at, u32 *cp, u64 *next) {
     return 1;
 }
 
-/* 第 cp_index 个码点的字节偏移；越界/非法返回 (u64)-1 */
+/* Byte offset of the cp_index-th code point; return (u64)-1 on out-of-range/invalid */
 static u64 utf8_byte_of_cp(const char *s, u64 len_bytes, u64 cp_index) {
     const u8 *p = (const u8 *)s;
     u64 seen = 0, i;
@@ -299,7 +299,7 @@ static u64 utf8_byte_of_cp(const char *s, u64 len_bytes, u64 cp_index) {
     return (u64)-1;
 }
 
-/* ---------------- 编译期 ---------------- */
+/* ---------------- Compile time ---------------- */
 
 static u32 peek(const Ctx *x) {
     return (x->pos >= 0 && x->pos < x->pn) ? x->pcp[x->pos] : 0u;
@@ -714,7 +714,7 @@ static i32 comp(Ctx *x, RNode *n) {
     }
 }
 
-/* pattern -> 指令序列；成功返回 1 */
+/* pattern -> instruction sequence; return 1 on success */
 static i32 re_compile(const char *pdata, u64 plen_bytes, Ctx *x) {
     RNode *root;
     u64 pos = 0;
@@ -746,9 +746,9 @@ static i32 re_compile(const char *pdata, u64 plen_bytes, Ctx *x) {
     return 1;
 }
 
-/* ---------------- 执行 ---------------- */
+/* ---------------- Execution ---------------- */
 
-/* 1 匹配 / 0 不匹配 / -1 步数超限或内存不足 */
+/* 1 match / 0 no match / -1 step limit exceeded or out of memory */
 static i32 re_exec(NreApi *api, const Ctx *x, const u32 *t, i32 n, i32 start, i32 *caps, i32 *errmsg) {
     i32 pc = 0, sp = start;
     i64 steps = 0;
@@ -858,7 +858,7 @@ static i32 re_exec(NreApi *api, const Ctx *x, const u32 *t, i32 n, i32 start, i3
     }
 }
 
-/* ---------------- 与 Siu 值对接 ---------------- */
+/* ---------------- Interop with Siu values ---------------- */
 
 static u32 *decode_text(NreApi *api, const V *s, i32 *out_n) {
     u32 *t;
@@ -899,7 +899,7 @@ static V *slice_str(NreApi *api, const V *s, i32 a, i32 b) {
     return (V *)api->str_new(data + ba, bb - ba);
 }
 
-/* 构造 {text,start,end,groups}；失败返回 0 */
+/* Build {text,start,end,groups}; return 0 on failure */
 static V *build_match(NreApi *api, const V *s, const i32 *caps, i32 ngroups) {
     V *m = (V *)api->map_new();
     V *groups;
@@ -943,9 +943,9 @@ static V *build_match(NreApi *api, const V *s, const i32 *caps, i32 ngroups) {
     return m;
 }
 
-/* ---------------- 字符串拼接缓冲 ---------------- */
+/* ---------------- String append buffer ---------------- */
 
-/* ---------------- 入口 ---------------- */
+/* ---------------- Entry points ---------------- */
 
 #define FAIL_OR_DIE(api, msgid) do { die(api, (msgid)); } while (0)
 
@@ -1017,7 +1017,7 @@ void *nre_find_all(NreApi *api, V *pat, V *s) {
     return (void *)out;
 }
 
-/* \1..\9 -> 分组（未参与匹配则为空），其余原样 */
+/* \1..\9 -> group (empty if it did not participate in the match); everything else copied as-is */
 static void append_repl(NreApi *api, Buf *b, const V *repl, const V *src, const i32 *caps) {
     const char *rd = (const char *)repl->a;
     u64 rl = (u64)repl->b;

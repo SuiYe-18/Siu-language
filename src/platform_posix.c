@@ -1,9 +1,9 @@
-/* platform_posix.c — POSIX 平台抽象层（docs/08 §6 移植清单）
+/* platform_posix.c - POSIX platform abstraction layer (docs/08 §6 porting list)
  *
- * 本文件只在 !defined(_WIN32) 下参与编译；_WIN32 下为空编译单元。
- * 行为对照：src/platform_win.c。错误码语义见 include/siu/platform.h 注释。
+ * This file is compiled only under !defined(_WIN32); under _WIN32 it is an empty translation unit.
+ * Behavior reference: src/platform_win.c. Error code semantics are documented in the include/siu/platform.h comments.
  *
- * 注意：本文件不直接 #include diag.h；errno 写入线程局部缓冲，由业务层映射为 SIU-E*.
+ * Note: this file does not #include diag.h directly; errno is written into a thread-local buffer and mapped to SIU-E* by the application layer.
  */
 #if !defined(_WIN32)
 
@@ -30,17 +30,17 @@
 #include <sys/utsname.h>
 
 #include "siu/platform.h"
-#include "common.h"   /* siu_malloc/siu_realloc/siu_free/siu_strdup — 与 platform_win.c 同 */
+#include "common.h"   /* siu_malloc/siu_realloc/siu_free/siu_strdup - same as platform_win.c */
 
 /* ------------------------------------------------------------------ */
-/* 错误文本线程局部缓冲                                                */
+/* Thread-local buffer for error text                                  */
 /* ------------------------------------------------------------------ */
 
 static __thread char plat_err_buf[256];
 
 static void plat_set_last_error(int e) {
     plat_err_buf[0] = '\0';
-    /* _POSIX_C_SOURCE >= 200112L 给出 XSI 版 strerror_r(int) */
+    /* _POSIX_C_SOURCE >= 200112L provides the XSI version of strerror_r(int) */
     strerror_r(e, plat_err_buf, sizeof plat_err_buf);
 }
 
@@ -149,7 +149,7 @@ int plat_read_all(const char *path_utf8, char **out, size_t *out_len) {
         buf[sz] = '\0';
         len = sz;
     } else {
-        /* pipe/socket/未知：边读边扩；绝不做 CRLF↔LF 转换 */
+        /* pipe/socket/unknown: read and grow on the fly; never perform CRLF<->LF conversion */
         size_t cap = 4096;
         buf = (char *)siu_malloc(cap);
         if (buf == NULL) { plat_set_last_error(ENOMEM); plat_close(f); return -1; }
@@ -179,7 +179,7 @@ int plat_read_all(const char *path_utf8, char **out, size_t *out_len) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 元数据                                                              */
+/* Metadata                                                            */
 /* ------------------------------------------------------------------ */
 
 int plat_stat_size(const char *path_utf8, int64_t *out_size) {
@@ -195,7 +195,7 @@ int plat_is_dir(const char *path_utf8, bool *out) {
     *out = false;
     struct stat st;
     if (stat(path_utf8, &st) != 0) {
-        if (errno == ENOENT || errno == ENOTDIR) return 0; /* 不存在：*out=false, 不报错 */
+        if (errno == ENOENT || errno == ENOTDIR) return 0; /* does not exist: *out=false, no error */
         plat_set_last_error(errno);
         return -1;
     }
@@ -224,32 +224,32 @@ int plat_norm_path(const char *path_utf8, char *buf, size_t cap) {
         if (len == 1 && path_utf8[start] == '.') continue;
 
         if (len == 2 && path_utf8[start] == '.' && path_utf8[start+1] == '.') {
-            /* 回退一个分量；根处不退 */
+            /* Back up one component; do not back up at the root */
             if (j > 0) {
                 if (j == 1 && tmp[0] == '/') {
-                    /* 已在根，不退 */
+                    /* already at root, do not back up */
                 } else {
                     size_t k = j;
                     while (k > 0 && tmp[k-1] != '/') k--;
-                    /* k 指向分量前的 '/'；退到该 '/' 之前（保留根 '/'） */
+                    /* k points to the '/' before the component; back up to before that '/' (keep the root '/') */
                     if (k == 1 && tmp[0] == '/') {
                         j = 1;   /* "/a" -> "/" */
                     } else {
-                        j = k;   /* 同时丢掉前导 '/' */
+                        j = k;   /* also drop the leading '/' */
                     }
                 }
             }
             continue;
         }
 
-        /* 普通分量 */
+        /* Regular component */
         if (j > 0 && tmp[j-1] != '/') tmp[j++] = '/';
         if (j + len >= sizeof tmp) { tmp[0] = '\0'; return -1; }
         memcpy(tmp + j, path_utf8 + start, len);
         j += len;
     }
 
-    /* 去尾分隔符（根除外） */
+    /* Strip trailing separator (root excluded) */
     if (j > 1 && tmp[j-1] == '/') j--;
     tmp[j] = '\0';
 
@@ -258,7 +258,7 @@ int plat_norm_path(const char *path_utf8, char *buf, size_t cap) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 时间                                                                */
+/* Time                                                                */
 /* ------------------------------------------------------------------ */
 
 int plat_now_utc_iso(char *buf, size_t cap) {
@@ -287,7 +287,7 @@ int64_t plat_monotonic_ms(void) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 进程                                                                */
+/* Process                                                             */
 /* ------------------------------------------------------------------ */
 
 int64_t plat_pid(void) {
@@ -331,7 +331,7 @@ static void pb_append(PipeBuf *pb, const char *src, size_t n) {
         size_t nc = pb->cap ? pb->cap * 2 : 8192;
         while (nc < pb->len + n + 1) nc *= 2;
         char *nd = (char *)siu_realloc(pb->data, nc);
-        if (nd == NULL) return; /* OOM：丢弃本次追加，与 Windows 侧 read 线程行为近似 */
+        if (nd == NULL) return; /* OOM: drop this append; behavior approximates the read thread on the Windows side */
         pb->data = nd;
         pb->cap = nc;
     }
@@ -352,7 +352,7 @@ int plat_run_capture(const char *cmd,
     *out_code = -1;
     if (*out_stdout == NULL || *out_stderr == NULL) {
         plat_set_last_error(ENOMEM);
-        return -1; /* OOM → E9000 */
+        return -1; /* OOM -> E9000 */
     }
 
     int out_pipe[2] = {-1, -1};
@@ -381,7 +381,7 @@ int plat_run_capture(const char *cmd,
     }
 
     if (pid == 0) {
-        /* ---- 子进程：不允许 malloc/加锁；只用 async-signal-safe 调用 ---- */
+        /* ---- Child process: no malloc/locking allowed; only async-signal-safe calls ---- */
         close(out_pipe[0]);
         close(err_pipe[0]);
         dup2(out_pipe[1], STDOUT_FILENO);
@@ -389,14 +389,14 @@ int plat_run_capture(const char *cmd,
         close(out_pipe[1]);
         close(err_pipe[1]);
         execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
-        /* exec 失败 */
+        /* exec failed */
         const char *msg = "exec /bin/sh failed\n";
         ssize_t nw = write(STDERR_FILENO, msg, strlen(msg));
         (void)nw;
         _exit(127);
     }
 
-    /* ---- 父进程 ---- */
+    /* ---- Parent process ---- */
     close(out_pipe[1]);
     close(err_pipe[1]);
 
@@ -426,7 +426,7 @@ int plat_run_capture(const char *cmd,
                 else if (n == 0) { *openp = 0; }
                 else if (errno != EINTR) { *openp = 0; }
             } else if (rev & (POLLHUP | POLLERR | POLLNVAL)) {
-                /* 关闭前把可能残留的字节读掉 */
+                /* Drain any leftover bytes before closing */
                 char tmp[4096];
                 ssize_t n = read(fd, tmp, sizeof tmp);
                 if (n > 0) pb_append(pb, tmp, (size_t)n);
@@ -455,7 +455,7 @@ int plat_run_capture(const char *cmd,
 }
 
 /* ------------------------------------------------------------------ */
-/* 环境变量                                                            */
+/* Environment variables                                              */
 /* ------------------------------------------------------------------ */
 
 int plat_env_get(const char *name, char **out) {
@@ -472,7 +472,7 @@ int plat_env_set(const char *name, const char *value) {
     if (name == NULL || value == NULL) return -1;
     if (name[0] == '\0' || strchr(name, '=') != NULL) {
         plat_set_last_error(EINVAL);
-        return -1; /* 调用方映射 E0515 */
+        return -1; /* caller maps this to E0515 */
     }
     if (setenv(name, value, 1) != 0) {
         plat_set_last_error(errno);

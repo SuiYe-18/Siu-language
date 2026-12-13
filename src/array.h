@@ -1,4 +1,4 @@
-/* Siu 通用动态数组（按元素大小分配）。所有越界访问必须检查。 */
+/* Siu generic dynamic array (allocated by element size). All out-of-bounds access must be checked. */
 #ifndef SIU_ARRAY_H
 #define SIU_ARRAY_H
 
@@ -15,9 +15,9 @@ typedef struct Vec {
 void  vec_init(Vec *v, size_t item_size);
 void  vec_free(Vec *v);
 bool  vec_reserve(Vec *v, size_t need);
-bool  vec_push(Vec *v, const void *item);            /* 拷贝 item */
-void *vec_at(Vec *v, size_t index);                  /* 越界返回 NULL */
-void *vec_push_slot(Vec *v);                         /* 预留一个槽并返回其地址，失败 NULL */
+bool  vec_push(Vec *v, const void *item);            /* copies item */
+void *vec_at(Vec *v, size_t index);                  /* out of bounds returns NULL */
+void *vec_push_slot(Vec *v);                         /* reserve a slot and return its address; NULL on failure */
 bool  vec_pop(Vec *v, void *out);
 void  vec_clear(Vec *v);
 

@@ -1,7 +1,7 @@
-/* Siu 统一状态码（docs/07 §4）
- * SIU_OK  = 0 成功
- * SIU_ERR = 1 失败；失败细节放在 DiagList 或 VM 的诊断对象里
- * 注意：不要用 S_OK/S_ERR —— Windows SDK 里 S_OK 是宏，会发生名称冲突。
+/* Siu unified status codes (docs/07 sec 4)
+ * SIU_OK  = 0 success
+ * SIU_ERR = 1 failure; failure details are kept in DiagList or the VM's diagnostic object
+ * Note: do not use S_OK/S_ERR - S_OK is a macro in the Windows SDK and would cause a name conflict.
  */
 #ifndef SIU_STATUS_H
 #define SIU_STATUS_H

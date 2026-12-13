@@ -1,8 +1,10 @@
-/* Siu 原生产物内嵌运行时入口（docs/09 §4）。
+/* Siu embedded runtime entry for native artifacts (docs/09 section 4).
  *
- * 这是 app.exe 的 main：不含编译期组件（lexer/parser/resolver/compiler）。
- * 启动后从自身镜像的 .siud 节取出 .siuc 载荷与源码包，校验 E0801..E0804，
- * 构造 Program 并走与 `siu run --bc` 完全相同的 VM/诊断路径。
+ * This is main() for app.exe: it does not include compile-time components
+ * (lexer/parser/resolver/compiler). On startup it reads the .siuc payload and
+ * source package from the .siud section of its own image, validates
+ * E0801..E0804, builds the Program, and takes the exact same VM/diagnostic
+ * path as `siu run --bc`.
  */
 #define _CRT_SECURE_NO_WARNINGS
 #include <stdarg.h>
@@ -43,7 +45,7 @@ static void setup_console(void)
 {
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
-    /* 与 CLI main.c 一致：stdio 二进制，不做 CRLF<->LF 翻译。 */
+    /* Same as CLI main.c: keep stdio binary, no CRLF<->LF translation. */
     _setmode(_fileno(stdin),  _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
     _setmode(_fileno(stderr), _O_BINARY);
@@ -56,7 +58,8 @@ static void setup_console(void)
         SetConsoleMode(h, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
 }
 
-/* 在自身镜像中找 .siud 节。返回数据指针，*out_size 写 VirtualSize；找不到返回 NULL。 */
+/* Find the .siud section in this image. Returns the data pointer and writes
+ * VirtualSize to *out_size; returns NULL when not found. */
 static const unsigned char *find_siud(size_t *out_size)
 {
     unsigned char *base = (unsigned char *)GetModuleHandleW(NULL);
@@ -81,7 +84,8 @@ static const unsigned char *find_siud(size_t *out_size)
     return NULL;
 }
 
-/* 容器错误无源码 span，与 siu run --bc 一致渲染为单行，退出 70。 */
+/* Container errors have no source span; rendered as a single line like
+ * siu run --bc, exit code 70. */
 static int container_error(const char *code, const char *fmt, ...)
 {
     va_list ap;
@@ -100,33 +104,33 @@ int main(int argc, char **argv)
     size_t siud_size = 0;
     const unsigned char *siud = find_siud(&siud_size);
     if (!siud)
-        return container_error(SIU_E9000, "镜像缺 .siud 节（非法产物）");
+        return container_error(SIU_E9000, "image missing .siud section (invalid artifact)");
 
-    /* ---- 校验 .siud 容器：长度<20→E0804、魔数→E0801、版本→E0802、CRC→E0803 ---- */
+    /* ---- Validate the .siud container: length<20 -> E0804, magic -> E0801, version -> E0802, CRC -> E0803 ---- */
     if (siud_size < 20)
-        return container_error(SIU_E0804, "载荷过短（镜像可能被截断）");
+        return container_error(SIU_E0804, "payload too short (image may be truncated)");
     if (memcmp(siud, "SIUD", 4) != 0)
-        return container_error(SIU_E0801, "镜像载荷魔数不符（镜像可能被篡改）");
+        return container_error(SIU_E0801, "payload magic mismatch (image may be tampered with)");
     uint32_t version = rd32(siud + 4);
     if (version != 1u)
-        return container_error(SIU_E0802, "载荷版本 %u 不受支持（本程序支持 1）",
+        return container_error(SIU_E0802, "payload version %u is unsupported (this program supports 1)",
                                (unsigned)version);
     uint32_t siuc_len = rd32(siud + 8);
     uint32_t stored_crc = rd32(siud + 12);
     uint32_t src_len = rd32(siud + 16);
     if ((uint64_t)20u + siuc_len + src_len > siud_size)
-        return container_error(SIU_E0804, "载荷长度字段与节大小不一致");
+        return container_error(SIU_E0804, "payload length fields do not match the section size");
     const unsigned char *siuc = siud + 20;
     const unsigned char *srcpkg = siuc + siuc_len;
     uint32_t calc_crc = siu_crc32(siuc, siuc_len);
     if (calc_crc != stored_crc)
-        return container_error(SIU_E0803, "字节码校验失败（CRC32 不符，文件可能损坏）");
+        return container_error(SIU_E0803, "bytecode checksum failed (CRC32 mismatch; file may be corrupt)");
 
-    /* ---- 解析内嵌 .siuc ---- */
+    /* ---- Parse the embedded .siuc ---- */
     DiagList diags;
     SourceSet *sources = ss_new();
     if (!sources)
-        return container_error(SIU_E9000, "内存不足");
+        return container_error(SIU_E9000, "out of memory");
     dl_init(&diags);
     Program *prog = program_read_siuc_mem(siuc, siuc_len, "<embedded>", &diags, sources);
     if (!prog) {
@@ -138,22 +142,22 @@ int main(int argc, char **argv)
         ss_free(sources);
         return RT_EXIT_RUNTIME;
     }
-    /* 注册内嵌源码包，供诊断渲染 file:line:col 与插入符 */
+    /* Register the embedded source package so diagnostics render file:line:col and carets */
     if (src_len > 0 && pe_unpack_sources(srcpkg, src_len, sources) != 0) {
         program_free(prog);
         dl_free(&diags);
         ss_free(sources);
-        return container_error(SIU_E0804, "源码包损坏");
+        return container_error(SIU_E0804, "source package corrupt");
     }
 
-    /* ---- 跑 VM（与 siu run --bc 同路径） ---- */
+    /* ---- Run the VM (same path as siu run --bc) ---- */
     int code = RT_EXIT_OK;
     VM *vm = vm_new(prog, 0, false);
     if (!vm) {
         program_free(prog);
         dl_free(&diags);
         ss_free(sources);
-        return container_error(SIU_E9000, "内存不足，无法创建虚拟机");
+        return container_error(SIU_E9000, "out of memory: cannot create the virtual machine");
     }
     vm_set_sources(vm, sources);
     if (argc > 1) vm_set_argv(vm, argc - 1, argv + 1);

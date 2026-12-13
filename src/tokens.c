@@ -1,10 +1,10 @@
-/* `siu tokens <file.siu> [--json]`（docs/08 §3）。
+/* `siu tokens <file.siu> [--json]` (docs/08 sec 3).
  *
- * 职责边界（docs/08 §4）：
- *   - 本文件不做任何语义判断，只驱动 lexer 并按契约打印；
- *   - 词法错误由 lexer 记入 DiagList，本文件只渲染到 stderr；
- *   - token 的原文从源码缓冲按 (line,col)→字节偏移 现切，不依赖 Token.text
- *     （因为 STR/NEWLINE/EOF/关键字/标点的 text 不都指向源码缓冲）。
+ * Responsibility boundaries (docs/08 sec 4):
+ *   - This file performs no semantic checking; it only drives the lexer and prints per contract;
+ *   - Lexical errors are recorded in DiagList by the lexer; this file only renders them to stderr;
+ *   - The raw token text is sliced from the source buffer by (line,col) -> byte offset, not relying on Token.text
+ *     (because STR/NEWLINE/EOF/keyword/punctuation text does not all point into the source buffer).
  */
 #include "siu/tokens.h"
 #include "siu/platform.h"
@@ -27,11 +27,11 @@
 #define TOK_EXIT_INPUT  66
 #define TOK_EXIT_IO     74
 
-/* docs/08 §3.1：文件大小上限 64 MiB（超限 E0602） */
+/* docs/08 sec 3.1: source size limit 64 MiB (exceeded -> E0602) */
 #define TOK_MAX_SOURCE  (64u * 1024u * 1024u)
 
 /* ------------------------------------------------------------------ */
-/* docs/08 §1.10 对外 kind 字符串（与 src/lexer.h 的 TokenKind 一一对应） */
+/* docs/08 sec 1.10: public kind strings (one-to-one with TokenKind in src/lexer.h) */
 /* ------------------------------------------------------------------ */
 const char *siu_token_kind_name(int kind) {
     switch ((TokenKind)kind) {
@@ -96,8 +96,8 @@ const char *siu_token_kind_name(int kind) {
 }
 
 /* ------------------------------------------------------------------ */
-/* JSON 字符串转义：把一段原始字节写成 JSON 字符串字面量（含两侧引号）。
- * 合法 UTF-8 多字节序列原样透传；控制字符 <0x20 转成 \uXXXX 或短转义。 */
+/* JSON string escaping: write a raw byte range as a JSON string literal (with both quotes).
+ * Valid UTF-8 multi-byte sequences are passed through verbatim; control characters <0x20 become \uXXXX or a short escape. */
 /* ------------------------------------------------------------------ */
 static void json_emit_str(const char *s, size_t n) {
     putchar('"');
@@ -123,15 +123,15 @@ static void json_emit_str(const char *s, size_t n) {
 }
 
 /* ------------------------------------------------------------------ */
-/* (line,col) → 字节偏移 的游标。
- * 词法 token 按源码顺序产出，因此游标单调向前走即可，不必每个 token 从头扫。
- * 列号按码点计数（docs/07 §5）：一个 UTF-8 码点 = 1 列；Tab 也是 1 列
- * （Tab 展开 4 空格只发生在 diag.c 渲染插入符时，不改 column 字段）。 */
+/* Cursor mapping (line,col) -> byte offset.
+ * Lexical tokens are emitted in source order, so the cursor moves monotonically forward; no rescan from the start per token.
+ * Columns are counted by code point (docs/07 sec 5): one UTF-8 code point = 1 column; a Tab is also 1 column
+ * (Tab expansion to 4 spaces only happens when diag.c renders the caret, and does not change the column field). */
 /* ------------------------------------------------------------------ */
 typedef struct {
     const char *src;
     size_t      len;
-    size_t      base;     /* BOM 之后的起始字节；offset 以此为零点 */
+    size_t      base;     /* start byte after the BOM; offset is zeroed here */
     size_t      byte;
     int         line;
     int         col;
@@ -150,7 +150,7 @@ static void pos_cursor_init(PosCursor *pc, const char *src, size_t len) {
     pc->col = 1;
 }
 
-/* 把游标推进到恰好落在 (target_line, target_col)，返回该位置的 offset（相对 BOM 后）。 */
+/* Advance the cursor until it lands exactly on (target_line, target_col); return the offset of that position (relative to after the BOM). */
 static long long pos_advance_to(PosCursor *pc, int target_line, int target_col) {
     while (pc->line < target_line ||
            (pc->line == target_line && pc->col < target_col)) {
@@ -158,7 +158,7 @@ static long long pos_advance_to(PosCursor *pc, int target_line, int target_col) 
         uint32_t cp = 0;
         size_t next = pc->byte;
         if (!utf8_decode_at(pc->src, pc->len, pc->byte, &cp, &next) || next <= pc->byte) {
-            next = pc->byte + 1; /* 非法字节：前进 1 字节，保证不卡死 */
+            next = pc->byte + 1; /* invalid byte: advance 1 byte to avoid stalling */
         }
         if (cp == '\n') { pc->line++; pc->col = 1; }
         else            { pc->col++; }
@@ -168,7 +168,7 @@ static long long pos_advance_to(PosCursor *pc, int target_line, int target_col) 
 }
 
 /* ------------------------------------------------------------------ */
-/* 诊断渲染小助手（文件打不开 / 超限时用） */
+/* Small diagnostic rendering helper (used when the file cannot be opened or the size limit is exceeded) */
 /* ------------------------------------------------------------------ */
 static int emit_io_error(DiagList *dl, const char *code, const char *msg,
                          SourceSet *sources, int json_mode, int exit_code) {
@@ -188,7 +188,7 @@ static int emit_io_error(DiagList *dl, const char *code, const char *msg,
 }
 
 /* ------------------------------------------------------------------ */
-/* 主入口 */
+/* Main entry point */
 /* ------------------------------------------------------------------ */
 int siu_cmd_tokens(const char *file, int json_mode, SourceSet *sources) {
     DiagList diags;
@@ -196,20 +196,20 @@ int siu_cmd_tokens(const char *file, int json_mode, SourceSet *sources) {
 
     if (file == NULL || file[0] == '\0') {
         int rc = emit_io_error(&diags, SIU_E0702,
-                               "tokens 缺少参数 “源文件”", sources, json_mode,
+                               "tokens: missing argument \"source file\"", sources, json_mode,
                                TOK_EXIT_USAGE);
         dl_free(&diags);
         return rc;
     }
 
-    /* --- 文件可达性 / 大小（docs/08 §3.1） --- */
+    /* --- File reachability / size (docs/08 sec 3.1) --- */
     bool is_dir = false;
     (void)plat_is_dir(file, &is_dir);
 
     int64_t fsize = 0;
     if (is_dir || plat_stat_size(file, &fsize) != 0) {
         char msg[1204];
-        snprintf(msg, sizeof msg, "无法读取输入文件：%s", file);
+        snprintf(msg, sizeof msg, "cannot read input file: %s", file);
         int rc = emit_io_error(&diags, SIU_E0601, msg, sources, json_mode,
                                TOK_EXIT_INPUT);
         dl_free(&diags);
@@ -217,7 +217,7 @@ int siu_cmd_tokens(const char *file, int json_mode, SourceSet *sources) {
     }
     if (fsize < 0 || (uint64_t)fsize > TOK_MAX_SOURCE) {
         char msg[160];
-        snprintf(msg, sizeof msg, "源文件超过 64 MiB 上限（%" PRId64 " 字节）",
+        snprintf(msg, sizeof msg, "source file exceeds the 64 MiB limit (%" PRId64 " bytes)",
                  fsize);
         int rc = emit_io_error(&diags, SIU_E0602, msg, sources, json_mode,
                                TOK_EXIT_IO);
@@ -231,17 +231,17 @@ int siu_cmd_tokens(const char *file, int json_mode, SourceSet *sources) {
         char ebuf[256];
         char msg[1204];
         plat_last_error_utf8(ebuf, sizeof ebuf);
-        snprintf(msg, sizeof msg, "读取 “%s” 失败：%s", file, ebuf);
+        snprintf(msg, sizeof msg, "failed to read \"%s\": %s", file, ebuf);
         int rc = emit_io_error(&diags, SIU_E0602, msg, sources, json_mode,
                                TOK_EXIT_IO);
         dl_free(&diags);
         return rc;
     }
 
-    /* --- 词法扫描 --- */
+    /* --- Lexical scan --- */
     Lexer *lx = lexer_new(file, src, srclen, &diags, sources);
     if (lx == NULL) {
-        int rc = emit_io_error(&diags, SIU_E9000, "内存不足，无法创建词法器",
+        int rc = emit_io_error(&diags, SIU_E9000, "out of memory: cannot create lexer",
                                sources, json_mode, TOK_EXIT_IO);
         siu_free(src);
         dl_free(&diags);
@@ -268,14 +268,14 @@ int siu_cmd_tokens(const char *file, int json_mode, SourceSet *sources) {
         const char *kn = siu_token_kind_name((int)t.kind);
 
         if (json_mode) {
-            /* docs/08 §3.2：字段顺序固定 kind,text,line,column,end_line,end_column,offset */
+            /* docs/08 sec 3.2: fixed field order kind,text,line,column,end_line,end_column,offset */
             printf("{\"kind\":\"%s\",\"text\":", kn);
             json_emit_str(text_ptr, text_n);
             printf(",\"line\":%d,\"column\":%d,\"end_line\":%d,\"end_column\":%d,\"offset\":%lld}\n",
                    t.span.line, t.span.col,
                    t.span.end_line, t.span.end_col, start_off);
         } else {
-            /* docs/08 §3.3：人读表格（列宽对齐仅作展示） */
+            /* docs/08 sec 3.3: human-readable table (column-width alignment is display-only) */
             printf("%-14s ", kn);
             json_emit_str(text_ptr, text_n);
             printf("  @ %d:%d-%d:%d  (off=%lld)\n",
@@ -288,7 +288,7 @@ int siu_cmd_tokens(const char *file, int json_mode, SourceSet *sources) {
 
     lexer_free(lx);
 
-    /* --- 渲染词法诊断到 stderr（与其它子命令同一套 DiagList 渲染） --- */
+    /* --- Render lexical diagnostics to stderr (same DiagList rendering as other subcommands) --- */
     RenderOpts ro;
     memset(&ro, 0, sizeof ro);
     ro.color = false;

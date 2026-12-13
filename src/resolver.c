@@ -1,11 +1,11 @@
-/* Siu 名字解析与模块图（docs/02 §5–§6, docs/03 §3.3, docs/07 §2）
+/* Siu name resolution and the module graph (docs/02 §5–§6, docs/03 §3.3, docs/07 §2)
  *
- * 职责：
- *   - 递归加载入口及其 import（UTF-8/BOM/64MiB/相对路径/白名单/循环引入）
- *   - 每模块独立做词法作用域解析：重复声明/未定义名/break-continue-return 位置/export 位置
- *   - 闭包按引用捕获：被捕获槽标记 boxed，上值按标准链构建（from_local 或透传父上值）
- *   - W0301（未使用）/W0302（不可达）/W0303（遮蔽）
- *   - 填好每个 N_IDENT 的 sym_kind/sym_index、每个函数节点的 fninfo、模块 exports
+ * Responsibilities:
+ *   - recursively load the entry and its imports (UTF-8/BOM/64MiB/relative paths/whitelist/import cycles)
+ *   - per-module lexical scope resolution: duplicate declarations, undefined names, break/continue/return placement, export placement
+ *   - closures capture by reference: captured slots get marked boxed, upvalues built on the standard chain (from_local or a pass-through parent upvalue)
+ *   - W0301 (unused) / W0302 (unreachable) / W0303 (shadowing)
+ *   - fill in sym_kind/sym_index for every N_IDENT, fninfo for every function node, and the module exports
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,7 +47,7 @@ struct ModuleGraph {
     int          loadcap;
 };
 
-/* ================= 小工具 ================= */
+/* ================= small helpers ================= */
 
 static Diagnostic *mk_diag(DiagList *dl, Severity sev, Phase ph, const char *code,
                            Span sp, const char *fmt, ...)
@@ -64,8 +64,8 @@ static Diagnostic *mk_diag(DiagList *dl, Severity sev, Phase ph, const char *cod
 
 static void *oom_note(DiagList *dl)
 {
-    Diagnostic *d = dl_add(dl, SEV_ERROR, PH_INTERNAL, SIU_E9000, "内存不足");
-    if (d) diag_note(d, "这是 Siu 的缺陷，不是你的代码问题");
+    Diagnostic *d = dl_add(dl, SEV_ERROR, PH_INTERNAL, SIU_E9000, "out of memory");
+    if (d) diag_note(d, "this is a defect in Siu, not a problem with your code");
     return NULL;
 }
 
@@ -100,18 +100,18 @@ static unsigned char *read_whole(const char *path, size_t *out_len, DiagList *dl
 #endif
     if (!f) {
         Diagnostic *d = dl_add(dl, SEV_ERROR, PH_IO, SIU_E0601,
-                               "无法读取文件 “%s”", path);
+                               "cannot read file '%s'", path);
         if (d) {
-            diag_help(d, "检查路径是否正确、文件是否存在且有读取权限");
-            diag_note(d, "系统错误：%s", strerror(errno));
+            diag_help(d, "check that the path is correct, the file exists and you can read it");
+            diag_note(d, "system error: %s", strerror(errno));
         }
         return NULL;
     }
     if (fseek(f, 0, SEEK_END) != 0) {
         fclose(f);
         Diagnostic *d = dl_add(dl, SEV_ERROR, PH_IO, SIU_E0602,
-                               "读取 “%s” 失败：无法定位文件长度", path);
-        if (d) diag_help(d, "路径指向字符设备（如 CON/COM1）或管道，不支持随机读取；请传普通文件");
+                               "failed to read '%s': cannot determine the file length", path);
+        if (d) diag_help(d, "the path points at a character device (such as CON/COM1) or a pipe, which does not support random reads; pass a regular file");
         return NULL;
     }
     long sz = ftell(f);
@@ -119,16 +119,16 @@ static unsigned char *read_whole(const char *path, size_t *out_len, DiagList *dl
     if (sz < 0) {
         fclose(f);
         Diagnostic *d = dl_add(dl, SEV_ERROR, PH_IO, SIU_E0602,
-                               "读取 “%s” 失败：无法定位文件长度", path);
-        if (d) diag_help(d, "路径指向字符设备或管道，不支持随机读取；请传普通文件");
+                               "failed to read '%s': cannot determine the file length", path);
+        if (d) diag_help(d, "the path points at a character device or a pipe, which does not support random reads; pass a regular file");
         return NULL;
     }
     if ((unsigned long)sz > SIU_MAX_SRC_BYTES) {
         fclose(f);
         Diagnostic *d = dl_add(dl, SEV_ERROR, PH_IO, SIU_E0602,
-               "文件 “%s” 过大（%ld 字节，上限 %u 字节）",
+               "file '%s' is too large (%ld bytes, limit %u bytes)",
                path, sz, (unsigned)SIU_MAX_SRC_BYTES);
-        if (d) diag_help(d, "拆分文件或增大编译上限");
+        if (d) diag_help(d, "split the file or raise the compile limit");
         return NULL;
     }
     unsigned char *buf = siu_malloc((size_t)sz + 1);
@@ -138,8 +138,8 @@ static unsigned char *read_whole(const char *path, size_t *out_len, DiagList *dl
     if (rd != (size_t)sz) {
         siu_free(buf);
         Diagnostic *d = dl_add(dl, SEV_ERROR, PH_IO, SIU_E0602,
-               "读取 “%s” 失败：只读到 %zu / %ld 字节", path, rd, sz);
-        if (d) diag_help(d, "文件在打开后被截断或替换；请确认未被其他进程改写");
+               "failed to read '%s': read only %zu / %ld bytes", path, rd, sz);
+        if (d) diag_help(d, "the file was truncated or replaced after it was opened; check that no other process is rewriting it");
         return NULL;
     }
     buf[rd] = 0;
@@ -170,8 +170,8 @@ static char *join_normalize(const char *dir, const char *rel)
     size_t cap = strlen(dir) + 1 + strlen(rel) + 1;
     char *tmp = siu_malloc(cap);
     if (!tmp) return NULL;
-    /* rel 自身是绝对路径（盘符 D:/... 或根斜杠 /... \...）时，不能再拼 dir，
-     * 否则 "D:/a/b.siu" 会被错拼成 "<dir>/D:/a/b.siu" 而找不到模块。 */
+    /* When rel is itself an absolute path (drive letter D:/... or a leading slash /... \...), dir must not be prepended,
+     * otherwise "D:/a/b.siu" turns into "<dir>/D:/a/b.siu" and the module is never found. */
     bool rel_abs = (rel[0] && rel[1] == ':') ||
                    (rel[0] == '/' || rel[0] == '\\');
     tmp[0] = 0;
@@ -190,7 +190,7 @@ static char *join_normalize(const char *dir, const char *rel)
         if (!*p) break;
         char *start = p;
         while (*p && !is_sep(*p)) p++;
-        /* 分隔符永久替换为 NUL：segs[i] 必须是以 NUL 结尾的独立段 */
+        /* separators are replaced by NUL for good: segs[i] must be a standalone NUL-terminated segment */
         if (*p) { *p = 0; p++; }
         if (strcmp(start, ".") == 0) {
             /* skip */
@@ -206,8 +206,8 @@ static char *join_normalize(const char *dir, const char *rel)
     char *out = siu_malloc(outlen + 1);
     if (!out) { siu_free(segs); siu_free(tmp); return NULL; }
     out[0] = 0;
-    /* 盘符路径（D:\a\b）归一化后必须是 "D:/a/b"，不能是 "/D:/a/b"——
-     * 后者在 Windows 上不是合法路径，会让绝对入口路径下的相对 import 全部失败。 */
+    /* a drive-letter path (D:\a\b) must normalize to "D:/a/b", never "/D:/a/b" -
+     * the latter is not a valid Windows path and would break every relative import under an absolute entry path. */
     bool drive = (strlen(tmp) >= 2 && tmp[1] == ':');
     bool rooted = !drive && (tmp[0] == '/' || tmp[0] == '\\');
     if (rooted) strcat(out, "/");
@@ -304,7 +304,7 @@ static const char *nearest_in_dir(const char *dir, const char *basename,
     return dst[0] ? dst : NULL;
 }
 
-/* ================= 模块图 ================= */
+/* ================= module graph ================= */
 
 void module_graph_free_unit(ModuleUnit *u)
 {
@@ -368,7 +368,7 @@ static void report_cycle(ModuleGraph *g, ModuleUnit *start, Span at, DiagList *d
                                 g->loadstack[i]->path);
     snprintf(chain + off, sizeof chain - off, " → %s", start->path);
     mk_diag(dl, SEV_ERROR, PH_RESOLVE, SIU_E0307, at,
-            "检测到循环引入：%s", chain);
+            "import cycle detected: %s", chain);
 }
 
 static void load_imports_of(ModuleGraph *g, ModuleUnit *u, DiagList *dl);
@@ -386,7 +386,7 @@ static void load_imports_of(ModuleGraph *g, ModuleUnit *u, DiagList *dl)
                 mname = s->a->lit.as.s->data;
             if (!stdlib_module_exists(mname)) {
                 Diagnostic *d = mk_diag(dl, SEV_ERROR, PH_RESOLVE, SIU_E0306,
-                                        s->span, "找不到模块 “%s”", mname);
+                                        s->span, "cannot find module '%s'", mname);
                 if (d) {
                     size_t n = 0;
                     const char *const *names = stdlib_module_names(&n);
@@ -395,7 +395,7 @@ static void load_imports_of(ModuleGraph *g, ModuleUnit *u, DiagList *dl)
                     for (size_t k = 0; k < n && off < sizeof list - 8; k++)
                         off += (size_t)snprintf(list + off, sizeof list - off,
                                                 "%s%s", k ? " " : "", names[k]);
-                    diag_help(d, "内置模块只有这些：%s", list);
+                    diag_help(d, "the built-in modules are only these: %s", list);
                 }
                 continue;
             }
@@ -407,8 +407,8 @@ static void load_imports_of(ModuleGraph *g, ModuleUnit *u, DiagList *dl)
             size_t rl = strlen(rel);
             if (rl < 4 || strcmp(rel + rl - 4, ".siu") != 0) {
                 Diagnostic *d = mk_diag(dl, SEV_ERROR, PH_RESOLVE, SIU_E0306,
-                                        s->span, "找不到模块 “%s”", rel);
-                if (d) diag_help(d, "文件模块路径必须以 .siu 结尾");
+                                        s->span, "cannot find module '%s'", rel);
+                if (d) diag_help(d, "a file module path must end with .siu");
                 continue;
             }
             char *resolved = join_normalize(u->dir, rel);
@@ -419,7 +419,7 @@ static void load_imports_of(ModuleGraph *g, ModuleUnit *u, DiagList *dl)
                 siu_free(resolved);
                 continue;
             }
-            /* 存在性预检：缺文件报 E0306（带搜索路径与最相近路径） */
+            /* existence pre-check: a missing file reports E0306 (with the search path and the closest path) */
             {
 #ifdef _WIN32
                 wchar_t *wr = to_wide(resolved);
@@ -430,12 +430,12 @@ static void load_imports_of(ModuleGraph *g, ModuleUnit *u, DiagList *dl)
 #endif
                 if (!exists) {
                     Diagnostic *d = mk_diag(dl, SEV_ERROR, PH_RESOLVE, SIU_E0306,
-                                            s->span, "找不到模块 “%s”", rel);
+                                            s->span, "cannot find module '%s'", rel);
                     if (d) {
-                        diag_note(d, "已搜索路径：%s", resolved);
+                        diag_note(d, "paths searched: %s", resolved);
                         char near[256];
                         if (nearest_in_dir(u->dir, rel, near, sizeof near))
-                            diag_note(d, "最相近路径：%s", near);
+                            diag_note(d, "closest path: %s", near);
                     }
                     siu_free(resolved);
                     continue;
@@ -449,7 +449,7 @@ static void load_imports_of(ModuleGraph *g, ModuleUnit *u, DiagList *dl)
             size_t bad = utf8_validate(raw + bom, src_len - bom);
             if (bad != 0) {
                 mk_diag(dl, SEV_ERROR, PH_LEX, SIU_E0106, span_none(),
-                        "源码文件不是合法的 UTF-8（第 %zu 字节）", bad + bom + 1);
+                        "the source file is not valid UTF-8 (byte %zu)", bad + bom + 1);
                 siu_free(raw); siu_free(resolved);
                 continue;
             }
@@ -500,7 +500,7 @@ static void load_imports_of(ModuleGraph *g, ModuleUnit *u, DiagList *dl)
     }
 }
 
-/* ================= 名字解析 ================= */
+/* ================= name resolution ================= */
 
 typedef struct Slot {
     const char *name;
@@ -511,8 +511,8 @@ typedef struct Slot {
 
 typedef struct Scope {
     Slot *s; int n, cap;
-    int  *h;            /* 开放寻址哈希：h[i] = 槽下标+1（0 表示空），按标识符名查槽 */
-    int   hcap;         /* 2 的幂 */
+    int  *h;            /* open-addressing hash: h[i] = slot index+1 (0 means empty), keyed by identifier name */
+    int   hcap;         /* power of two */
 } Scope;
 
 typedef struct RFn {
@@ -523,15 +523,15 @@ typedef struct RFn {
     UpvalDescInfo *upv; int nupv, capupv;
     bool          *box;
     int            boxcap;
-    bool           loc_overflowed;  /* E0401 已报过，避免重复刷屏 */
+    bool           loc_overflowed;  /* E0401 already reported; avoids flooding the output */
 } RFn;
 
 typedef struct ImpBind { int slot; ModuleUnit *u; } ImpBind;
 
-/* 记录一个已声明槽位的"定位符"而不是 Slot*：
- * Scope.s[] 在后续 declare 时会被 realloc 移动，直接存 Slot* 会变成
- * use-after-realloc（在大程序上表现为非确定的 0xC0000005）。
- * 用 RFn* + 作用域下标 + 槽下标，在 cleanup 时再按当前指针重新寻址。 */
+/* Store a locator for a declared slot instead of a Slot*:
+ * Scope.s[] is moved by realloc on later declare calls, so a cached Slot* becomes
+ * a use-after-realloc (which shows up as a nondeterministic 0xC0000005 on larger programs).
+ * Use RFn* + scope index + slot index and re-address through the current pointer at cleanup. */
 typedef struct UsedRec {
     struct RFn *f;
     int         sc;
@@ -558,8 +558,8 @@ static void sc_push(RFn *f)
         if (!ns) return;
         f->sc = ns; f->capsc = nc;
     }
-    /* 复用槽位：上一轮（已 pop）作用域的 s/h 置空，由 used 遍历凭 s==NULL 识别失效记录。
-     * 旧 s/h 仍指向已分配内存（随帧 cleanup 一并释放，见下），不在此 free 以避免改动释放时序。 */
+    /* slot reuse: the previous (already popped) scope has its s/h cleared, so the used walk can spot stale records by s==NULL.
+     * The old s/h still point at allocated memory (freed with the frame cleanup, see below); no free here, to keep the release order unchanged. */
     f->sc[f->nsc].s = NULL;
     f->sc[f->nsc].n = 0;
     f->sc[f->nsc].cap = 0;
@@ -599,9 +599,9 @@ static RFn *fn_push(RSt *st, RFn *parent)
 
 static Scope *innermost(RFn *f) { return &f->sc[f->nsc - 1]; }
 
-/* ---- 每个作用域一张开放寻址哈希：同作用域查重/按名查找降到 O(1)。
- * 之前是对 s[] 线性扫描，N 个同作用域 let 就是 O(N^2)（66000 个 let 跑 4 分钟）。
- * 哈希只存"槽下标+1"（0=空），槽位只增不删，无需 tombstones。 */
+/* ---- one open-addressing hash per scope: duplicate checks and name lookups drop to O(1).
+ * The old code scanned s[] linearly, so N same-scope lets were O(N^2) (66000 lets took 4 minutes).
+ * The hash stores only "slot index+1" (0 = empty); slots are never removed, so no tombstones are needed. */
 static uint32_t scope_hashof(const char *name)
 {
     uint32_t h = 2166136261u;
@@ -615,7 +615,7 @@ static uint32_t scope_hashof(const char *name)
 static void scope_rehash(Scope *sc, int newcap)
 {
     int *nh = (int *)siu_calloc((size_t)newcap, sizeof(int));
-    if (!nh) return; /* 退化为不加速（查找仍走线性兜底） */
+    if (!nh) return; /* fall back to no acceleration (lookups still use the linear scan) */
     int *old = sc->h;
     int oldcap = sc->hcap;
     sc->h = nh;
@@ -631,7 +631,7 @@ static void scope_rehash(Scope *sc, int newcap)
     siu_free(old);
 }
 
-/* 返回槽下标，未找到 -1。 */
+/* Returns the slot index, or -1 when not found. */
 static int scope_find_slot(const Scope *sc, const char *name)
 {
     if (sc->hcap == 0 || sc->n == 0) return -1;
@@ -648,7 +648,7 @@ static int scope_find_slot(const Scope *sc, const char *name)
 
 static void scope_insert_slot(Scope *sc, const char *name, int slot_index)
 {
-    /* 负载因子 > 0.7 时扩容；calloc 失败则保持原表（最多漏一条加速项） */
+    /* grow when the load factor exceeds 0.7; if calloc fails keep the old table (at most one accelerator entry is lost) */
     if (sc->hcap == 0 || sc->n * 10 >= sc->hcap * 7) {
         int want = sc->hcap ? sc->hcap * 2 : 8;
         scope_rehash(sc, want);
@@ -708,14 +708,14 @@ static int declare(RSt *st, RFn *f, const char *name, Span sp, bool is_import)
 {
     if (stdlib_builtin_index(name) >= 0) {
         Diagnostic *d = mk_diag(st->diags, SEV_ERROR, PH_RESOLVE, SIU_E0302, sp,
-                                "“%s” 是内建函数保留名，不能声明", name);
-        if (d) diag_help(d, "换个名字，比如 “%s_x”", name);
+                                "'%s' is a reserved built-in function name and cannot be declared", name);
+        if (d) diag_help(d, "pick another name, for example '%s_x'", name);
         return -1;
     }
     if (is_import) {
         if (fn_find(f, name)) {
             mk_diag(st->diags, SEV_ERROR, PH_RESOLVE, SIU_E0312, sp,
-                    "引入名 “%s” 与已有声明冲突", name);
+                    "the introduced name '%s' conflicts with an existing declaration", name);
             return -1;
         }
     } else {
@@ -723,24 +723,24 @@ static int declare(RSt *st, RFn *f, const char *name, Span sp, bool is_import)
         int dup = scope_find_slot(in, name);
         if (dup >= 0) {
             Diagnostic *d = mk_diag(st->diags, SEV_ERROR, PH_RESOLVE, SIU_E0302, sp,
-                                    "“%s” 在当前作用域重复声明", name);
-            if (d) diag_note(d, "首次声明在 %s:%d:%d",
+                                    "'%s' is declared twice in this scope", name);
+            if (d) diag_note(d, "first declared at %s:%d:%d",
                              in->s[dup].decl.file,
                              in->s[dup].decl.line, in->s[dup].decl.col);
             return -1;
         }
         if (fn_find_outer(f, name))
             mk_diag(st->diags, SEV_WARNING, PH_RESOLVE, SIU_W0303, sp,
-                    "“%s” 遮蔽了外层的同名变量", name);
+                    "'%s' shadows a variable of the same name in an outer scope", name);
     }
     int slot = f->next_slot++;
     if (slot >= SIU_MAX_LOCALS) {
-        /* 在写槽之前优雅报 E0401，绝不把 66000 个槽一路建到编译器再崩。
-         * 每个函数只报一次，后续重复失败静默返回 -1，避免刷爆诊断。 */
+        /* Report E0401 gracefully before writing the slot; never build 66000 slots and crash later in the compiler.
+         * Report once per function; later repeated failures return -1 silently so the diagnostics do not explode. */
         if (!f->loc_overflowed) {
             f->loc_overflowed = true;
             mk_diag(st->diags, SEV_ERROR, PH_COMPILE, SIU_E0401, sp,
-                    "局部变量过多（%d，上限 %d）", slot + 1, SIU_MAX_LOCALS);
+                    "too many locals (%d, limit %d)", slot + 1, SIU_MAX_LOCALS);
         }
         f->next_slot--;
         return -1;
@@ -880,11 +880,11 @@ static void res_expr(RSt *st, RFn *f, Node *e)
             e->sym_kind = SYM_LOCAL;
             e->sym_index = 0;
             Diagnostic *d = mk_diag(st->diags, SEV_ERROR, PH_RESOLVE, SIU_E0301,
-                                    e->span, "未定义的变量 “%s”", e->name);
+                                    e->span, "undefined variable '%s'", e->name);
             if (d) {
                 const char *near = nearest_name(f, e->name);
-                if (near) diag_help(d, "是不是想写 “%s”？", near);
-                else diag_help(d, "先用 let 声明这个变量");
+                if (near) diag_help(d, "did you mean '%s'?", near);
+                else diag_help(d, "declare this variable with let first");
             }
         }
         break;
@@ -914,7 +914,7 @@ static void res_expr(RSt *st, RFn *f, Node *e)
                     if (strcmp(tu->exports[i].name, e->name) == 0) { ok = true; break; }
                 if (!ok) {
                     Diagnostic *d = mk_diag(st->diags, SEV_ERROR, PH_RESOLVE, SIU_E0310,
-                                            e->span, "模块 “%s” 没有导出 “%s”",
+                                            e->span, "module '%s' does not export '%s'",
                                             tu->name, e->name);
                     if (d) {
                         char list[256]; size_t off = 0;
@@ -922,7 +922,7 @@ static void res_expr(RSt *st, RFn *f, Node *e)
                             off += (size_t)snprintf(list + off, sizeof list - off,
                                                     "%s%s", i ? " " : "",
                                                     tu->exports[i].name);
-                        if (tu->nexports > 0) diag_note(d, "该模块导出的名字：%s", list);
+                        if (tu->nexports > 0) diag_note(d, "names this module exports: %s", list);
                     }
                 }
             }
@@ -950,7 +950,7 @@ static void res_block(RSt *st, RFn *f, Node *b)
     for (int i = 0; i < b->nitems; i++) {
         if (seen)
             mk_diag(st->diags, SEV_WARNING, PH_RESOLVE, SIU_W0302,
-                    b->items[i]->span, "这行代码永远不会执行（前面已经 return）");
+                    b->items[i]->span, "this line never runs (an earlier return already exited)");
         res_stmt(st, f, b->items[i], false, &seen);
     }
     sc_pop(f);
@@ -973,13 +973,13 @@ static void res_stmt(RSt *st, RFn *f, Node *s, bool top, bool *seen_ret)
         break;
     }
     case N_FN_DECL: {
-        /* 模块顶层 fn 已在第一阶段统一占槽（前向引用/互递归）；
-         * 若名字已在当前帧作用域中（被 hoist），跳过重复声明，只解析函数体。 */
+        /* Module-level fns already reserved their slots in the first pass (forward references / mutual recursion);
+         * if the name already exists in the current frame scope (hoisted), skip the duplicate declaration and resolve only the body. */
         if (!fn_find(f, s->name)) {
             int slot = declare(st, f, s->name, s->span, false);
             if (slot >= 0) s->sym_index = slot;
         } else {
-            /* hoisted：取回已占的槽号 */
+            /* hoisted: take back the reserved slot index */
             Slot *ex = fn_find(f, s->name);
             s->sym_index = ex->slot;
         }
@@ -1024,24 +1024,24 @@ static void res_stmt(RSt *st, RFn *f, Node *s, bool top, bool *seen_ret)
     case N_RETURN:
         if (f == st->mod_frame)
             mk_diag(st->diags, SEV_ERROR, PH_RESOLVE, SIU_E0305, s->span,
-                    "“return” 只能出现在函数里");
+                    "'return' is only allowed inside a function");
         res_expr(st, f, s->a);
         *seen_ret = true;
         break;
     case N_BREAK:
         if (st->loop_depth == 0)
             mk_diag(st->diags, SEV_ERROR, PH_RESOLVE, SIU_E0303, s->span,
-                    "“break” 只能出现在循环里");
+                    "'break' is only allowed inside a loop");
         break;
     case N_CONTINUE:
         if (st->loop_depth == 0)
             mk_diag(st->diags, SEV_ERROR, PH_RESOLVE, SIU_E0304, s->span,
-                    "“continue” 只能出现在循环里");
+                    "'continue' is only allowed inside a loop");
         break;
     case N_IMPORT: {
         if (!is_ident_name(s->name)) {
             mk_diag(st->diags, SEV_ERROR, PH_RESOLVE, SIU_E0306, s->span,
-                    "引入名 “%s” 不是合法标识符", s->name);
+                    "the introduced name '%s' is not a valid identifier", s->name);
             break;
         }
         int slot = declare(st, f, s->name, s->span, true);
@@ -1061,10 +1061,10 @@ static void res_stmt(RSt *st, RFn *f, Node *s, bool top, bool *seen_ret)
             st->imps[st->nimp].u = tu;
             st->nimp++;
         }
-        /* 把 import 字面量改写成规范化后的真实路径。
-         * 运行期 OP_IMPORT 用该字符串与模块表 md->path 做"整串相等/后缀相等"匹配；
-         * 含 ".." 的相对写法（如 "../../lib.siu"）永远不是规范化路径的后缀，
-         * 不改写会在运行期（而非解析期）报"找不到模块"。改为整串相等后即可命中缓存。 */
+        /* Rewrite the import literal to the normalized real path.
+         * At runtime OP_IMPORT matches this string against the module table md->path by "whole-string equality / suffix equality";
+         * a relative spelling containing ".." (such as "../../lib.siu") is never a suffix of a normalized path,
+         * so without the rewrite the failure shows up at runtime (not at parse time) as "cannot find module". Whole-string equality then hits the cache. */
         if (tu && !tu->is_builtin && s->a && s->a->kind == N_LITERAL &&
             s->a->lit.type == V_STR) {
             Value nv = v_str(tu->path);
@@ -1075,12 +1075,12 @@ static void res_stmt(RSt *st, RFn *f, Node *s, bool top, bool *seen_ret)
     case N_EXPORT:
         if (!top) {
             mk_diag(st->diags, SEV_ERROR, PH_RESOLVE, SIU_E0311, s->span,
-                    "export 只能写在模块顶层");
+                    "export is only allowed at module top level");
             break;
         }
         if (!s->a || (s->a->kind != N_FN_DECL && s->a->kind != N_LET)) {
             mk_diag(st->diags, SEV_ERROR, PH_RESOLVE, SIU_E0308, s->span,
-                    "export 只能用于 fn 或 let 声明");
+                    "export only applies to fn or let declarations");
             break;
         }
         s->a->flag = true;
@@ -1116,9 +1116,9 @@ static void resolve_module(ModuleGraph *g, ModuleUnit *u, DiagList *dl)
     RFn *mod = fn_push(&st, NULL);
     if (!mod) goto cleanup;
     st.mod_frame = mod;
-    /* 第一阶段：模块顶层所有 fn 先占槽登记（不解析函数体），
-     * 使后置声明/互递归的函数名在第二阶段解析体时已可见。
-     * 块内 let 仍按顺序声明（赋值目标必须先于使用）。 */
+    /* First pass: reserve slots for every module-level fn (without resolving the body),
+     * so later declarations and mutually recursive names are already visible while the second pass resolves bodies.
+     * Block-level lets are still declared in order (an assignment target must come before its use). */
     for (int i = 0; i < u->ast->nitems; i++) {
         Node *it = u->ast->items[i];
         if (it->kind == N_FN_DECL) {
@@ -1151,21 +1151,21 @@ static void resolve_module(ModuleGraph *g, ModuleUnit *u, DiagList *dl)
 
     for (int i = 0; i < st.nused; i++) {
         UsedRec *ur = &st.used[i];
-        /* 作用域可能已 pop 并被后续 sc_push 复用（s 被置 NULL/释放），
-         * 此时该记录已失效，跳过——块内未使用变量的告警在其出栈时已无意义。 */
+        /* The scope may already be popped and reused by a later sc_push (s set to NULL/freed),
+         * in which case this record is stale; an unused-variable warning for a block is moot once the block is gone. */
         if (ur->sc < 0 || ur->sc >= ur->f->nsc) continue;
         Scope *sc = &ur->f->sc[ur->sc];
         if (!sc->s || ur->idx < 0 || ur->idx >= sc->n) continue;
-        /* 按当前指针重新寻址：Scope.s[] 可能早已 realloc 到新地址。 */
+        /* Re-address through the current pointer: Scope.s[] may have been reallocated to a new address long ago. */
         Slot *sl = &sc->s[ur->idx];
         if (sl->read) continue;
         if (sl->name[0] == '_') continue;
         bool exported = false;
         for (int e = 0; e < st.nexps; e++)
             if (st.exps[e].slot == sl->slot) { exported = true; break; }
-        if (exported) continue; /* 导出名由外部使用，不算未使用 */
+        if (exported) continue; /* exported names are used from the outside, so they do not count as unused */
         mk_diag(dl, SEV_WARNING, PH_RESOLVE, SIU_W0301, sl->decl,
-                "变量 “%s” 声明后从未使用", sl->name);
+                "variable '%s' is never used after it is declared", sl->name);
     }
 
     if (st.nexps > 0) {
@@ -1183,8 +1183,8 @@ cleanup:
     for (int i = 0; i < st.ntrk; i++) {
         RFn *f = st.trk[i];
         if (f->sc) {
-            /* 只释放仍存活（k<nsc）的作用域；已 pop 的槽由 sc_push 复用处理，
-             * 未复用的极少量泄漏保持原状（不遍历 capsc——realloc 新槽未初始化）。 */
+            /* Free only scopes still live (k<nsc); popped slots are recycled by sc_push,
+             * and the small number of never-reused ones leaks as before (do not walk capsc - new realloc slots are uninitialized). */
             for (int k = 0; k < f->nsc; k++) {
                 siu_free(f->sc[k].s);
                 siu_free(f->sc[k].h);
@@ -1201,7 +1201,7 @@ cleanup:
     siu_free(st.exps);
 }
 
-/* ================= 入口 ================= */
+/* ================= entry ================= */
 
 ModuleGraph *resolver_build_graph(const char *entry_path, DiagList *diags,
                                   SourceSet *sources)
@@ -1222,7 +1222,7 @@ ModuleGraph *resolver_build_graph(const char *entry_path, DiagList *diags,
     size_t bad = utf8_validate(raw + bom, src_len - bom);
     if (bad != 0) {
         mk_diag(diags, SEV_ERROR, PH_LEX, SIU_E0106, span_none(),
-                "源码文件不是合法的 UTF-8（第 %zu 字节）", bad + bom + 1);
+                "the source file is not valid UTF-8 (byte %zu)", bad + bom + 1);
         siu_free(raw);
         module_graph_free(g);
         return NULL;
@@ -1238,7 +1238,7 @@ ModuleGraph *resolver_build_graph(const char *entry_path, DiagList *diags,
 
     const char *fpath = ss_add(sources, entry_path, (const char *)raw + bom, src_len - bom);
     if (!fpath) {
-        dl_add(diags, SEV_ERROR, PH_INTERNAL, SIU_E9000, "登记源码失败");
+        dl_add(diags, SEV_ERROR, PH_INTERNAL, SIU_E9000, "failed to register the source");
         siu_free(raw);
         module_graph_free(g);
         return NULL;
@@ -1265,8 +1265,8 @@ ModuleGraph *resolver_build_graph(const char *entry_path, DiagList *diags,
 
     if (dl_error_count(diags) > 0) return g;
 
-    /* 依赖优先：模块在 DFS 载入时追加在父模块之后，逆序即"后序"，
-     * 保证被引入模块的导出表在入口解析 mx.greet 之前已经建好。 */
+    /* dependencies first: modules are appended after their parent as the DFS loads them, so reverse order is post-order,
+     * which guarantees the exports of imported modules are built before the entry resolves mx.greet. */
     for (int i = (int)g->count - 1; i >= 0; i--) {
         ModuleUnit *u = g->units[i];
         if (u->is_builtin || !u->ast) continue;

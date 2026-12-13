@@ -1,10 +1,10 @@
-/* mod_fmt.c — docs/04 §17，5 个函数（doc_row 134..138）
- *   134 fmt.format(template, ...args) -> str  {} 顺序占位；{{/}} 转义；参数个数严格匹配
- *   135 fmt.hex(n)   -> str   非负 int，不带前缀小写十六进制
- *   136 fmt.bin(n)   -> str   非负 int，二进制
- *   137 fmt.oct(n)   -> str   非负 int，八进制
- *   138 fmt.fixed(x, digits) -> str  定点小数 digits 0..12
- * 失败码：E0506（参数个数），E0515（类型/取值非法）。
+/* mod_fmt.c - docs/04 §17, 5 functions (doc_row 134..138)
+ *   134 fmt.format(template, ...args) -> str  positional {} placeholders; {{/}} escaped; argument count must match exactly
+ *   135 fmt.hex(n)   -> str   non-negative int, lowercase hexadecimal without prefix
+ *   136 fmt.bin(n)   -> str   non-negative int, binary
+ *   137 fmt.oct(n)   -> str   non-negative int, octal
+ *   138 fmt.fixed(x, digits) -> str  fixed-point decimal, digits 0..12
+ * Failure codes: E0506 (argument count), E0515 (invalid type/value).
  */
 #include "stdlib.h"
 #include "errors.h"
@@ -22,32 +22,32 @@ static Status fn_fmt_format(NativeCall *c) {
     if (nat_get_str(c, 0, &tpl) != SIU_OK) return SIU_ERR;
 
     int expected = 0;
-    /* 第一遍：数 {} 占位个数（忽略 {{ }}） */
+    /* First pass: count {} placeholders (ignore {{ }}) */
     const char *p = tpl->data;
     for (const char *q = p; *q; q++) {
         if (*q == '{') {
             if (q[1] == '{') { q++; continue; }
             if (q[1] == '}') { expected++; q++; continue; }
-            /* 单个 { 后面不是 } — 视为非法模板 */
+            /* A lone { not followed by } - treated as an invalid template */
             return nat_raise(c, SIU_E0515,
-                "fmt.format 模板里第 %lld 个字符是孤立的 '{'（应写成 {{ 或 {}）",
+                "fmt.format: character %lld in the template is a lone '{' (write {{ or {} instead)",
                 (long long)(q - p + 1));
         }
         if (*q == '}') {
             if (q[1] == '}') { q++; continue; }
             return nat_raise(c, SIU_E0515,
-                "fmt.format 模板里第 %lld 个字符是孤立的 '}'（应写成 }}）",
+                "fmt.format: character %lld in the template is a lone '}' (write }} instead)",
                 (long long)(q - p + 1));
         }
     }
     int got = c->argc - 1;
     if (expected != got) {
         return nat_raise(c, SIU_E0506,
-            "函数 \"fmt.format\" 需要 %d 个占位参数，模板里有 %d 个 {}，实际传了 %d 个",
+            "function \"fmt.format\" expects %d placeholder arguments, the template has %d {}, but %d were passed",
             expected, expected, got);
     }
 
-    /* 第二遍：展开 */
+    /* Second pass: expand */
     StrBuf sb;
     sb_init(&sb);
     int ai = 0;
@@ -65,26 +65,26 @@ static Status fn_fmt_format(NativeCall *c) {
     }
     if (sb.oom) {
         sb_free(&sb);
-        return nat_raise(c, SIU_E9000, "fmt.format 分配内存失败");
+        return nat_raise(c, SIU_E9000, "fmt.format memory allocation failed");
     }
     char *out = sb_take(&sb);
     sb_free(&sb);
-    if (!out) return nat_raise(c, SIU_E9000, "fmt.format 分配内存失败");
+    if (!out) return nat_raise(c, SIU_E9000, "fmt.format memory allocation failed");
     Value v = v_str(out);
     free(out);
-    if (v.type != V_STR) return nat_raise(c, SIU_E9000, "构造字符串失败");
+    if (v.type != V_STR) return nat_raise(c, SIU_E9000, "failed to construct string");
     nat_return(c, v);
     return SIU_OK;
 }
 
-/* 把非负 int 转成 base 表示（2/8/16），小写，无前缀 */
+/* Convert a non-negative int to base representation (2/8/16), lowercase, no prefix */
 static Status int_to_base(NativeCall *c, int base, const char *digits) {
     if (nat_check_arity(c, 1, 1) != SIU_OK) return SIU_ERR;
     int64_t n = 0;
     if (nat_get_int(c, 0, &n) != SIU_OK) return SIU_ERR;
     if (n < 0) {
         return nat_raise(c, SIU_E0515,
-            "fmt.%s 只接受非负整数，实际是 %lld（建议用 hash.hex 或 fmt.format）",
+            "fmt.%s accepts only non-negative integers, got %lld (consider hash.hex or fmt.format)",
             base == 16 ? "hex" : (base == 8 ? "oct" : "bin"),
             (long long)n);
     }
@@ -93,7 +93,7 @@ static Status int_to_base(NativeCall *c, int base, const char *digits) {
         nat_return(c, v_str("0"));
         return SIU_OK;
     }
-    /* 从低位往高位写，再倒序 */
+    /* Write from least to most significant digit, then reverse */
     char tmp[130];
     int i = 0;
     uint64_t x = (uint64_t)n;
@@ -125,17 +125,17 @@ static Status fn_fmt_fixed(NativeCall *c) {
     if (nat_get_int(c, 1, &digits) != SIU_OK) return SIU_ERR;
     if (digits < 0 || digits > 12) {
         return nat_raise(c, SIU_E0515,
-            "fmt.fixed 的 digits 必须在 0..12 之间，实际是 %lld",
+            "fmt.fixed: digits must be between 0 and 12, got %lld",
             (long long)digits);
     }
     if (!isfinite(x)) {
         return nat_raise(c, SIU_E0515,
-            "fmt.fixed 不能格式化非有限值 %g", x);
+            "fmt.fixed cannot format non-finite value %g", x);
     }
     char buf[64];
     int r = snprintf(buf, sizeof buf, "%.*f", (int)digits, x);
     if (r <= 0 || (size_t)r >= sizeof buf) {
-        return nat_raise(c, SIU_E9000, "fmt.fixed 格式化失败");
+        return nat_raise(c, SIU_E9000, "fmt.fixed formatting failed");
     }
     nat_return(c, v_str(buf));
     return SIU_OK;

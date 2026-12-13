@@ -2,7 +2,7 @@
 
 A small compiled language for Windows. One `.siu` file in, one standalone `.exe` out. Nothing to install on the target machine, nothing to ship alongside the binary.
 
-Version 0.1.0 — SuiYe\_TR
+Version 0.2.0 — SuiYe\_TR
 
 
 
@@ -12,7 +12,7 @@ Version 0.1.0 — SuiYe\_TR
 
 **Siu is experimental.** It is a test build, and it is being published as one.
 
-Everything here is real: the compiler compiles, the executables run, the test suite compares output byte for byte. But the surface of the language — keyword set, standard library names, error codes, calling conventions — is still moving. Treat 0.1.0 as a preview of a direction, not as a contract.
+Everything here is real: the compiler compiles, the executables run, the test suite compares output byte for byte. But the surface of the language — keyword set, standard library names, error codes, calling conventions — is still moving. Treat 0.2.0 as a preview of a direction, not as a contract.
 
 Practical advice: write small tools with it. Things you can rewrite in an afternoon if the next release changes something. Don't build anything on Siu that you can't afford to redo.
 
@@ -378,7 +378,7 @@ Roughly one to two minutes, single-threaded. Produces `build\siu.exe`.
 
 ## Editor support
 
-`vscode-siu\` is a VS Code extension, published as `suiye-tr.siu-language` 0.1.2. Syntax highlighting, bracket matching, and file icons for light and dark themes. Install from the `.vsix` in that folder, or from the marketplace once it's up.
+`vscode-siu\` is a VS Code extension, published as `suiye-tr.siu-language` 0.2.0. Syntax highlighting, bracket matching, and file icons for light and dark themes. Install from the `.vsix` in that folder, or from the marketplace once it's up.
 
 
 
@@ -386,7 +386,7 @@ Roughly one to two minutes, single-threaded. Produces `build\siu.exe`.
 
 ## Limits
 
-Windows x64 only. There is a platform layer for POSIX but it is not a supported target in 0.1.0 and I would not rely on it.
+Windows x64 only. There is a platform layer for POSIX but it is not a supported target in 0.2.0 and I would not rely on it.
 
 No generics, no threads, no async, no package manager. There is no module registry and no dependency resolution — `import` reaches into the compiler's own modules and stops there.
 

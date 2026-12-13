@@ -1,4 +1,4 @@
-/* Siu 动态字符串缓冲。任何扩容失败都置 sb->oom 并返回 false，绝不静默截断。 */
+/* Siu dynamic string buffer. Any growth failure sets sb->oom and returns false; it never silently truncates. */
 #ifndef SIU_STRBUF_H
 #define SIU_STRBUF_H
 
@@ -6,10 +6,10 @@
 #include <stdbool.h>
 
 typedef struct StrBuf {
-    char  *data;   /* 始终 NUL 结尾（len < cap） */
+    char  *data;   /* always NUL-terminated (len < cap) */
     size_t len;
     size_t cap;
-    bool   oom;    /* 一旦为 true，后续追加全部失败 */
+    bool   oom;    /* once true, all subsequent appends fail */
 } StrBuf;
 
 void sb_init(StrBuf *sb);
@@ -22,7 +22,7 @@ bool sb_append_len(StrBuf *sb, const char *s, size_t n);
 bool sb_appendc(StrBuf *sb, char c);
 bool sb_appendf(StrBuf *sb, const char *fmt, ...);
 
-const char *sb_cstr(const StrBuf *sb);      /* 空缓冲返回 ""，永不 NULL */
-char       *sb_take(StrBuf *sb);            /* 转移所有权，调用方 free；失败返回 NULL */
+const char *sb_cstr(const StrBuf *sb);      /* empty buffer returns "", never NULL */
+char       *sb_take(StrBuf *sb);            /* transfers ownership; caller frees; returns NULL on failure */
 
 #endif /* SIU_STRBUF_H */

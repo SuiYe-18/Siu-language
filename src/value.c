@@ -1,6 +1,8 @@
-/* Siu 值模型：构造、引用计数、深比较、类型名、字符串化（docs/07 §3/§6）。
- * 所有权：v_*_owned / v_list / v_map / v_closure / v_module 接管传入对象（rc=1）。
- * 容器持有元素一份引用；取出元素时已 retain，调用方负责 release。
+/* Siu value model: constructors, reference counting, deep comparison,
+ * type names, stringification (docs/07 section 3/6).
+ * Ownership: v_*_owned / v_list / v_map / v_closure / v_module take over the
+ * passed object (rc=1). A container holds one reference per element; when an
+ * element is taken out it is already retained, and the caller releases it.
  */
 #include "value.h"
 #include "common.h"
@@ -13,7 +15,7 @@
 #include <math.h>
 #include <ctype.h>
 
-/* ================= 构造 ================= */
+/* ================= Constructors ================= */
 
 Value v_nil(void)        { Value v; v.type = V_NIL;   v.as.i = 0;        return v; }
 Value v_bool(bool b)     { Value v; v.type = V_BOOL;  v.as.b = b;        return v; }
@@ -163,7 +165,7 @@ void list_release(List *l) {
 
 bool list_push(List *l, Value v) {
     if (l->len == l->cap) {
-        size_t ncap = l->cap == 0 ? 4 : l->cap + l->cap / 2; /* 1.5 倍 */
+        size_t ncap = l->cap == 0 ? 4 : l->cap + l->cap / 2; /* 1.5x */
         if (ncap < l->cap) {
             return false;
         }
@@ -203,11 +205,11 @@ bool list_insert(List *l, size_t idx, Value v) {
 }
 
 Value list_remove_at(List *l, size_t idx) {
-    /* 越界由调用方负责；这里防御性返回 nil */
+    /* Out of range is the caller's responsibility; return nil defensively here */
     if (idx >= l->len) {
         return v_nil();
     }
-    Value out = l->items[idx]; /* 引用转移给调用方 */
+    Value out = l->items[idx]; /* reference transferred to the caller */
     for (size_t i = idx + 1; i < l->len; i++) {
         l->items[i - 1] = l->items[i];
     }
@@ -256,7 +258,7 @@ Closure *closure_new_native(const struct NativeEntry *entry) {
         return NULL;
     }
     fn->rc = 1;
-    fn->proto = NULL;      /* 原生函数 proto 为 NULL */
+    fn->proto = NULL;      /* proto is NULL for native functions */
     fn->upvals = NULL;
     fn->nupvals = 0;
     fn->native = entry;
@@ -302,7 +304,7 @@ Module *module_new(const char *name, Map *exports) {
     return m;
 }
 
-/* ================= 生命周期 ================= */
+/* ================= Lifecycle ================= */
 
 void value_retain(Value v) {
     switch (v.type) {
@@ -350,7 +352,7 @@ void value_release(Value v) {
     }
 }
 
-/* ================= 类型与数值 ================= */
+/* ================= Types and numbers ================= */
 
 const char *vtype_name(VType t) {
     switch (t) {
@@ -378,7 +380,7 @@ double value_as_double(const Value *v) {
     return v->as.f;
 }
 
-/* ================= 最短可往返浮点 ================= */
+/* ================= Shortest round-trip float ================= */
 
 static char *format_float(double f) {
     if (isnan(f)) {
@@ -412,7 +414,7 @@ static char *format_float(double f) {
     return siu_strdup(out);
 }
 
-/* ================= 展示辅助 ================= */
+/* ================= Display helpers ================= */
 
 static bool is_ident_start(char c) {
     return isalpha((unsigned char)c) || c == '_';
@@ -433,7 +435,7 @@ static bool is_valid_ident(const char *s) {
     return true;
 }
 
-/* 追加带双引号与转义的字符串字面量 */
+/* Append a double-quoted, escaped string literal */
 static void append_quoted(StrBuf *sb, const char *s) {
     sb_appendc(sb, '"');
     for (const char *p = s; *p; p++) {
@@ -455,7 +457,7 @@ static void append_quoted(StrBuf *sb, const char *s) {
     sb_appendc(sb, '"');
 }
 
-/* map 键展示：合法标识符不加引号，否则加引号转义 */
+/* Map key display: valid identifiers are unquoted; otherwise quoted and escaped */
 static void append_key(StrBuf *sb, const char *k) {
     if (is_valid_ident(k)) {
         sb_append(sb, k);
@@ -564,7 +566,7 @@ char *value_inspect(const Value *v) {
     return finish_strbuf(&sb);
 }
 
-/* ================= 深比较 ================= */
+/* ================= Deep comparison ================= */
 
 bool value_equal(const Value *a, const Value *b) {
     if (a->type == V_INT && b->type == V_FLOAT) {
@@ -574,7 +576,7 @@ bool value_equal(const Value *a, const Value *b) {
         return value_as_double(a) == value_as_double(b);
     }
     if (a->type != b->type) {
-        return false; /* 跨类型非数值 → false，不报错 */
+        return false; /* cross-type non-numeric -> false, no error */
     }
     switch (a->type) {
         case V_NIL:   return true;

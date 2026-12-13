@@ -1,10 +1,10 @@
-/* mod_map.c — map 模块（docs/04 §6，doc_row 71..80，共 10 个函数）。
+/* mod_map.c - map module (docs/04 §6, doc_row 71..80, 10 functions).
  *
- * 函数清单：
+ * Function list:
  *   71 keys 72 values 73 entries 74 has 75 get
  *   76 set 77 remove 78 merge 79 clear 80 from_entries
- * 约定：keys/values/entries 按插入顺序；set/remove/clear 为【原地】；
- * get 缺键 → E0504 并附相近键。
+ * Convention: keys/values/entries follow insertion order; set/remove/clear are [in-place];
+ * get on a missing key -> E0504 with a similar key suggestion.
  */
 #include "stdlib.h"
 #include "errors.h"
@@ -19,7 +19,7 @@ static Status fn_keys(NativeCall *c) {
     Map *m;
     if (nat_get_map(c, 0, &m) != SIU_OK) return SIU_ERR;
     List *out = list_new();
-    if (!out) return nat_raise(c, SIU_E9000, "分配列表失败");
+    if (!out) return nat_raise(c, SIU_E9000, "failed to allocate list");
     size_t n = map_len(m);
     for (size_t i = 0; i < n; i++) {
         const char *k = map_key_at(m, i);
@@ -27,7 +27,7 @@ static Status fn_keys(NativeCall *c) {
         if (v.type != V_STR || !list_push(out, v)) {
             value_release(v);
             list_release(out);
-            return nat_raise(c, SIU_E9000, "列表扩容失败");
+            return nat_raise(c, SIU_E9000, "failed to grow list");
         }
     }
     nat_return(c, v_list(out));
@@ -39,7 +39,7 @@ static Status fn_values(NativeCall *c) {
     Map *m;
     if (nat_get_map(c, 0, &m) != SIU_OK) return SIU_ERR;
     List *out = list_new();
-    if (!out) return nat_raise(c, SIU_E9000, "分配列表失败");
+    if (!out) return nat_raise(c, SIU_E9000, "failed to allocate list");
     size_t n = map_len(m);
     for (size_t i = 0; i < n; i++) {
         Value *vp = map_val_at(m, i);
@@ -49,7 +49,7 @@ static Status fn_values(NativeCall *c) {
         if (!list_push(out, copy)) {
             value_release(copy);
             list_release(out);
-            return nat_raise(c, SIU_E9000, "列表扩容失败");
+            return nat_raise(c, SIU_E9000, "failed to grow list");
         }
     }
     nat_return(c, v_list(out));
@@ -61,32 +61,32 @@ static Status fn_entries(NativeCall *c) {
     Map *m;
     if (nat_get_map(c, 0, &m) != SIU_OK) return SIU_ERR;
     List *out = list_new();
-    if (!out) return nat_raise(c, SIU_E9000, "分配列表失败");
+    if (!out) return nat_raise(c, SIU_E9000, "failed to allocate list");
     size_t n = map_len(m);
     for (size_t i = 0; i < n; i++) {
         const char *k = map_key_at(m, i);
         Value *vp = map_val_at(m, i);
         if (!k || !vp) break;
         Map *e = map_new();
-        if (!e) { list_release(out); return nat_raise(c, SIU_E9000, "分配 map 失败"); }
+        if (!e) { list_release(out); return nat_raise(c, SIU_E9000, "failed to allocate map"); }
         Value kstr = v_str(k);
         if (kstr.type != V_STR || !map_set(e, "key", kstr)) {
             value_release(kstr);
             map_release(e);
             list_release(out);
-            return nat_raise(c, SIU_E9000, "分配字符串失败");
+            return nat_raise(c, SIU_E9000, "failed to allocate string");
         }
         Value val = *vp;
         value_retain(val);
         if (!map_set(e, "value", val)) {
-            map_release(e); /* 释放 e 时连带释放 key 与 val */
+            map_release(e); /* releasing e also releases key and val */
             list_release(out);
-            return nat_raise(c, SIU_E9000, "map 写入失败");
+            return nat_raise(c, SIU_E9000, "map write failed");
         }
         if (!list_push(out, v_map(e))) {
             map_release(e);
             list_release(out);
-            return nat_raise(c, SIU_E9000, "列表扩容失败");
+            return nat_raise(c, SIU_E9000, "failed to grow list");
         }
     }
     nat_return(c, v_list(out));
@@ -120,17 +120,17 @@ static Status fn_get(NativeCall *c) {
         const char *near = map_nearest_key(m, k->data);
         if (near) {
             return nat_raise(c, SIU_E0504,
-                             "map 里没有键 \"%s\"（你是不是想取 \"%s\"？）",
+                             "map has no key \"%s\" (did you mean \"%s\"?)",
                              k->data, near);
         }
-        return nat_raise(c, SIU_E0504, "map 里没有键 \"%s\"", k->data);
+        return nat_raise(c, SIU_E0504, "map has no key \"%s\"", k->data);
     }
-    nat_return(c, v); /* map_get 已 retain，所有权转移 */
+    nat_return(c, v); /* map_get already retained; ownership transfers */
     return SIU_OK;
 }
 
 /* ------------------------------------------------------------------ */
-/* 76 set / 77 remove / 79 clear（原地）                                */
+/* 76 set / 77 remove / 79 clear (in-place)                               */
 /* ------------------------------------------------------------------ */
 static Status fn_set(NativeCall *c) {
     if (nat_check_arity(c, 3, 3) != SIU_OK) return SIU_ERR;
@@ -138,11 +138,11 @@ static Status fn_set(NativeCall *c) {
     Str *k;
     if (nat_get_map(c, 0, &m) != SIU_OK) return SIU_ERR;
     if (nat_get_str(c, 1, &k) != SIU_OK) return SIU_ERR;
-    Value v = c->argv[2]; /* argv 借用：长期存进 map 需自 retain */
+    Value v = c->argv[2]; /* argv borrowed: retaining is required before long-term storage in the map */
     value_retain(v);
     if (!map_set(m, k->data, v)) {
         value_release(v);
-        return nat_raise(c, SIU_E9000, "map 写入失败");
+        return nat_raise(c, SIU_E9000, "map write failed");
     }
     nat_return_nil(c);
     return SIU_OK;
@@ -173,19 +173,19 @@ static Status fn_clear(NativeCall *c) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 78 merge(a, b) -> map（新 map，b 覆盖 a）                            */
+/* 78 merge(a, b) -> map (new map, b overrides a)                       */
 /* ------------------------------------------------------------------ */
 static Status copy_into(NativeCall *c, Map *dst, Map *src) {
     size_t n = map_len(src);
     for (size_t i = 0; i < n; i++) {
         const char *k = map_key_at(src, i);
         Value *vp = map_val_at(src, i);
-        if (!k || !vp) return nat_raise(c, SIU_E9000, "map 遍历失败");
+        if (!k || !vp) return nat_raise(c, SIU_E9000, "map iteration failed");
         Value v = *vp;
         value_retain(v);
         if (!map_set(dst, k, v)) {
             value_release(v);
-            return nat_raise(c, SIU_E9000, "map 写入失败");
+            return nat_raise(c, SIU_E9000, "map write failed");
         }
     }
     return SIU_OK;
@@ -197,7 +197,7 @@ static Status fn_merge(NativeCall *c) {
     if (nat_get_map(c, 0, &a) != SIU_OK) return SIU_ERR;
     if (nat_get_map(c, 1, &b) != SIU_OK) return SIU_ERR;
     Map *out = map_new();
-    if (!out) return nat_raise(c, SIU_E9000, "分配 map 失败");
+    if (!out) return nat_raise(c, SIU_E9000, "failed to allocate map");
     if (copy_into(c, out, a) != SIU_OK) { map_release(out); return SIU_ERR; }
     if (copy_into(c, out, b) != SIU_OK) { map_release(out); return SIU_ERR; }
     nat_return(c, v_map(out));
@@ -212,28 +212,28 @@ static Status fn_from_entries(NativeCall *c) {
     List *l;
     if (nat_get_list(c, 0, &l) != SIU_OK) return SIU_ERR;
     Map *out = map_new();
-    if (!out) return nat_raise(c, SIU_E9000, "分配 map 失败");
+    if (!out) return nat_raise(c, SIU_E9000, "failed to allocate map");
 
     for (size_t i = 0; i < l->len; i++) {
         const Value *e = &l->items[i];
         if (e->type != V_MAP) {
             map_release(out);
             return nat_raise(c, SIU_E0515,
-                             "map.from_entries 的第 %d 项必须是 map，实际是 %s",
+                             "map.from_entries: item %d must be a map, got %s",
                              (int)i, vtype_name(e->type));
         }
         Value kstr;
         if (!map_get(e->as.m, "key", &kstr)) {
             map_release(out);
             return nat_raise(c, SIU_E0515,
-                             "map.from_entries 的第 %d 项缺少 str 字段 \"key\"",
+                             "map.from_entries: item %d is missing the str field \"key\"",
                              (int)i);
         }
         if (kstr.type != V_STR) {
             value_release(kstr);
             map_release(out);
             return nat_raise(c, SIU_E0515,
-                             "map.from_entries 的第 %d 项的 \"key\" 必须是 str，实际是 %s",
+                             "map.from_entries: item %d's \"key\" must be a str, got %s",
                              (int)i, vtype_name(kstr.type));
         }
         Value val;
@@ -241,14 +241,14 @@ static Status fn_from_entries(NativeCall *c) {
             value_release(kstr);
             map_release(out);
             return nat_raise(c, SIU_E0515,
-                             "map.from_entries 的第 %d 项缺少字段 \"value\"",
+                             "map.from_entries: item %d is missing the field \"value\"",
                              (int)i);
         }
-        if (!map_set(out, kstr.as.s->data, val)) { /* 接管 val */
+        if (!map_set(out, kstr.as.s->data, val)) { /* takes over val */
             value_release(kstr);
             value_release(val);
             map_release(out);
-            return nat_raise(c, SIU_E9000, "map 写入失败");
+            return nat_raise(c, SIU_E9000, "map write failed");
         }
         value_release(kstr);
     }
@@ -257,7 +257,7 @@ static Status fn_from_entries(NativeCall *c) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 注册表                                                               */
+/* Registry                                                              */
 /* ------------------------------------------------------------------ */
 static const NativeEntry entries[] = {
     {"map", "keys",        fn_keys,        1, 1, false, "keys(m) -> list<str>",          "list<str>", "raise:SIU-E0515", false, 71},

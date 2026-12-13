@@ -1,4 +1,4 @@
-/* Siu 动态字符串缓冲。扩容失败置 sb->oom 并返回 false，绝不静默截断。 */
+/* Siu dynamic string buffer. On growth failure sets sb->oom and returns false; it never silently truncates. */
 #include "strbuf.h"
 
 #include "common.h"
@@ -36,14 +36,14 @@ bool sb_reserve(StrBuf *sb, size_t extra) {
     if (sb->oom) {
         return false;
     }
-    size_t need = sb->len + extra + 1; /* +1 留 NUL */
+    size_t need = sb->len + extra + 1; /* +1 for the NUL terminator */
     if (need <= sb->cap) {
         return true;
     }
     size_t ncap = sb->cap == 0 ? 16 : sb->cap;
     while (ncap < need) {
         size_t bigger = ncap * 2;
-        if (bigger < ncap) { /* 溢出 */
+        if (bigger < ncap) { /* overflow */
             sb->oom = true;
             return false;
         }

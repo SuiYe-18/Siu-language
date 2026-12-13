@@ -1,4 +1,4 @@
-/* Siu 通用动态数组（按元素大小分配）。所有越界访问必须检查。 */
+/* Siu generic dynamic array (allocated by element size). All out-of-bounds access must be checked. */
 #include "array.h"
 
 #include "common.h"

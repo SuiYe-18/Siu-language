@@ -1,5 +1,5 @@
-/* Siu 诊断模型与渲染（docs/03 §2/§4/§5/§6 硬契约）
- * 本文件只负责"构造 + 渲染"，不做任何语义判断。
+/* Siu diagnostic model and rendering (docs/03 sections 2/4/5/6 hard contract)
+ * This file only handles "construction + rendering"; it makes no semantic decisions.
  */
 #include "diag.h"
 #include "errors.h"
@@ -264,7 +264,7 @@ size_t ss_count(const SourceSet *ss) {
 }
 
 /* ========================================================================
- * 渲染辅助：显示列 / 行模型
+ * Rendering helpers: display column / line model
  * ======================================================================== */
 
 static int cp_disp_width(uint32_t cp) {
@@ -284,12 +284,12 @@ static int cp_disp_width(uint32_t cp) {
 }
 
 typedef struct {
-    char   exp[4096];     /* Tab 展开后的行文本 */
+    char   exp[4096];     /* line text after tab expansion */
     size_t exp_len;
     int    ncp;
-    int    cp_disp[1024]; /* 每个码点的 1 基显示列 */
-    size_t cp_off[1024];  /* 每个码点在 exp 中的字节偏移 */
-    int    total_disp;    /* 行尾的下一个显示列 */
+    int    cp_disp[1024]; /* 1-based display column of each code point */
+    size_t cp_off[1024];  /* byte offset of each code point in exp */
+    int    total_disp;    /* next display column after the line end */
 } LineModel;
 
 static void model_line(const char *line, size_t len, LineModel *m) {
@@ -324,7 +324,7 @@ static void model_line(const char *line, size_t len, LineModel *m) {
     m->exp[m->exp_len] = '\0';
 }
 
-/* 1 基显示列 col 在 exp 中的字节偏移 */
+/* Byte offset in exp for the 1-based display column col */
 static size_t exp_offset_of(const LineModel *m, int col) {
     if (col <= 1) return 0;
     for (int i = 0; i < m->ncp; i++) {
@@ -333,7 +333,7 @@ static size_t exp_offset_of(const LineModel *m, int col) {
     return m->exp_len;
 }
 
-/* 取 1 基码点列 cpcol 对应的显示列；越界钳到行尾 */
+/* Map the 1-based code-point column cpcol to its display column; clamp out-of-range to the line end */
 static int disp_of_cpcol(const LineModel *m, int cpcol) {
     int idx = cpcol - 1;
     if (idx < 0) return 1;
@@ -382,7 +382,7 @@ static const char *read_file_to_ss(SourceSet *ss, const char *full_path) {
     fclose(f);
     text[len] = '\0';
     (void)ss_add(ss, full_path, text, len);
-    /* 返回文本内容（不是路径）；下次 ss_text(full_path) 直接命中 */
+    /* Returns the text content (not the path); a later ss_text(full_path) hits directly */
     const char *registered = ss_text(ss, full_path);
     siu_free(text);
     return registered;
@@ -398,12 +398,12 @@ static const char *resolve_source(SourceSet *ss, const char *root,
         snprintf(buf, sizeof buf, "%s/%s", root, path);
         t = ss_text(ss, buf);
         if (t) { *len_out = strlen(t); return t; }
-        /* D2: 真正从磁盘按 root + 相对路径读盘并注册 */
+        /* D2: actually read from disk using root + relative path and register it */
         t = read_file_to_ss(ss, buf);
         if (t) { *len_out = strlen(t); return t; }
     }
-    /* 兜底：无论是否传 --source-root，都直接按 path（相对 CWD / 绝对路径）读盘注册。
-     * 否则像 examples\xxx.siu 这种相对路径在 native 后端诊断时会被误报“源码不可用”。 */
+    /* Fallback: whether or not --source-root was passed, read and register path directly
+     * (relative to CWD / absolute path). Otherwise a relative path such as examples\xxx.siu would be wrongly reported as "source unavailable" in native-backend diagnostics. */
     t = read_file_to_ss(ss, path);
     if (t) { *len_out = strlen(t); return t; }
     return NULL;
@@ -416,7 +416,7 @@ static int digits_of(int n) {
 }
 
 /* ========================================================================
- * 行片段收集
+ * Line fragment collection
  * ======================================================================== */
 
 typedef struct {
@@ -448,7 +448,7 @@ static void row_add_sp(Row *r, int cp_start, int cp_end, char mark, const char *
 }
 
 /* ========================================================================
- * JSON 输出
+ * JSON output
  * ======================================================================== */
 
 static void json_esc(FILE *out, const char *s) {
@@ -525,11 +525,11 @@ static void render_json(const Diagnostic *d, FILE *out) {
 }
 
 /* ========================================================================
- * 文本渲染
+ * Text rendering
  * ======================================================================== */
 
 static void print_gutter_line(FILE *out, bool color, int w, const char *body) {
-    /* body 已经包含行尾换行；gutter = 空槽（w+1 列）+ "| " */
+    /* body already includes the trailing newline; gutter = empty slot (w+1 columns) + "| " */
     if (color) fputs(SIU_C_GUTTER, out);
     for (int i = 0; i < w + 1; i++) fputc(' ', out);
     fputs("|", out);
@@ -565,7 +565,7 @@ static void render_text(const Diagnostic *d, const RenderOpts *ro, FILE *out) {
         fprintf(out, "  --> %s:%d:%d\n",
                 d->primary.span.file, d->primary.span.line, d->primary.span.col);
 
-        /* 收集行片段 */
+        /* Collect line fragments */
         if (d->primary.span.end_line > d->primary.span.line) {
             Row *r0 = row_find(rows, &nrows, 4, d->primary.span.line);
             row_add_sp(r0, d->primary.span.col, 0x7fffffff, '^', d->primary.label);
@@ -588,14 +588,14 @@ static void render_text(const Diagnostic *d, const RenderOpts *ro, FILE *out) {
             row_add_sp(r, s->col, s->end_col, '-', d->secondary[i].label);
         }
 
-        /* 取源码 */
+        /* Fetch the source */
         size_t tlen = 0;
         const char *text = resolve_source(ro->sources, ro->source_root,
                                           d->primary.span.file, &tlen);
         if (!text) {
             source_missing = true;
         } else if (nrows > 0) {
-            /* 计算窗口（基于主 Span 起始行） */
+            /* Compute the window (based on the primary Span's starting line) */
             LineModel pm;
             size_t pl = 0;
             const char *ptext = line_at(text, tlen, rows[0].line_no, &pl);
@@ -627,7 +627,7 @@ static void render_text(const Diagnostic *d, const RenderOpts *ro, FILE *out) {
                 }
                 int w = digits_of(max_line);
 
-                /* 空 gutter 头行 */
+                /* Empty gutter header row */
                 print_gutter_line(out, color, w, " \n");
 
                 char buf[2200];
@@ -647,7 +647,7 @@ static void render_text(const Diagnostic *d, const RenderOpts *ro, FILE *out) {
                     if (!lt) { source_missing = true; break; }
                     model_line(lt, ll, &m);
 
-                    /* 代码行 */
+                    /* Code line */
                     print_code_gutter(out, color, w, r->line_no);
                     size_t o0 = exp_offset_of(&m, win_start);
                     size_t o1 = exp_offset_of(&m, win_start + win_width);
@@ -656,7 +656,7 @@ static void render_text(const Diagnostic *d, const RenderOpts *ro, FILE *out) {
                     if (right_ell) fputs("…", out);
                     fputc('\n', out);
 
-                    /* 插入符行 */
+                    /* Caret line */
                     print_gutter_line(out, color, w, " ");
                     for (int c = 0; c < win_width; c++) buf[c] = ' ';
                     for (int s = 0; s < r->nsp; s++) {
@@ -670,7 +670,7 @@ static void render_text(const Diagnostic *d, const RenderOpts *ro, FILE *out) {
                     fwrite(buf, 1, (size_t)win_width, out);
                     fputc('\n', out);
 
-                    /* 标签行：先收集（按起始列升序） */
+                    /* Label rows: collect first (ascending by starting column) */
                     typedef struct { int rel; const char *text; } Lab;
                     Lab labs[8];
                     int nl = 0;
@@ -690,13 +690,13 @@ static void render_text(const Diagnostic *d, const RenderOpts *ro, FILE *out) {
                         }
                     }
                     if (nl > 0) {
-                        /* 第一行：全部 | */
+                        /* First row: all | */
                         print_gutter_line(out, color, w, " ");
                         for (int c = 0; c < win_width; c++) buf[c] = ' ';
                         for (int k = 0; k < nl; k++) buf[labs[k].rel] = '|';
                         fwrite(buf, 1, (size_t)win_width, out);
                         fputc('\n', out);
-                        /* 从最右标签往左：未打印的仍画 | */
+                        /* From the rightmost label leftward: unprinted labels still draw | */
                         for (int k = nl - 1; k >= 0; k--) {
                             print_gutter_line(out, color, w, " ");
                             for (int c = 0; c < win_width; c++) buf[c] = ' ';
@@ -712,7 +712,7 @@ static void render_text(const Diagnostic *d, const RenderOpts *ro, FILE *out) {
                     }
                 }
                 if (!source_missing) {
-                    /* 收尾空 gutter 行 */
+                    /* Closing empty gutter row */
                     print_gutter_line(out, color, w, " \n");
                 }
             }
@@ -720,10 +720,10 @@ static void render_text(const Diagnostic *d, const RenderOpts *ro, FILE *out) {
         if (source_missing && have_loc) {
             if (color) fputs(SIU_C_NOTE, out);
             if (ro->source_root && *ro->source_root) {
-                fprintf(out, "   = note: 源码不可用：在 SourceSet 与 \"%s/%s\" 均未找到文件",
+                fprintf(out, "   = note: source unavailable: file not found in the SourceSet or at \"%s/%s\"",
                         ro->source_root, d->primary.span.file);
             } else {
-                fprintf(out, "   = note: 源码不可用：未找到 \"%s\"（可用 --source-root 指定源码根目录）",
+                fprintf(out, "   = note: source unavailable: \"%s\" not found (use --source-root to specify the source root directory)",
                         d->primary.span.file);
             }
             if (color) fputs(SIU_C_RESET, out);
@@ -754,7 +754,7 @@ static void render_text(const Diagnostic *d, const RenderOpts *ro, FILE *out) {
                     f->file ? f->file : "?", f->line, f->col);
         }
         if (!ro->trace && d->ntrace > 12) {
-            fprintf(out, "       … 还有 %d 层（用 --trace 查看全部）\n", d->ntrace - 8);
+            fprintf(out, "       … %d more frames (use --trace to see all)\n", d->ntrace - 8);
         }
     }
 }
@@ -789,9 +789,9 @@ int diag_render_all(const DiagList *dl, const RenderOpts *ro, FILE *out) {
         s.severity = SEV_ERROR;
         s.phase = PH_COMPILE;
         s.code = SIU_E0404;
-        s.message = (char *)"诊断过多，已停止渲染";
+        s.message = (char *)"Too many diagnostics; rendering stopped";
         char note[320];
-        snprintf(note, sizeof note, "共 %d 条错误、%d 条警告，已显示 %d 条", te, tw, shown);
+        snprintf(note, sizeof note, "Total: %d errors, %d warnings; %d shown", te, tw, shown);
         s.notes[0] = note;
         s.nnotes = 1;
         if (!first && !ro->json) fputc('\n', out);
@@ -810,7 +810,7 @@ int diag_render_all(const DiagList *dl, const RenderOpts *ro, FILE *out) {
             shown++;
         }
     } else if (dl->warnings > 0) {
-        fprintf(out, "siu: 已按 --no-warn 隐藏 %d 条警告\n", dl->warnings);
+        fprintf(out, "siu: %d warning(s) hidden with --no-warn\n", dl->warnings);
     }
     return shown;
 }

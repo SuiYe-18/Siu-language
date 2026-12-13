@@ -1,17 +1,17 @@
-/* Siu fs 模块（docs/04 §8，doc_row 85..94；另 doc_row 144 = write_bytes）
- *  85 fs.read_text(path) -> str        UTF-8 读取；不存在/不可读 → E0601（note 带系统错误原文）
- *  86 fs.write_text(path, s) -> nil    覆盖写 UTF-8；失败 E0603
- *  87 fs.append_text(path, s) -> nil   追加；不存在则创建；失败 E0603
- *  88 fs.exists(path) -> bool          不存在返回 false；路径非法/权限异常 → E0604
- *  89 fs.is_file(path) -> bool         不存在返回 false
- *  90 fs.is_dir(path) -> bool          不存在返回 false
- *  91 fs.list_dir(path) -> list<str>   只返回名称、按字典序；不是目录 → E0604
- *  92 fs.mkdir(path) -> nil            递归创建；已存在目录不报错；同名文件 → E0604
- *  93 fs.remove(path) -> nil           删文件或空目录；非空目录 → E0604（不递归）
- *  94 fs.rename(old, new) -> nil       同盘改名/移动；跨盘失败 → E0604（给系统原因）
- * 144 fs.write_bytes(path, bytes) -> nil 二进制精确写；先全量校验再原子写；越界 E0313，失败 E0604
+/* Siu fs module (docs/04 §8, doc_row 85..94; plus doc_row 144 = write_bytes)
+ *  85 fs.read_text(path) -> str        UTF-8 read; missing or unreadable -> E0601 (the note carries the raw system error)
+ *  86 fs.write_text(path, s) -> nil    overwrite with UTF-8; failure E0603
+ *  87 fs.append_text(path, s) -> nil   append; creates the file if missing; failure E0603
+ *  88 fs.exists(path) -> bool          returns false when missing; invalid path or permission anomaly -> E0604
+ *  89 fs.is_file(path) -> bool         returns false when missing
+ *  90 fs.is_dir(path) -> bool          returns false when missing
+ *  91 fs.list_dir(path) -> list<str>   returns names only, in lexicographic order; not a directory -> E0604
+ *  92 fs.mkdir(path) -> nil            creates recursively; an existing directory is not an error; an existing file -> E0604
+ *  93 fs.remove(path) -> nil           removes a file or an empty directory; a non-empty directory -> E0604 (no recursion)
+ *  94 fs.rename(old, new) -> nil       rename/move within one volume; a cross-volume move fails -> E0604 (with the system reason)
+ * 144 fs.write_bytes(path, bytes) -> nil exact binary write; validate everything first, then write atomically; out of range E0313, failure E0604
  *
- * 内部统一 UTF-8 路径；Windows 下 MultiByteToWideChar(CP_UTF8) + Win32 API。
+ * Internally every path is UTF-8; on Windows MultiByteToWideChar(CP_UTF8) plus the Win32 API.
  */
 #include "stdlib.h"
 #include "errors.h"
@@ -42,11 +42,11 @@ static wchar_t *utf8_to_w(const char *u8) {
     wchar_t *w = (wchar_t *)siu_malloc(sizeof(wchar_t) * (size_t)n);
     if (!w) return NULL;
     MultiByteToWideChar(CP_UTF8, 0, u8, -1, w, n);
-    /* Win32 文件 API 一律用反斜杠 */
+    /* The Win32 file API always uses backslashes */
     for (wchar_t *q = w; *q; q++) if (*q == L'/') *q = L'\\';
 
-    /* 超长路径自动加 \\?\ 前缀（Win32 默认 MAX_PATH=260 限制）。
-     * 仅对带盘符的绝对路径加；UNC \\server 与已带 \\?\ / \\.\ 的不动。 */
+    /* Very long paths get an automatic extended-length prefix (the Win32 default MAX_PATH=260 limitation).
+     * Only absolute paths with a drive letter get it; UNC paths and paths already carrying the prefix are left alone. */
     size_t L = wcslen(w);
     bool already_prefixed =
         (L >= 4 && w[0] == L'\\' && w[1] == L'\\' &&
@@ -76,7 +76,7 @@ static char *w_to_utf8(const wchar_t *w) {
     return u;
 }
 
-/* 系统错误原文（UTF-8，siu_free） */
+/* Raw system error text (UTF-8, siu_free) */
 static char *win_err_text(DWORD e) {
     wchar_t *msg = NULL;
     DWORD n = FormatMessageW(
@@ -86,7 +86,7 @@ static char *win_err_text(DWORD e) {
         (LPWSTR)&msg, 0, NULL);
     if (n == 0 || !msg) {
         char tmp[64];
-        snprintf(tmp, sizeof tmp, "错误码 %lu", (unsigned long)e);
+        snprintf(tmp, sizeof tmp, "error code %lu", (unsigned long)e);
         return siu_strdup(tmp);
     }
     size_t L = wcslen(msg);
@@ -95,10 +95,10 @@ static char *win_err_text(DWORD e) {
     }
     char *u = w_to_utf8(msg);
     LocalFree(msg);
-    return u ? u : siu_strdup("未知系统错误");
+    return u ? u : siu_strdup("unknown system error");
 }
 
-/* 返回：1=存在；0=不存在；-1=异常（*err_out 带 GetLastError） */
+/* Returns: 1=exists; 0=missing; -1=exception (*err_out carries GetLastError) */
 static int fs_stat(const char *path, bool *is_dir, DWORD *err_out) {
     wchar_t *w = utf8_to_w(path);
     if (!w) { *err_out = ERROR_INVALID_NAME; return -1; }
@@ -114,16 +114,16 @@ static int fs_stat(const char *path, bool *is_dir, DWORD *err_out) {
     return 1;
 }
 
-/* 抛 E0604，消息带系统原文 */
+/* Raise E0604 with the raw system text in the message */
 static Status raise_path_err(NativeCall *c, const char *path, DWORD e) {
     char *et = win_err_text(e);
-    Status r = nat_raise(c, SIU_E0604, "路径 “%s” 不可用：%s",
-                         path, et ? et : "未知错误");
+    Status r = nat_raise(c, SIU_E0604, "path '%s' is unusable: %s",
+                         path, et ? et : "unknown error");
     siu_free(et);
     return r;
 }
 
-#else  /* ---- POSIX 最小回退（本机构建不编译，仅为跨平台留形） ---- */
+#else  /* ---- minimal POSIX fallback (not compiled by this build; kept only for cross-platform shape) ---- */
 
 static int fs_stat(const char *path, bool *is_dir, int *err_out) {
     struct stat st;
@@ -147,7 +147,7 @@ static Status fn_fs_read_text(NativeCall *c) {
 
 #ifdef _WIN32
     wchar_t *w = utf8_to_w(path);
-    if (!w) return nat_raise(c, SIU_E0601, "无法读取文件 “%s”：路径不是合法 UTF-8", path);
+    if (!w) return nat_raise(c, SIU_E0601, "cannot read file '%s': the path is not valid UTF-8", path);
     FILE *f = _wfopen(w, L"rb");
     siu_free(w);
 #else
@@ -155,14 +155,14 @@ static Status fn_fs_read_text(NativeCall *c) {
 #endif
     if (!f) {
 #ifdef _WIN32
-        /* docs/04 row 85：不存在/不可读统一 E0601（note 带系统错误原文） */
+        /* docs/04 row 85: missing and unreadable both map to E0601 (the note carries the raw system error) */
         char *et = win_err_text(GetLastError());
-        Status r = nat_raise(c, SIU_E0601, "无法读取文件 “%s”：%s",
-                             path, et ? et : "未知错误");
+        Status r = nat_raise(c, SIU_E0601, "cannot read file '%s': %s",
+                             path, et ? et : "unknown error");
         siu_free(et);
         return r;
 #else
-        return nat_raise(c, SIU_E0601, "无法读取文件 “%s”：%s", path, strerror(errno));
+        return nat_raise(c, SIU_E0601, "cannot read file '%s': %s", path, strerror(errno));
 #endif
     }
 
@@ -178,11 +178,11 @@ static Status fn_fs_read_text(NativeCall *c) {
     fclose(f);
     if (oom || readerr) {
         sb_free(&sb);
-        return nat_raise(c, SIU_E0602, "读取 “%s” 失败：%s",
-                         path, oom ? "内存不足" : strerror(errno));
+        return nat_raise(c, SIU_E0602, "failed to read '%s': %s",
+                         path, oom ? "out of memory" : strerror(errno));
     }
 
-    /* 跳过 UTF-8 BOM */
+    /* Skip the UTF-8 BOM */
     const char *d = sb_cstr(&sb);
     size_t len = sb.len;
     size_t off = 0;
@@ -192,7 +192,7 @@ static Status fn_fs_read_text(NativeCall *c) {
     }
     Value r = v_str(d + off);
     sb_free(&sb);
-    if (r.type == V_NIL) return nat_raise(c, SIU_E9000, "内存不足");
+    if (r.type == V_NIL) return nat_raise(c, SIU_E9000, "out of memory");
     nat_return(c, r);
     return SIU_OK;
 }
@@ -203,7 +203,7 @@ static Status fs_write_bytes(NativeCall *c, const char *path,
                              const char *data, size_t dlen, bool append) {
 #ifdef _WIN32
     wchar_t *w = utf8_to_w(path);
-    if (!w) return nat_raise(c, SIU_E0603, "写入 “%s” 失败：路径不是合法 UTF-8", path);
+    if (!w) return nat_raise(c, SIU_E0603, "failed to write '%s': the path is not valid UTF-8", path);
     FILE *f = _wfopen(w, append ? L"ab" : L"wb");
     siu_free(w);
 #else
@@ -212,11 +212,11 @@ static Status fs_write_bytes(NativeCall *c, const char *path,
     if (!f) {
 #ifdef _WIN32
         char *et = win_err_text(GetLastError());
-        Status r = nat_raise(c, SIU_E0603, "写入 “%s” 失败：%s", path, et ? et : "未知错误");
+        Status r = nat_raise(c, SIU_E0603, "failed to write '%s': %s", path, et ? et : "unknown error");
         siu_free(et);
         return r;
 #else
-        return nat_raise(c, SIU_E0603, "写入 “%s” 失败：%s", path, strerror(errno));
+        return nat_raise(c, SIU_E0603, "failed to write '%s': %s", path, strerror(errno));
 #endif
     }
     bool ok = true;
@@ -225,11 +225,11 @@ static Status fs_write_bytes(NativeCall *c, const char *path,
     if (!ok) {
 #ifdef _WIN32
         char *et = win_err_text(GetLastError());
-        Status r = nat_raise(c, SIU_E0603, "写入 “%s” 失败：%s", path, et ? et : "未知错误");
+        Status r = nat_raise(c, SIU_E0603, "failed to write '%s': %s", path, et ? et : "unknown error");
         siu_free(et);
         return r;
 #else
-        return nat_raise(c, SIU_E0603, "写入 “%s” 失败：%s", path, strerror(errno));
+        return nat_raise(c, SIU_E0603, "failed to write '%s': %s", path, strerror(errno));
 #endif
     }
     return SIU_OK;
@@ -271,7 +271,7 @@ static Status fn_fs_exists(NativeCall *c) {
 #else
     int e = 0;
     int r = fs_stat(sp->data, &is_dir, &e);
-    if (r < 0) return nat_raise(c, SIU_E0604, "路径 “%s” 不可用：%s", sp->data, strerror(e));
+    if (r < 0) return nat_raise(c, SIU_E0604, "path '%s' is unusable: %s", sp->data, strerror(e));
 #endif
     nat_return(c, v_bool(r == 1));
     return SIU_OK;
@@ -289,7 +289,7 @@ static Status fn_fs_is_file(NativeCall *c) {
 #else
     int e = 0;
     int r = fs_stat(sp->data, &is_dir, &e);
-    if (r < 0) return nat_raise(c, SIU_E0604, "路径 “%s” 不可用：%s", sp->data, strerror(e));
+    if (r < 0) return nat_raise(c, SIU_E0604, "path '%s' is unusable: %s", sp->data, strerror(e));
 #endif
     nat_return(c, v_bool(r == 1 && !is_dir));
     return SIU_OK;
@@ -307,7 +307,7 @@ static Status fn_fs_is_dir(NativeCall *c) {
 #else
     int e = 0;
     int r = fs_stat(sp->data, &is_dir, &e);
-    if (r < 0) return nat_raise(c, SIU_E0604, "路径 “%s” 不可用：%s", sp->data, strerror(e));
+    if (r < 0) return nat_raise(c, SIU_E0604, "path '%s' is unusable: %s", sp->data, strerror(e));
 #endif
     nat_return(c, v_bool(r == 1 && is_dir));
     return SIU_OK;
@@ -331,11 +331,11 @@ static Status fn_fs_list_dir(NativeCall *c) {
 
 #ifdef _WIN32
     wchar_t *w = utf8_to_w(path);
-    if (!w) return nat_raise(c, SIU_E0604, "路径 “%s” 不可用：不是合法 UTF-8", path);
+    if (!w) return nat_raise(c, SIU_E0604, "path '%s' is unusable: not valid UTF-8", path);
     size_t wlen = wcslen(w);
     while (wlen > 0 && (w[wlen - 1] == L'\\' || w[wlen - 1] == L'/')) w[--wlen] = L'\0';
     wchar_t *pat = (wchar_t *)siu_malloc(sizeof(wchar_t) * (wlen + 3));
-    if (!pat) { siu_free(w); return nat_raise(c, SIU_E9000, "内存不足"); }
+    if (!pat) { siu_free(w); return nat_raise(c, SIU_E9000, "out of memory"); }
     wcscpy(pat, w);
     wcscpy(pat + wlen, L"\\*");
     siu_free(w);
@@ -349,7 +349,7 @@ static Status fn_fs_list_dir(NativeCall *c) {
         DWORD e2 = 0;
         int st = fs_stat(path, &is_dir, &e2);
         if (st == 1 && !is_dir) {
-            return nat_raise(c, SIU_E0604, "路径 “%s” 不是目录", path);
+            return nat_raise(c, SIU_E0604, "path '%s' is not a directory", path);
         }
         return raise_path_err(c, path, e);
     }
@@ -364,7 +364,7 @@ static Status fn_fs_list_dir(NativeCall *c) {
                 for (size_t k = 0; k < nnames; k++) siu_free(names[k]);
                 siu_free(names);
                 siu_free(pat);
-                return nat_raise(c, SIU_E9000, "内存不足");
+                return nat_raise(c, SIU_E9000, "out of memory");
             }
             if (nnames == cap) {
                 size_t ncap = cap ? cap * 2 : 8;
@@ -375,7 +375,7 @@ static Status fn_fs_list_dir(NativeCall *c) {
                     for (size_t k = 0; k < nnames; k++) siu_free(names[k]);
                     siu_free(names);
                     siu_free(pat);
-                    return nat_raise(c, SIU_E9000, "内存不足");
+                    return nat_raise(c, SIU_E9000, "out of memory");
                 }
                 names = nn;
                 cap = ncap;
@@ -393,7 +393,7 @@ static Status fn_fs_list_dir(NativeCall *c) {
     if (!l) {
         for (size_t k = 0; k < nnames; k++) siu_free(names[k]);
         siu_free(names);
-        return nat_raise(c, SIU_E9000, "内存不足");
+        return nat_raise(c, SIU_E9000, "out of memory");
     }
     for (size_t k = 0; k < nnames; k++) {
         Value item = v_str(names[k]);
@@ -403,7 +403,7 @@ static Status fn_fs_list_dir(NativeCall *c) {
             list_release(l);
             for (size_t k2 = k + 1; k2 < nnames; k2++) siu_free(names[k2]);
             siu_free(names);
-            return nat_raise(c, SIU_E9000, "内存不足");
+            return nat_raise(c, SIU_E9000, "out of memory");
         }
     }
     siu_free(names);
@@ -412,18 +412,18 @@ static Status fn_fs_list_dir(NativeCall *c) {
 #else
     DIR *d = opendir(path);
     if (!d) {
-        if (errno == ENOTDIR) return nat_raise(c, SIU_E0604, "路径 “%s” 不是目录", path);
-        return nat_raise(c, SIU_E0604, "路径 “%s” 不可用：%s", path, strerror(errno));
+        if (errno == ENOTDIR) return nat_raise(c, SIU_E0604, "path '%s' is not a directory", path);
+        return nat_raise(c, SIU_E0604, "path '%s' is unusable: %s", path, strerror(errno));
     }
     List *l = list_new();
     struct dirent *ent;
     while ((ent = readdir(d)) != NULL) {
         if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
-        if (!list_push(l, v_str(ent->d_name))) { closedir(d); list_release(l); return nat_raise(c, SIU_E9000, "内存不足"); }
+        if (!list_push(l, v_str(ent->d_name))) { closedir(d); list_release(l); return nat_raise(c, SIU_E9000, "out of memory"); }
     }
     closedir(d);
-    /* POSIX 下再排序 */
-    /* 简单冒泡（目录项数量小） */
+    /* Sort again under POSIX */
+    /* Simple bubble sort (directory entry counts are small) */
     size_t n = l->len;
     for (size_t a = 0; a + 1 < n; a++) {
         for (size_t b = a + 1; b < n; b++) {
@@ -437,7 +437,7 @@ static Status fn_fs_list_dir(NativeCall *c) {
 #endif
 }
 
-/* ---------- 92 mkdir（递归） ---------- */
+/* ---------- 92 mkdir (recursive) ---------- */
 
 static Status fn_fs_mkdir(NativeCall *c) {
     if (nat_check_arity(c, 1, 1) != SIU_OK) return SIU_ERR;
@@ -451,13 +451,13 @@ static Status fn_fs_mkdir(NativeCall *c) {
     int st = fs_stat(path, &is_dir, &e);
     if (st == 1) {
         if (is_dir) { nat_return_nil(c); return SIU_OK; }
-        return nat_raise(c, SIU_E0604, "路径 “%s” 不可用：同名文件已存在", path);
+        return nat_raise(c, SIU_E0604, "path '%s' is unusable: a file with that name already exists", path);
     }
 
     wchar_t *w = utf8_to_w(path);
-    if (!w) return nat_raise(c, SIU_E0604, "路径 “%s” 不可用：不是合法 UTF-8", path);
+    if (!w) return nat_raise(c, SIU_E0604, "path '%s' is unusable: not valid UTF-8", path);
     wchar_t *p = (wchar_t *)siu_malloc(sizeof(wchar_t) * (wcslen(w) + 1));
-    if (!p) { siu_free(w); return nat_raise(c, SIU_E9000, "内存不足"); }
+    if (!p) { siu_free(w); return nat_raise(c, SIU_E9000, "out of memory"); }
     wcscpy(p, w);
     siu_free(w);
 
@@ -466,11 +466,11 @@ static Status fn_fs_mkdir(NativeCall *c) {
         if (i == L || p[i] == L'\\' || p[i] == L'/') {
             wchar_t save = p[i];
             p[i] = L'\0';
-            /* 跳过单独的盘符 "C:" */
+            /* Skip a bare drive letter such as "C:" */
             bool skip = (i == 2 && p[1] == L':');
             if (!skip) {
                 if (CreateDirectoryW(p, NULL)) {
-                    /* 新建成功 */
+                    /* Created successfully */
                 } else {
                     DWORD err = GetLastError();
                     if (err == ERROR_ALREADY_EXISTS) {
@@ -481,7 +481,7 @@ static Status fn_fs_mkdir(NativeCall *c) {
                         siu_free(cur);
                         if (!(s2 == 1 && sub_dir)) {
                             siu_free(p);
-                            return nat_raise(c, SIU_E0604, "路径 “%s” 不可用：同名文件已存在", path);
+                            return nat_raise(c, SIU_E0604, "path '%s' is unusable: a file with that name already exists", path);
                         }
                     } else {
                         siu_free(p);
@@ -499,22 +499,22 @@ static Status fn_fs_mkdir(NativeCall *c) {
     struct stat stb;
     if (stat(path, &stb) == 0) {
         if (S_ISDIR(stb.st_mode)) { nat_return_nil(c); return SIU_OK; }
-        return nat_raise(c, SIU_E0604, "路径 “%s” 不可用：同名文件已存在", path);
+                            return nat_raise(c, SIU_E0604, "path '%s' is unusable: a file with that name already exists", path);
     }
-    /* 递归：逐级 mkdir */
+    /* Recursive: mkdir one level at a time */
     char *tmp = siu_strdup(path);
     for (char *q = tmp + 1; *q; q++) {
         if (*q == '/') {
             char save = *q; *q = '\0';
             if (mkdir(tmp, 0755) != 0 && errno != EEXIST) {
-                Status r = nat_raise(c, SIU_E0604, "路径 “%s” 不可用：%s", path, strerror(errno));
+                Status r = nat_raise(c, SIU_E0604, "path '%s' is unusable: %s", path, strerror(errno));
                 siu_free(tmp); return r;
             }
             *q = save;
         }
     }
     if (mkdir(tmp, 0755) != 0 && errno != EEXIST) {
-        Status r = nat_raise(c, SIU_E0604, "路径 “%s” 不可用：%s", path, strerror(errno));
+                Status r = nat_raise(c, SIU_E0604, "path '%s' is unusable: %s", path, strerror(errno));
         siu_free(tmp); return r;
     }
     siu_free(tmp);
@@ -523,7 +523,7 @@ static Status fn_fs_mkdir(NativeCall *c) {
 #endif
 }
 
-/* ---------- 93 remove（文件或空目录，不递归） ---------- */
+/* ---------- 93 remove (file or empty directory, no recursion) ---------- */
 
 static Status fn_fs_remove(NativeCall *c) {
     if (nat_check_arity(c, 1, 1) != SIU_OK) return SIU_ERR;
@@ -536,19 +536,19 @@ static Status fn_fs_remove(NativeCall *c) {
     DWORD e = 0;
     int st = fs_stat(path, &is_dir, &e);
     if (st == 0) {
-        return nat_raise(c, SIU_E0601, "无法读取文件 “%s”：文件不存在", path);
+        return nat_raise(c, SIU_E0601, "cannot read file '%s': the file does not exist", path);
     }
     if (st < 0) return raise_path_err(c, path, e);
 
     wchar_t *w = utf8_to_w(path);
-    if (!w) return nat_raise(c, SIU_E0604, "路径 “%s” 不可用：不是合法 UTF-8", path);
+    if (!w) return nat_raise(c, SIU_E0604, "path '%s' is unusable: not valid UTF-8", path);
     bool ok = false;
     DWORD err = 0;
     if (is_dir) {
-        /* 必须为空：列任意非 . .. 项 */
+        /* It must be empty: list any entry other than . and .. */
         size_t wlen = wcslen(w);
         wchar_t *pat = (wchar_t *)siu_malloc(sizeof(wchar_t) * (wlen + 3));
-        if (!pat) { siu_free(w); return nat_raise(c, SIU_E9000, "内存不足"); }
+        if (!pat) { siu_free(w); return nat_raise(c, SIU_E9000, "out of memory"); }
         wcscpy(pat, w);
         wcscpy(pat + wlen, L"\\*");
         WIN32_FIND_DATAW fd;
@@ -566,7 +566,7 @@ static Status fn_fs_remove(NativeCall *c) {
         if (nonempty) {
             siu_free(w);
             return nat_raise(c, SIU_E0604,
-                             "目录 “%s” 非空：remove 不做递归删除", path);
+                             "directory '%s' is not empty: remove does not delete recursively", path);
         }
         ok = RemoveDirectoryW(w) != 0;
     } else {
@@ -578,7 +578,7 @@ static Status fn_fs_remove(NativeCall *c) {
 #else
     struct stat stb;
     if (stat(path, &stb) != 0) {
-        return nat_raise(c, SIU_E0601, "无法读取文件 “%s”：文件不存在", path);
+        return nat_raise(c, SIU_E0601, "cannot read file '%s': the file does not exist", path);
     }
     if (S_ISDIR(stb.st_mode)) {
         DIR *d = opendir(path);
@@ -587,14 +587,14 @@ static Status fn_fs_remove(NativeCall *c) {
             while ((ent = readdir(d)) != NULL) {
                 if (strcmp(ent->d_name, ".") != 0 && strcmp(ent->d_name, "..") != 0) {
                     closedir(d);
-                    return nat_raise(c, SIU_E0604, "目录 “%s” 非空：remove 不做递归删除", path);
+                    return nat_raise(c, SIU_E0604, "directory '%s' is not empty: remove does not delete recursively", path);
                 }
             }
             closedir(d);
         }
-        if (rmdir(path) != 0) return nat_raise(c, SIU_E0604, "路径 “%s” 不可用：%s", path, strerror(errno));
+        if (rmdir(path) != 0) return nat_raise(c, SIU_E0604, "path '%s' is unusable: %s", path, strerror(errno));
     } else {
-        if (remove(path) != 0) return nat_raise(c, SIU_E0604, "路径 “%s” 不可用：%s", path, strerror(errno));
+        if (remove(path) != 0) return nat_raise(c, SIU_E0604, "path '%s' is unusable: %s", path, strerror(errno));
     }
 #endif
     nat_return_nil(c);
@@ -616,7 +616,7 @@ static Status fn_fs_rename(NativeCall *c) {
     DWORD e = 0;
     int st = fs_stat(old, &is_dir, &e);
     if (st == 0) {
-        return nat_raise(c, SIU_E0601, "无法读取文件 “%s”：文件不存在", old);
+        return nat_raise(c, SIU_E0601, "cannot read file '%s': the file does not exist", old);
     }
     if (st < 0) return raise_path_err(c, old, e);
 
@@ -624,7 +624,7 @@ static Status fn_fs_rename(NativeCall *c) {
     wchar_t *wn = utf8_to_w(newp);
     if (!wo || !wn) {
         siu_free(wo); siu_free(wn);
-        return nat_raise(c, SIU_E0604, "路径不是合法 UTF-8");
+        return nat_raise(c, SIU_E0604, "the path is not valid UTF-8");
     }
     BOOL ok = MoveFileW(wo, wn);
     DWORD err = ok ? 0 : GetLastError();
@@ -633,16 +633,16 @@ static Status fn_fs_rename(NativeCall *c) {
     if (!ok) {
         char *et = win_err_text(err);
         Status r = nat_raise(c, SIU_E0604,
-                             "无法把 “%s” 改名为 “%s”：%s", old, newp, et ? et : "未知错误");
+                             "cannot rename '%s' to '%s': %s", old, newp, et ? et : "unknown error");
         siu_free(et);
         return r;
     }
 #else
     if (access(old, F_OK) != 0) {
-        return nat_raise(c, SIU_E0601, "无法读取文件 “%s”：文件不存在", old);
+        return nat_raise(c, SIU_E0601, "cannot read file '%s': the file does not exist", old);
     }
     if (rename(old, newp) != 0) {
-        return nat_raise(c, SIU_E0604, "无法把 “%s” 改名为 “%s”：%s",
+        return nat_raise(c, SIU_E0604, "cannot rename '%s' to '%s': %s",
                          old, newp, strerror(errno));
     }
 #endif
@@ -650,14 +650,14 @@ static Status fn_fs_rename(NativeCall *c) {
     return SIU_OK;
 }
 
-/* ---------- 144 write_bytes（原子二进制写） ---------- */
+/* ---------- 144 write_bytes (atomic binary write) ---------- */
 /*
  * write_bytes(path, bytes) -> nil
- *  - path: str；bytes: list<int>，逐元素 0..255
- *  - 先全量校验所有元素，再写文件；任何越界都不触碰目标文件
- *  - 原子写：同目录临时文件 path + ".siutmp" -> 写满 -> 关闭 -> MoveFileExW 替换
- *  - 中途失败删除临时文件并 raise E0604（带系统错误原文）；目标已存在文件不被破坏
- *  - 下标按 0 基报（"第 0 个元素"），消息同时给下标与实际值
+ *  - path: str; bytes: list<int>, each element 0..255
+ *  - validate every element first, then write; no out-of-range value ever touches the target file
+ *  - atomic write: a temporary file path + ".siutmp" in the same directory -> fully written -> closed -> MoveFileExW replaces it
+ *  - on a mid-way failure delete the temporary file and raise E0604 (with the raw system text); the existing target file is never damaged
+ *  - indices are 0-based ("element 0"), and the message carries both the index and the actual value
  */
 static Status fn_fs_write_bytes(NativeCall *c) {
     if (nat_check_arity(c, 2, 2) != SIU_OK) return SIU_ERR;
@@ -667,16 +667,16 @@ static Status fn_fs_write_bytes(NativeCall *c) {
     if (nat_get_list(c, 1, &bytes) != SIU_OK) return SIU_ERR;
     const char *path = sp->data;
 
-    /* 1) 全量校验 + 收集字节：任何元素越界时目标文件不得被创建/截断 */
+    /* 1) Validate everything and collect the bytes: no out-of-range element may create or truncate the target file */
     size_t n = bytes->len;
     unsigned char *buf = (unsigned char *)siu_malloc(n ? n : 1);
-    if (!buf) return nat_raise(c, SIU_E9000, "内存不足");
+    if (!buf) return nat_raise(c, SIU_E9000, "out of memory");
     for (size_t i = 0; i < n; i++) {
         const Value *e = &bytes->items[i];
         if (e->type != V_INT) {
             siu_free(buf);
             return nat_raise(c, SIU_E0313,
-                             "字节值必须是 0..255 的 int（第 %d 个元素 = %lld，实际类型 %s）",
+                             "byte values must be ints in 0..255 (element %d = %lld, actual type %s)",
                              (int)i, (long long)(e->type == V_INT ? e->as.i : 0),
                              vtype_name(e->type));
         }
@@ -684,17 +684,17 @@ static Status fn_fs_write_bytes(NativeCall *c) {
         if (v < 0 || v > 255) {
             siu_free(buf);
             return nat_raise(c, SIU_E0313,
-                             "字节值必须是 0..255 的 int（第 %d 个元素 = %lld）",
+                             "byte values must be ints in 0..255 (element %d = %lld)",
                              (int)i, (long long)v);
         }
         buf[i] = (unsigned char)v;
     }
 
 #ifdef _WIN32
-    /* 2) 构造同目录临时路径：path + ".siutmp"（UTF-8） */
+    /* 2) Build a temporary path in the same directory: path + ".siutmp" (UTF-8) */
     size_t plen = strlen(path);
     char *tmp = (char *)siu_malloc(plen + 8 + 1);
-    if (!tmp) { siu_free(buf); return nat_raise(c, SIU_E9000, "内存不足"); }
+    if (!tmp) { siu_free(buf); return nat_raise(c, SIU_E9000, "out of memory"); }
     memcpy(tmp, path, plen);
     memcpy(tmp + plen, ".siutmp", 8);
     tmp[plen + 8] = '\0';
@@ -703,10 +703,10 @@ static Status fn_fs_write_bytes(NativeCall *c) {
     wchar_t *wt = utf8_to_w(tmp);
     if (!wp || !wt) {
         siu_free(buf); siu_free(tmp); siu_free(wp); siu_free(wt);
-        return nat_raise(c, SIU_E0604, "路径 “%s” 不可用：不是合法 UTF-8", path);
+        return nat_raise(c, SIU_E0604, "path '%s' is unusable: not valid UTF-8", path);
     }
 
-    /* 3) 写临时文件（二进制精确，不经 UTF-8 转换） */
+    /* 3) Write the temporary file (exact binary, no UTF-8 conversion) */
     bool wrote = false;
     DWORD write_err = 0;
     FILE *f = _wfopen(wt, L"wb");
@@ -720,7 +720,7 @@ static Status fn_fs_write_bytes(NativeCall *c) {
         write_err = GetLastError();
     }
 
-    /* 4) 替换：MoveFileExW(REPLACE_EXISTING) */
+    /* 4) Replace: MoveFileExW(REPLACE_EXISTING) */
     bool moved = false;
     DWORD move_err = 0;
     if (wrote) {
@@ -732,7 +732,7 @@ static Status fn_fs_write_bytes(NativeCall *c) {
     }
 
     if (!moved) {
-        /* 清理临时文件；不得破坏已存在的目标 */
+        /* Clean up the temporary file; the existing target must not be damaged */
         DeleteFileW(wt);
         siu_free(wp);
         siu_free(wt);
@@ -741,8 +741,8 @@ static Status fn_fs_write_bytes(NativeCall *c) {
         DWORD e = wrote ? move_err : write_err;
         char *et = win_err_text(e);
         Status r = nat_raise(c, SIU_E0604,
-                             "写入 “%s” 失败：%s",
-                             path, et ? et : "未知错误");
+                             "failed to write '%s': %s",
+                             path, et ? et : "unknown error");
         siu_free(et);
         return r;
     }
@@ -752,12 +752,12 @@ static Status fn_fs_write_bytes(NativeCall *c) {
     siu_free(buf);
     siu_free(tmp);
 #else
-    /* POSIX 回退：最小实现（临时文件 + rename 原子替换）。
-     * 本机构建不编译 Windows 分支；此处用 POSIX API 真正写盘。 */
+    /* POSIX fallback: a minimal implementation (temporary file + atomic rename).
+     * This build does not compile the Windows branch; this one really writes to disk through the POSIX API. */
     (void)path;
     size_t plen = strlen(path);
     char *tmp = (char *)siu_malloc(plen + 8 + 1);
-    if (!tmp) { siu_free(buf); return nat_raise(c, SIU_E9000, "内存不足"); }
+    if (!tmp) { siu_free(buf); return nat_raise(c, SIU_E9000, "out of memory"); }
     memcpy(tmp, path, plen);
     memcpy(tmp + plen, ".siutmp", 8);
     tmp[plen + 8] = '\0';
@@ -774,13 +774,13 @@ static Status fn_fs_write_bytes(NativeCall *c) {
         int e = errno;
         remove(tmp);
         siu_free(buf); siu_free(tmp);
-        return nat_raise(c, SIU_E0604, "写入 “%s” 失败：%s", path, strerror(e));
+        return nat_raise(c, SIU_E0604, "failed to write '%s': %s", path, strerror(e));
     }
     if (rename(tmp, path) != 0) {
         int e = errno;
         remove(tmp);
         siu_free(buf); siu_free(tmp);
-        return nat_raise(c, SIU_E0604, "写入 “%s” 失败：%s", path, strerror(e));
+        return nat_raise(c, SIU_E0604, "failed to write '%s': %s", path, strerror(e));
     }
     siu_free(buf); siu_free(tmp);
 #endif

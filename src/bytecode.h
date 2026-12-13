@@ -1,5 +1,5 @@
-/* Siu 字节码容器与程序模型（docs/05）
- * 指令集固定 48 条（0..47）；.siuc 为自包含容器。
+/* Siu bytecode container and program model (docs/05)
+ * The instruction set is fixed at 48 opcodes (0..47); .siuc is a self-contained container.
  */
 #ifndef SIU_BYTECODE_H
 #define SIU_BYTECODE_H
@@ -53,15 +53,15 @@ typedef enum Opcode {
     OP_IMPORT = 38,
     OP_CHECK_BOOL = 39,
     OP_NOP = 40,
-    OP_NEWCELL = 41,   /* 槽 i 若已装箱，把它换成新 cell（沿用旧值）；未装箱 no-op */
-    OP_BAND = 42,      /* pop b,a → push：按位与；两操作数必须 int，否则 E0501 */
-    OP_BOR = 43,       /* pop b,a → push：按位或；类型规则同 BAND */
-    OP_BXOR = 44,      /* pop b,a → push：按位异或；类型规则同 BAND */
-    OP_BNOT = 45,      /* pop a → push：按位取反（=-a-1）；操作数必须 int，否则 E0501 */
-    OP_SHL = 46,       /* pop b,a → push：a 当 uint64 左移 b 位截回 int64；
-                        * 操作数非 int → E0501；移位量 b 非 int 或不在 0..63 → E0520 */
-    OP_SHR = 47,       /* pop b,a → push：算术右移（符号位扩展）；
-                        * 操作数非 int → E0501；移位量 b 非 int 或不在 0..63 → E0520 */
+    OP_NEWCELL = 41,   /* If slot i is already boxed, replace it with a new cell (keeping the old value); no-op if unboxed */
+    OP_BAND = 42,      /* pop b,a -> push: bitwise AND; both operands must be int, otherwise E0501 */
+    OP_BOR = 43,       /* pop b,a -> push: bitwise OR; type rules same as BAND */
+    OP_BXOR = 44,      /* pop b,a -> push: bitwise XOR; type rules same as BAND */
+    OP_BNOT = 45,      /* pop a -> push: bitwise NOT (=-a-1); operand must be int, otherwise E0501 */
+    OP_SHL = 46,       /* pop b,a -> push: shift a left by b bits as uint64, truncate back to int64;
+                        * non-int operand -> E0501; shift amount b non-int or outside 0..63 -> E0520 */
+    OP_SHR = 47,       /* pop b,a -> push: arithmetic right shift (sign extension);
+                        * non-int operand -> E0501; shift amount b non-int or outside 0..63 -> E0520 */
     OP__COUNT
 } Opcode;
 
@@ -69,8 +69,8 @@ const char *opcode_name(int op);
 
 typedef struct Insn {
     int op;        /* Opcode */
-    int operand;   /* -1 表示无操作数 */
-    int span;      /* Span 表下标；-1 表示无 */
+    int operand;   /* -1 means no operand */
+    int span;      /* index into the Span table; -1 means none */
 } Insn;
 
 typedef struct UpvalDesc {
@@ -85,11 +85,11 @@ typedef struct ExportDesc {
 
 typedef struct Proto {
     char       *name;
-    int         arity;        /* 固定参数个数 */
+    int         arity;        /* number of fixed parameters */
     int         nparams;
     char      **params;
     int         nlocals;
-    uint8_t    *boxed;        /* nlocals：是否装箱 */
+    uint8_t    *boxed;        /* nlocals: whether each local is boxed */
     UpvalDesc  *upvals;
     int         nupvals;
     ExportDesc *exports;
@@ -104,7 +104,7 @@ typedef struct Proto {
 typedef struct ModuleDesc {
     char *path;
     char *name;
-    int   proto;       /* protos 下标 */
+    int   proto;       /* index into protos */
     bool  is_entry;
 } ModuleDesc;
 
@@ -115,7 +115,7 @@ typedef struct Program {
     int         nprotos;
     ModuleDesc *modules;
     int         nmodules;
-    char       *entry;        /* 入口模块名 */
+    char       *entry;        /* entry module name */
     char       *source_root;
     StrPool    *pool;
 } Program;
@@ -128,27 +128,27 @@ int           program_module_index(const Program *p, const char *name);
 int           program_entry_module(const Program *p);
 
 typedef struct WriteInfo {
-    const char *entry_path;    /* 写进 header 的 "entry" */
+    const char *entry_path;    /* the "entry" value written into the header */
     const char *source_root;
 } WriteInfo;
 
-/* 原子写入：临时文件 + 改名。失败时 errbuf 写系统原因，返回 false（不产生半截文件）。 */
+/* Atomic write: temp file + rename. On failure, errbuf receives the system reason; returns false (no partial file is left behind). */
 bool program_write_siuc(Program *p, const char *out_path, const WriteInfo *info,
                         char *errbuf, size_t errcap);
 
-/* 读取并校验；任何失败都写入 diags（E0801..E0804），返回 NULL。 */
+/* Read and validate; any failure is recorded in diags (E0801..E0804) and returns NULL. */
 Program *program_read_siuc(const char *path, DiagList *diags, SourceSet *sources);
 
-/* 从内存中的 .siuc 字节解析（PE 产物运行期 rt_main 使用）。
- * label 用于错误消息（如 "<embedded>"）。失败写 diags(E0801..E0804) 返回 NULL。 */
+/* Parse in-memory .siuc bytes (used at runtime by rt_main for PE artifacts).
+ * label identifies the source in error messages (e.g. "<embedded>"). On failure, writes diags (E0801..E0804) and returns NULL. */
 Program *program_read_siuc_mem(const unsigned char *raw, size_t sz, const char *label,
                                DiagList *diags, SourceSet *sources);
 
-/* 校验指令合法性（opcode 越界/跳转越界/常量下标越界/槽越界），返回 NULL 表示通过，
- * 否则返回描述文本（由调用方转成 E0804）。 */
+/* Validate instruction legality (opcode out of range, jump out of range, constant index out of
+ * range, slot out of range); NULL means valid, otherwise returns a description (caller maps it to E0804). */
 const char *program_validate(Program *p);
 
-/* CRC32（标准多项式 0xEDB88320） */
+/* CRC32 (standard polynomial 0xEDB88320) */
 uint32_t siu_crc32(const unsigned char *data, size_t len);
 
 #endif /* SIU_BYTECODE_H */

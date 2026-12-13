@@ -1,5 +1,5 @@
-/* Siu 内部 JSON 基础设施：严格解析 + 序列化（docs/07 §9，深度上限 200）。
- * 对外不暴露给 Siu 语言；只提供 C 层解析/序列化/构造。
+/* Siu internal JSON infrastructure: strict parsing + serialization (docs/07 section 9, depth limit 200).
+ * Not exposed to the Siu language; provides C-layer parsing/serialization/construction only.
  */
 #include "json_internal.h"
 #include "common.h"
@@ -11,7 +11,7 @@
 #include <math.h>
 #include <ctype.h>
 
-/* ================= JVal 构造 / 释放 ================= */
+/* ================= JVal construction / release ================= */
 
 static JVal *jv_new(JKind k) {
     JVal *v = (JVal *)siu_calloc(1, sizeof(JVal));
@@ -82,10 +82,10 @@ static bool jv_grow(JVal *v) {
     return true;
 }
 
-/* 所有权契约（唯一一份，勿再改）：
- *   jv_arr_push / jv_obj_set 成功时**接管** item 的所有权；
- *   **失败时不接管**，item 仍归调用方，由调用方 jv_free（或继续持有）。
- *   这样绝不会出现"帮助函数和调用方各 free 一次"的双重释放。 */
+/* Ownership contract (the single source; do not change):
+ *   On success, jv_arr_push / jv_obj_set **take over** ownership of the item;
+ *   **on failure they do not take over**: the item stays with the caller, who jv_free's it (or keeps it).
+ *   This rules out a double free where "the helper and the caller each free once". */
 bool jv_arr_push(JVal *arr, JVal *item) {
     if (arr == NULL || arr->kind != J_ARR || item == NULL) {
         return false;
@@ -140,8 +140,8 @@ const JVal *jv_obj_get(const JVal *obj, const char *key) {
 static void jv_free_depth(JVal *v, int depth);
 
 void jv_free(JVal *v) {
-    /* 防御式释放：kind 不合法 或 嵌套超过 128 层时直接放弃遍历，
-     * 保证即使堆被破坏也不会因为自递归把 C 栈打爆。 */
+    /* Defensive release: if the kind is invalid or nesting exceeds 128 levels, abandon the traversal
+     * outright, so that even a corrupted heap cannot blow the C stack through self-recursion. */
     jv_free_depth(v, 0);
 }
 
@@ -156,7 +156,7 @@ static void jv_free_depth(JVal *v, int depth) {
         siu_free(v->s);
     } else if (v->kind == J_ARR || v->kind == J_OBJ) {
         if (v->nitems < 0 || v->items == NULL) {
-            /* 结构已损坏：只释放自身，不再向下遍历 */
+            /* Structure is corrupt: free only itself, do not traverse deeper */
         } else {
             for (int i = 0; i < v->nitems; i++) {
                 jv_free_depth(v->items[i], depth + 1);
@@ -173,12 +173,12 @@ static void jv_free_depth(JVal *v, int depth) {
         }
     } else if (v->kind != J_NULL && v->kind != J_BOOL &&
                v->kind != J_INT && v->kind != J_FLOAT) {
-        /* 非法 kind：不触碰内部指针 */
+        /* Invalid kind: do not touch internal pointers */
     }
     siu_free(v);
 }
 
-/* ================= 解析器 ================= */
+/* ================= parser ================= */
 
 typedef struct {
     const char *text;
@@ -235,7 +235,7 @@ static int hexval(char c) {
     return -1;
 }
 
-/* 解析一个 \uXXXX，成功写 *cp 并返回 true */
+/* Parse a \uXXXX; on success write *cp and return true */
 static bool parse_hex4(P *p, uint32_t *cp) {
     uint32_t v = 0;
     for (int i = 0; i < 4; i++) {
@@ -249,7 +249,7 @@ static bool parse_hex4(P *p, uint32_t *cp) {
     return true;
 }
 
-/* 入口已消费开引号；返回 NUL 结尾字符串（malloc） */
+/* Opening quote already consumed; returns a NUL-terminated string (malloc'd) */
 static char *parse_string(P *p) {
     StrBuf sb;
     sb_init(&sb);
@@ -282,7 +282,7 @@ static char *parse_string(P *p) {
                         sb_free(&sb);
                         return NULL;
                     }
-                    /* 代理对 */
+                    /* Surrogate pair */
                     if (cp >= 0xD800 && cp <= 0xDBFF) {
                         if (peek(p) == '\\' && p->pos + 1 < p->len && p->text[p->pos + 1] == 'u') {
                             adv(p); adv(p);
@@ -349,7 +349,7 @@ static JVal *parse_number(P *p) {
         if (end && *end == '\0' && v >= INT64_MIN && v <= INT64_MAX) {
             return jv_int((int64_t)v);
         }
-        /* 超出 int64 → float */
+        /* Exceeds int64 -> float */
     }
     char *end = NULL;
     double d = strtod(tmp, &end);
@@ -374,7 +374,7 @@ static JVal *parse_array(P *p) {
     p->depth++;
     if (p->depth > p->depth_limit) {
         p->depth--;
-        return perr(p, "嵌套过深");
+        return perr(p, "Nesting too deep");
     }
     JVal *arr = jv_arr();
     if (arr == NULL) { p->depth--; return NULL; }
@@ -401,7 +401,7 @@ static JVal *parse_array(P *p) {
         else {
             jv_free(arr);
             p->depth--;
-            return perr(p, "数组缺逗号或右括号");
+            return perr(p, "Array missing comma or closing bracket");
         }
     }
     p->depth--;
@@ -413,7 +413,7 @@ static JVal *parse_object(P *p) {
     p->depth++;
     if (p->depth > p->depth_limit) {
         p->depth--;
-        return perr(p, "嵌套过深");
+        return perr(p, "Nesting too deep");
     }
     JVal *obj = jv_obj();
     if (obj == NULL) { p->depth--; return NULL; }
@@ -424,21 +424,21 @@ static JVal *parse_object(P *p) {
         if (peek(p) != '"') {
             jv_free(obj);
             p->depth--;
-            return perr(p, "对象键必须是字符串");
+            return perr(p, "Object keys must be strings");
         }
-        adv(p); /* 开引号 */
+        adv(p); /* opening quote */
         char *key = parse_string(p);
         if (key == NULL) {
             jv_free(obj);
             p->depth--;
-            return perr(p, "非法对象键");
+            return perr(p, "Invalid object key");
         }
         skip_ws(p);
         if (peek(p) != ':') {
             siu_free(key);
             jv_free(obj);
             p->depth--;
-            return perr(p, "对象缺冒号");
+            return perr(p, "Object missing colon");
         }
         adv(p);
         skip_ws(p);
@@ -464,7 +464,7 @@ static JVal *parse_object(P *p) {
         else {
             jv_free(obj);
             p->depth--;
-            return perr(p, "对象缺逗号或右花括号");
+            return perr(p, "Object missing comma or closing brace");
         }
     }
     p->depth--;
@@ -480,7 +480,7 @@ static JVal *parse_value(P *p) {
         case '"': {
             adv(p);
             char *s = parse_string(p);
-            if (s == NULL) return perr(p, "非法字符串");
+            if (s == NULL) return perr(p, "Invalid string");
             JVal *v = jv_str("");
             if (v == NULL) { siu_free(s); return NULL; }
             siu_free(v->s);
@@ -496,14 +496,14 @@ static JVal *parse_value(P *p) {
         case '5': case '6': case '7': case '8': case '9':
             return parse_number(p);
         default:
-            return perr(p, "非法 JSON 值");
+            return perr(p, "Invalid JSON value");
     }
 }
 
 JVal *json_internal_parse(const char *text, size_t len, int depth_limit,
                           char *err, size_t errcap, int *err_line, int *err_col) {
     if (text == NULL) {
-        if (err && errcap) snprintf(err, errcap, "空输入");
+        if (err && errcap) snprintf(err, errcap, "Empty input");
         return NULL;
     }
     P p;
@@ -526,12 +526,12 @@ JVal *json_internal_parse(const char *text, size_t len, int depth_limit,
     skip_ws(&p);
     if (p.pos != p.len) {
         jv_free(v);
-        return perr(&p, "JSON 末尾有多余内容");
+        return perr(&p, "Trailing content after the JSON");
     }
     return v;
 }
 
-/* ================= 序列化 ================= */
+/* ================= serialization ================= */
 
 bool json_internal_escape_into(StrBuf *sb, const char *s, size_t len) {
     if (!sb_appendc(sb, '"')) return false;
@@ -558,7 +558,7 @@ bool json_internal_escape_into(StrBuf *sb, const char *s, size_t len) {
 
 bool json_internal_number(double v, char *buf, size_t cap) {
     if (isnan(v) || isinf(v)) {
-        return false; /* 拒绝 NaN/Inf */
+        return false; /* reject NaN/Inf */
     }
     if (v == 0.0) {
         snprintf(buf, cap, "%s", signbit(v) ? "-0.0" : "0.0");

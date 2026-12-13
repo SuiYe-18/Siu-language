@@ -1,5 +1,5 @@
-/* mod_diag.c — docs/04 §19，2 个函数（doc_row 142..143）
- *   142 diag.warn(msg) -> nil   stderr: warning[SIU-W0901]: {msg}；--no-warn 时计数不打印
+/* mod_diag.c - docs/04 §19, 2 functions (doc_row 142..143)
+ *   142 diag.warn(msg) -> nil   stderr: warning[SIU-W0901]: {msg}; with --no-warn, counted but not printed
  *   143 diag.info(msg) -> nil   stderr: siu: {msg}
  */
 #include "stdlib.h"

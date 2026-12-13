@@ -1,9 +1,9 @@
-/* Siu io 模块（docs/04 §7，doc_row 81..84）
- *   81 io.write(...values) -> nil     同全局 print：空格分隔、字符串不加引号、写 stdout
- *   82 io.writeln(...values) -> nil   同全局 println：同上 + 换行
- *   83 io.read_line() -> str|nil      读 stdin 一行（去换行）；EOF 返回 nil（契约哨兵，非失败）
- *   84 io.read_all() -> str           读 stdin 全部；读失败不返回空串
- * 失败码：E0602（stdin 读取失败，消息带系统错误原文）。
+/* Siu io module (docs/04 §7, doc_row 81..84)
+ *   81 io.write(...values) -> nil     same as global print: space-separated, strings unquoted, writes to stdout
+ *   82 io.writeln(...values) -> nil   same as global println: same as above plus a newline
+ *   83 io.read_line() -> str|nil      read one line from stdin (strip newline); EOF returns nil (contract sentinel, not a failure)
+ *   84 io.read_all() -> str           read all of stdin; does not return an empty string on read failure
+ * Failure codes: E0602 (stdin read failed, message includes the raw system error).
  */
 #include "stdlib.h"
 #include "errors.h"
@@ -14,7 +14,7 @@
 #include <string.h>
 #include <errno.h>
 
-/* 与 stdlib.c 的 do_print 一致：value_to_str 负责 str() 规则（字符串不加引号） */
+/* Same as do_print in stdlib.c: value_to_str handles str() rules (strings unquoted) */
 static Status io_write_values(NativeCall *c, bool newline) {
     for (int i = 0; i < c->argc; i++) {
         char *s = value_to_str(&c->argv[i]);
@@ -48,22 +48,22 @@ static Status fn_io_read_line(NativeCall *c) {
         if (ch == EOF || ch == '\n') break;
         if (!sb_appendc(&sb, (char)(unsigned char)ch)) {
             sb_free(&sb);
-            return nat_raise(c, SIU_E9000, "内存不足");
+            return nat_raise(c, SIU_E9000, "out of memory");
         }
     }
 
     if (ch == EOF && ferror(stdin)) {
         sb_free(&sb);
-        return nat_raise(c, SIU_E0602, "读取 stdin 失败：%s", strerror(errno));
+        return nat_raise(c, SIU_E0602, "failed to read stdin: %s", strerror(errno));
     }
 
-    /* 去掉 Windows 风格行尾残留的 '\r' */
+    /* Strip a trailing '\r' left from a Windows-style line ending */
     if (sb.len > 0 && sb.data && sb.data[sb.len - 1] == '\r') {
         sb.len--;
         sb.data[sb.len] = '\0';
     }
 
-    /* EOF 且一个字节都没读到 → 契约哨兵 nil（不是失败） */
+    /* EOF and not a single byte read -> contract sentinel nil (not a failure) */
     if (ch == EOF && sb.len == 0) {
         sb_free(&sb);
         nat_return_nil(c);
@@ -72,7 +72,7 @@ static Status fn_io_read_line(NativeCall *c) {
 
     Value r = v_str(sb_cstr(&sb));
     sb_free(&sb);
-    if (r.type == V_NIL) return nat_raise(c, SIU_E9000, "内存不足");
+    if (r.type == V_NIL) return nat_raise(c, SIU_E9000, "out of memory");
     nat_return(c, r);
     return SIU_OK;
 }
@@ -87,17 +87,17 @@ static Status fn_io_read_all(NativeCall *c) {
     while ((n = fread(buf, 1, sizeof buf, stdin)) > 0) {
         if (!sb_append_len(&sb, buf, n)) {
             sb_free(&sb);
-            return nat_raise(c, SIU_E9000, "内存不足");
+            return nat_raise(c, SIU_E9000, "out of memory");
         }
     }
     if (ferror(stdin)) {
         sb_free(&sb);
-        return nat_raise(c, SIU_E0602, "读取 stdin 失败：%s", strerror(errno));
+        return nat_raise(c, SIU_E0602, "failed to read stdin: %s", strerror(errno));
     }
 
     Value r = v_str(sb_cstr(&sb));
     sb_free(&sb);
-    if (r.type == V_NIL) return nat_raise(c, SIU_E9000, "内存不足");
+    if (r.type == V_NIL) return nat_raise(c, SIU_E9000, "out of memory");
     nat_return(c, r);
     return SIU_OK;
 }

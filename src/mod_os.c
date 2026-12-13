@@ -1,11 +1,11 @@
-/* mod_os.c — docs/04 §16，5 个函数（doc_row 129..133）
- *   129 os.exit(n)      -> never   n 必须 int 0..255；vm_signal_exit 后返回 SIU_ERR
+/* mod_os.c - docs/04 §16, 5 functions (doc_row 129..133)
+ *   129 os.exit(n)      -> never   n must be an int in 0..255; returns SIU_ERR after vm_signal_exit
  *   130 os.pid()        -> int     GetCurrentProcessId
  *   131 os.platform()   -> str     "windows"
  *   132 os.arch()       -> str     "x86_64"/"arm64"/...
- *   133 os.run(cmd)     -> map     cmd /c + CreateProcessW + CreatePipe；永不抛错（除类型）
- * 失败码：E0515（参数类型/取值非法）。
- * os.run 返回 {ok:bool, code:int, stdout:str, stderr:str}；启动失败额外带 error:str。
+ *   133 os.run(cmd)     -> map     cmd /c + CreateProcessW + CreatePipe; never throws (except on types)
+ * Failure codes: E0515 (argument type or value is invalid).
+ * os.run returns {ok:bool, code:int, stdout:str, stderr:str}; a spawn failure adds error:str.
  */
 #include "stdlib.h"
 #include "errors.h"
@@ -31,11 +31,11 @@ static Status fn_os_exit(NativeCall *c) {
     if (nat_get_int(c, 0, &n) != SIU_OK) return SIU_ERR;
     if (n < 0 || n > 255) {
         return nat_raise(c, SIU_E0515,
-                         "os.exit 的退出码必须在 0..255 之间，实际是 %lld",
+                         "the exit code of os.exit must be in 0..255, got %lld",
                          (long long)n);
     }
     vm_signal_exit(c->vm, (int)n);
-    /* 返回 SIU_ERR 让 VM 立即停止；VM 不会把它当作诊断打印 */
+    /* Return SIU_ERR so the VM stops immediately; the VM never prints it as a diagnostic */
     return SIU_ERR;
 }
 
@@ -78,7 +78,7 @@ static Status fn_os_arch(NativeCall *c) {
 }
 
 /* ========================================================================
- * os.run：cmd /c + CreateProcessW + CreatePipe，捕获 stdout/stderr/退出码
+ * os.run: cmd /c + CreateProcessW + CreatePipe, capturing stdout, stderr and the exit code
  * ======================================================================== */
 #ifdef _WIN32
 typedef struct {
@@ -118,7 +118,7 @@ static void reader_free(PipeReader *r) {
     r->data = NULL; r->len = r->cap = 0;
 }
 
-/* 把多字节 UTF-8 串转 wide；调用方 free */
+/* Convert a multibyte UTF-8 string to wide characters; the caller free's it */
 static wchar_t *utf8_to_wide(const char *s) {
     int n = MultiByteToWideChar(CP_UTF8, 0, s, -1, NULL, 0);
     if (n <= 0) return NULL;
@@ -134,20 +134,20 @@ static Status fn_os_run(NativeCall *c) {
     if (nat_get_str(c, 0, &cmd) != SIU_OK) return SIU_ERR;
 
     Map *m = map_new();
-    if (!m) return nat_raise(c, SIU_E9000, "分配 map 失败");
+    if (!m) return nat_raise(c, SIU_E9000, "failed to allocate the map");
 
-    /* 构造命令行：cmd /c <user> */
+    /* Build the command line: cmd /c <user> */
     wchar_t *wcmd = utf8_to_wide(cmd->data);
     if (!wcmd) {
         map_release(m);
-        return nat_raise(c, SIU_E9000, "命令行转宽字符失败");
+        return nat_raise(c, SIU_E9000, "failed to convert the command line to wide characters");
     }
     size_t prefix_len = wcslen(L"cmd /c ") + wcslen(wcmd) + 1;
     wchar_t *cmdline = (wchar_t *)malloc(sizeof(wchar_t) * prefix_len);
     if (!cmdline) {
         free(wcmd);
         map_release(m);
-        return nat_raise(c, SIU_E9000, "分配缓冲区失败");
+        return nat_raise(c, SIU_E9000, "failed to allocate the buffer");
     }
     wcscpy(cmdline, L"cmd /c ");
     wcscat(cmdline, wcmd);
@@ -173,13 +173,13 @@ static Status fn_os_run(NativeCall *c) {
         map_set(m, "stdout", v_str(""));
         map_set(m, "stderr", v_str(""));
         char ebuf[128];
-        snprintf(ebuf, sizeof ebuf, "CreatePipe 失败：GetLastError=%lu",
+        snprintf(ebuf, sizeof ebuf, "CreatePipe failed: GetLastError=%lu",
                  (unsigned long)GetLastError());
         map_set(m, "error", v_str(ebuf));
         nat_return(c, v_map(m));
         return SIU_OK;
     }
-    /* 父进程读端不可继承 */
+    /* The parent's read end must not be inheritable */
     SetHandleInformation(out_read, HANDLE_FLAG_INHERIT, 0);
     SetHandleInformation(err_read, HANDLE_FLAG_INHERIT, 0);
 
@@ -197,7 +197,7 @@ static Status fn_os_run(NativeCall *c) {
                                   0, NULL, NULL, &si, &pi);
     free(cmdline);
 
-    /* 父进程立即关闭写端，让子进程退出后读端能 EOF */
+    /* The parent closes the write end immediately so the read end sees EOF once the child exits */
     CloseHandle(out_write); out_write = NULL;
     CloseHandle(err_write); err_write = NULL;
 
@@ -210,14 +210,14 @@ static Status fn_os_run(NativeCall *c) {
         map_set(m, "stdout", v_str(""));
         map_set(m, "stderr", v_str(""));
         char ebuf[160];
-        snprintf(ebuf, sizeof ebuf, "CreateProcess 失败：GetLastError=%lu",
+        snprintf(ebuf, sizeof ebuf, "CreateProcess failed: GetLastError=%lu",
                  (unsigned long)le);
         map_set(m, "error", v_str(ebuf));
         nat_return(c, v_map(m));
         return SIU_OK;
     }
 
-    /* 两个读线程避免死锁（子进程塞满 stderr 管道时不能阻塞在 stdout） */
+    /* Two reader threads avoid a deadlock (we must not block on stdout while the child fills the stderr pipe) */
     PipeReader ro, re;
     reader_init(&ro); ro.pipe = out_read;
     reader_init(&re); re.pipe = err_read;
@@ -238,7 +238,7 @@ static Status fn_os_run(NativeCall *c) {
     CloseHandle(pi.hProcess);
     CloseHandle(pi.hThread);
 
-    /* 把捕获到的字节包成 Str（UTF-8 原样；字节序列由子进程决定） */
+    /* Box the captured bytes as a Str (raw UTF-8; the byte sequence is whatever the child produced) */
     Str *sout = str_new(ro.data ? ro.data : "", ro.len);
     Str *serr = str_new(re.data ? re.data : "", re.len);
     reader_free(&ro);
@@ -247,10 +247,10 @@ static Status fn_os_run(NativeCall *c) {
         if (sout) free(sout);
         if (serr) free(serr);
         map_release(m);
-        return nat_raise(c, SIU_E9000, "构造字符串失败");
+        return nat_raise(c, SIU_E9000, "failed to build the string");
     }
 
-    /* docs 语义：失败靠 ok/code 显式表达，ok = (code == 0)；子进程非零退出也算跑完 */
+    /* docs semantics: failure is expressed explicitly through ok/code, ok = (code == 0); a nonzero child exit still counts as a completed run */
     map_set(m, "ok", v_bool(exit_code == 0));
     map_set(m, "code", v_int((int64_t)exit_code));
     map_set(m, "stdout", v_str_owned(sout));
@@ -258,7 +258,7 @@ static Status fn_os_run(NativeCall *c) {
     nat_return(c, v_map(m));
     return SIU_OK;
 }
-#else /* !_WIN32 — POSIX 实现：走 plat_run_capture */
+#else /* !_WIN32 - POSIX implementation: goes through plat_run_capture */
 
 static Status fn_os_run(NativeCall *c) {
     if (nat_check_arity(c, 1, 1) != SIU_OK) return SIU_ERR;
@@ -266,14 +266,14 @@ static Status fn_os_run(NativeCall *c) {
     if (nat_get_str(c, 0, &cmd) != SIU_OK) return SIU_ERR;
 
     Map *m = map_new();
-    if (!m) return nat_raise(c, SIU_E9000, "分配 map 失败");
+    if (!m) return nat_raise(c, SIU_E9000, "failed to allocate the map");
 
     char *so = NULL, *se = NULL, *serr = NULL;
     int64_t code = -1;
     int rc = plat_run_capture(cmd->data, &so, &se, &code, &serr);
     if (rc != 0) {
         map_release(m);
-        return nat_raise(c, SIU_E9000, "分配 map 失败");
+        return nat_raise(c, SIU_E9000, "failed to allocate the map");
     }
 
     Str *sout = str_new(so ? so : "", so ? strlen(so) : 0);
@@ -285,7 +285,7 @@ static Status fn_os_run(NativeCall *c) {
         if (serr_s) free(serr_s);
         if (serr) siu_free(serr);
         map_release(m);
-        return nat_raise(c, SIU_E9000, "构造字符串失败");
+        return nat_raise(c, SIU_E9000, "failed to build the string");
     }
 
     map_set(m, "ok", v_bool(code == 0));

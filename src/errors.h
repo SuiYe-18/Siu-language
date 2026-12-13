@@ -1,5 +1,6 @@
-/* Siu 错误码目录（单一事实来源，docs/03 §3）
- * errors.c 持有全部结构化记录；本头文件只暴露查询接口与码常量。
+/* Siu error code catalog (single source of truth, docs/03 section 3)
+ * errors.c holds all structured records; this header only exposes the query
+ * interface and code constants.
  */
 #ifndef SIU_ERRORS_H
 #define SIU_ERRORS_H
@@ -9,8 +10,8 @@
 typedef struct ErrorInfo {
     const char *code;              /* "SIU-E0501" */
     const char *phase;             /* "lex"/"parse"/... */
-    const char *title;             /* 中文标题，如 "运算符类型不匹配" */
-    const char *message_template;  /* 消息模板 */
+    const char *title;             /* short title, e.g. "operator type mismatch" */
+    const char *message_template;  /* message template */
     const char *const *causes;
     int         ncauses;
     const char *const *fixes;
@@ -24,7 +25,7 @@ const ErrorInfo *errors_lookup(const char *code);
 size_t           errors_count(void);
 const ErrorInfo *errors_at(size_t index);
 
-/* 码常量：实现里一律用宏，杜绝手写字符串拼错 */
+/* Code constants: the implementation always uses these macros to avoid typos in hand-written strings */
 #define SIU_E0101 "SIU-E0101"
 #define SIU_E0102 "SIU-E0102"
 #define SIU_E0103 "SIU-E0103"

@@ -1,14 +1,14 @@
-/* mod_str.c — str 模块（docs/04 §4，doc_row 33..50，共 18 个函数；另 doc_row 145/146 = ord/chr）。
+/* mod_str.c - str module (docs/04 §4, doc_row 33..50, 18 functions; also doc_row 145/146 = ord/chr).
  *
- * 函数清单：
+ * Function list:
  *   33 upper   34 lower    35 trim     36 split    37 join
  *   38 replace 39 find     40 rfind    41 starts_with 42 ends_with
  *   43 contains 44 substring 45 chars  46 lines    47 repeat
  *   48 pad_start 49 pad_end 50 parse_int
  *  145 ord(s, i?) -> int   146 chr(n) -> str
- * 约定：长度/索引按 Unicode 码点；upper/lower 在 Windows 走 LCMapStringW
- * （UTF-8→UTF-16→映射→UTF-8），非 Windows 用 ASCII 兜底。
- * 失败出口：类型/取值非法 → E0515；parse_int 溢出 → E0511。
+ * Conventions: lengths/indexes are Unicode code points; upper/lower use LCMapStringW on Windows
+ * (UTF-8 -> UTF-16 -> map -> UTF-8), with an ASCII fallback off Windows.
+ * Failure exits: invalid type/value -> E0515; parse_int overflow -> E0511.
  */
 #include "stdlib.h"
 #include "errors.h"
@@ -28,29 +28,29 @@
 #endif
 
 /* ------------------------------------------------------------------ */
-/* 通用小工具                                                          */
+/* General helpers                                                          */
 /* ------------------------------------------------------------------ */
 
-/* 把一段字节包成 Str 并作为返回值；失败 → E9000 */
+/* Wrap a byte range into a Str and return it; failure -> E9000 */
 static Status return_bytes(NativeCall *c, const char *data, size_t n) {
     Str *s = str_new(data, n);
-    if (!s) return nat_raise(c, SIU_E9000, "分配字符串失败");
+    if (!s) return nat_raise(c, SIU_E9000, "Failed to allocate string");
     nat_return(c, v_str_owned(s));
     return SIU_OK;
 }
 
-/* 把 StrBuf 内容作为返回值；oom → E9000 */
+/* Return the StrBuf content; oom -> E9000 */
 static Status sb_return(NativeCall *c, StrBuf *sb) {
     if (sb->oom) {
         sb_free(sb);
-        return nat_raise(c, SIU_E9000, "内存不足");
+        return nat_raise(c, SIU_E9000, "Out of memory");
     }
     Status st = return_bytes(c, sb->data, sb->len);
     sb_free(sb);
     return st;
 }
 
-/* 字节级子串查找；无匹配返回 (size_t)-1 */
+/* Byte-level substring search; returns (size_t)-1 on no match */
 static size_t find_bytes(const char *hay, size_t hlen, const char *needle, size_t nlen) {
     if (nlen == 0) return 0;
     if (nlen > hlen) return (size_t)-1;
@@ -60,7 +60,7 @@ static size_t find_bytes(const char *hay, size_t hlen, const char *needle, size_
     return (size_t)-1;
 }
 
-/* Unicode White_Space（docs/04 §1.5 与 trim 要求） */
+/* Unicode White_Space (docs/04 §1.5 and trim requirements) */
 static bool cp_is_ws(uint32_t cp) {
     if (cp >= 0x0009 && cp <= 0x000D) return true; /* \t..\r */
     if (cp == 0x0020 || cp == 0x0085 || cp == 0x00A0) return true;
@@ -71,18 +71,18 @@ static bool cp_is_ws(uint32_t cp) {
     return false;
 }
 
-/* 向列表追加一段字节构成的字符串；失败 → E9000 并释放 out */
+/* Append a string built from a byte range to the list; failure -> E9000 and release out */
 static Status push_bytes(NativeCall *c, List *out, const char *data, size_t n) {
     Str *s = str_new(data, n);
     if (!s) {
         list_release(out);
-        return nat_raise(c, SIU_E9000, "分配字符串失败");
+        return nat_raise(c, SIU_E9000, "Failed to allocate string");
     }
     Value v = v_str_owned(s);
     if (!list_push(out, v)) {
         value_release(v);
         list_release(out);
-        return nat_raise(c, SIU_E9000, "列表扩容失败");
+        return nat_raise(c, SIU_E9000, "Failed to grow the list");
     }
     return SIU_OK;
 }
@@ -126,7 +126,7 @@ static Str *unicode_case_map(const Str *in, bool to_upper) {
         uint32_t cp;
         size_t next;
         if (!utf8_decode_at(in->data, in->len_bytes, at, &cp, &next)) {
-            sb_appendc(&sb, in->data[at]); /* 非法字节原样（Siu 串均合法） */
+            sb_appendc(&sb, in->data[at]); /* invalid bytes copied as-is (Siu strings are all valid) */
             at++;
             continue;
         }
@@ -153,7 +153,7 @@ static Status fn_upper(NativeCall *c) {
     Str *s;
     if (nat_get_str(c, 0, &s) != SIU_OK) return SIU_ERR;
     Str *r = unicode_case_map(s, true);
-    if (!r) return nat_raise(c, SIU_E9000, "分配字符串失败");
+    if (!r) return nat_raise(c, SIU_E9000, "Failed to allocate string");
     nat_return(c, v_str_owned(r));
     return SIU_OK;
 }
@@ -162,7 +162,7 @@ static Status fn_lower(NativeCall *c) {
     Str *s;
     if (nat_get_str(c, 0, &s) != SIU_OK) return SIU_ERR;
     Str *r = unicode_case_map(s, false);
-    if (!r) return nat_raise(c, SIU_E9000, "分配字符串失败");
+    if (!r) return nat_raise(c, SIU_E9000, "Failed to allocate string");
     nat_return(c, v_str_owned(r));
     return SIU_OK;
 }
@@ -202,10 +202,10 @@ static Status fn_split(NativeCall *c) {
     if (nat_get_str(c, 1, &sep) != SIU_OK) return SIU_ERR;
     if (sep->len_bytes == 0) {
         return nat_raise(c, SIU_E0515,
-                         "str.split 的分隔符不能为空串（请改用 str.chars）");
+                         "str.split separator must not be an empty string (use str.chars instead)");
     }
     List *out = list_new();
-    if (!out) return nat_raise(c, SIU_E9000, "分配列表失败");
+    if (!out) return nat_raise(c, SIU_E9000, "Failed to allocate list");
 
     size_t start = 0;
     for (;;) {
@@ -239,7 +239,7 @@ static Status fn_join(NativeCall *c) {
         if (e->type != V_STR) {
             sb_free(&sb);
             return nat_raise(c, SIU_E0515,
-                             "str.join 的第 %d 个元素必须是 str，实际是 %s",
+                             "str.join: element %d must be str; actual %s",
                              (int)i + 1, vtype_name(e->type));
         }
         if (i > 0) sb_append(&sb, sep->data);
@@ -249,7 +249,7 @@ static Status fn_join(NativeCall *c) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 38 replace(s, old, new) -> str（全部替换）                          */
+/* 38 replace(s, old, new) -> str (replace all)                          */
 /* ------------------------------------------------------------------ */
 static Status fn_replace(NativeCall *c) {
     if (nat_check_arity(c, 3, 3) != SIU_OK) return SIU_ERR;
@@ -258,7 +258,7 @@ static Status fn_replace(NativeCall *c) {
     if (nat_get_str(c, 1, &old) != SIU_OK) return SIU_ERR;
     if (nat_get_str(c, 2, &nw) != SIU_OK) return SIU_ERR;
     if (old->len_bytes == 0) {
-        return nat_raise(c, SIU_E0515, "str.replace 的 old 不能为空串");
+        return nat_raise(c, SIU_E0515, "str.replace old must not be an empty string");
     }
     StrBuf sb;
     sb_init(&sb);
@@ -276,7 +276,7 @@ static Status fn_replace(NativeCall *c) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 39 find / 40 rfind -> int（无匹配 -1）                              */
+/* 39 find / 40 rfind -> int (-1 on no match)                              */
 /* ------------------------------------------------------------------ */
 static int cp_find(Str *s, Str *sub, bool reverse) {
     if (sub->len_bytes == 0) return 0;
@@ -387,7 +387,7 @@ static Status fn_chars(NativeCall *c) {
     Str *s;
     if (nat_get_str(c, 0, &s) != SIU_OK) return SIU_ERR;
     List *out = list_new();
-    if (!out) return nat_raise(c, SIU_E9000, "分配列表失败");
+    if (!out) return nat_raise(c, SIU_E9000, "Failed to allocate list");
     size_t at = 0;
     while (at < s->len_bytes) {
         uint32_t cp;
@@ -411,7 +411,7 @@ static Status fn_lines(NativeCall *c) {
     Str *s;
     if (nat_get_str(c, 0, &s) != SIU_OK) return SIU_ERR;
     List *out = list_new();
-    if (!out) return nat_raise(c, SIU_E9000, "分配列表失败");
+    if (!out) return nat_raise(c, SIU_E9000, "Failed to allocate list");
 
     size_t start = 0;
     size_t len = s->len_bytes;
@@ -420,7 +420,7 @@ static Status fn_lines(NativeCall *c) {
         size_t seg_end = i;
         if (seg_end > start && s->data[seg_end - 1] == '\r') seg_end--;
         if (i == len && seg_end == start && start > 0 && s->data[i - 1] == '\n') {
-            break; /* 末尾换行不产生空行 */
+            break; /* a trailing newline does not produce an empty line */
         }
         Status st = push_bytes(c, out, s->data + start, seg_end - start);
         if (st != SIU_OK) return st;
@@ -440,7 +440,7 @@ static Status fn_repeat(NativeCall *c) {
     if (nat_get_str(c, 0, &s) != SIU_OK) return SIU_ERR;
     if (nat_get_int(c, 1, &n) != SIU_OK) return SIU_ERR;
     if (n < 0) {
-        return nat_raise(c, SIU_E0515, "str.repeat 的次数不能为负，实际是 %lld",
+        return nat_raise(c, SIU_E0515, "str.repeat count must not be negative; actual %lld",
                          (long long)n);
     }
     StrBuf sb;
@@ -465,13 +465,13 @@ static Status do_pad(NativeCall *c, bool at_start) {
     size_t pad_cp = pad ? pad->len_cp : 1;
     if (pad_cp != 1) {
         return nat_raise(c, SIU_E0515,
-                         "str.%s 的 pad 必须是单个码点，实际是 %d 个",
+                         "str.%s pad must be a single code point; actual %d",
                          at_start ? "pad_start" : "pad_end", (int)pad_cp);
     }
     size_t pad_len = pad ? pad->len_bytes : 1;
 
     if (width <= (int64_t)s->len_cp) {
-        nat_return(c, *nat_arg(c, 0)); /* 原样返回，转移 argv 引用 */
+        nat_return(c, *nat_arg(c, 0)); /* return as-is, transferring the argv reference */
         return SIU_OK;
     }
     int64_t extra = width - (int64_t)s->len_cp;
@@ -505,31 +505,31 @@ static Status fn_parse_int(NativeCall *c) {
 
     const char *p = s->data;
     while (isspace((unsigned char)*p)) p++;
-    const char *num = p;            /* 符号位也交给 strtoll，不能跳过 */
+    const char *num = p;            /* let strtoll handle the sign as well; do not skip it */
     if (*p == '+' || *p == '-') p++;
     if (!isdigit((unsigned char)*p)) {
-        return nat_raise(c, SIU_E0515, "str.parse_int 无法解析 “%s”", s->data);
+        return nat_raise(c, SIU_E0515, "str.parse_int cannot parse \"%s\"", s->data);
     }
     errno = 0;
     char *end = NULL;
     long long r = strtoll(num, &end, 10);
     if (errno == ERANGE) {
-        return nat_raise(c, SIU_E0511, "str.parse_int 溢出：“%s” 超出 int64 范围",
+        return nat_raise(c, SIU_E0511, "str.parse_int overflow: \"%s\" is out of int64 range",
                          s->data);
     }
     if (end == p) {
-        return nat_raise(c, SIU_E0515, "str.parse_int 无法解析 “%s”", s->data);
+        return nat_raise(c, SIU_E0515, "str.parse_int cannot parse \"%s\"", s->data);
     }
     while (isspace((unsigned char)*end)) end++;
     if (*end != '\0') {
-        return nat_raise(c, SIU_E0515, "str.parse_int 无法解析 “%s”", s->data);
+        return nat_raise(c, SIU_E0515, "str.parse_int cannot parse \"%s\"", s->data);
     }
     nat_return(c, v_int((int64_t)r));
     return SIU_OK;
 }
 
 /* ------------------------------------------------------------------ */
-/* 145 ord(s, i?) -> int（按 Unicode 码点，0 基；i 缺省 0）            */
+/* 145 ord(s, i?) -> int (by Unicode code point, 0-based; i defaults to 0)            */
 /* ------------------------------------------------------------------ */
 static Status fn_ord(NativeCall *c) {
     if (nat_check_arity(c, 1, 2) != SIU_OK) return SIU_ERR;
@@ -541,20 +541,20 @@ static Status fn_ord(NativeCall *c) {
     size_t len = s->len_cp;
     if (i < 0 || (size_t)i >= len) {
         return nat_raise(c, SIU_E0503,
-                         "str.ord：索引 %lld 超出范围（长度 %d，有效 0..%d）",
+                         "str.ord: index %lld is out of range (length %d, valid 0..%d)",
                          (long long)i, (int)len, (int)(len == 0 ? 0 : len - 1));
     }
     size_t byte_off = utf8_byte_of_cp(s->data, s->len_bytes, (size_t)i);
     if (byte_off == (size_t)-1) {
         return nat_raise(c, SIU_E0503,
-                         "str.ord：索引 %lld 超出范围（长度 %d，有效 0..%d）",
+                         "str.ord: index %lld is out of range (length %d, valid 0..%d)",
                          (long long)i, (int)len, (int)(len == 0 ? 0 : len - 1));
     }
     uint32_t cp = 0;
     size_t next = 0;
     if (!utf8_decode_at(s->data, s->len_bytes, byte_off, &cp, &next)) {
         return nat_raise(c, SIU_E0503,
-                         "str.ord：索引 %lld 超出范围（长度 %d，有效 0..%d）",
+                         "str.ord: index %lld is out of range (length %d, valid 0..%d)",
                          (long long)i, (int)len, (int)(len == 0 ? 0 : len - 1));
     }
     nat_return(c, v_int((int64_t)cp));
@@ -562,40 +562,40 @@ static Status fn_ord(NativeCall *c) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 146 chr(n) -> str（合法 Unicode 码点 → 单码点 UTF-8 串）             */
+/* 146 chr(n) -> str (valid Unicode code point -> single-code-point UTF-8 string)             */
 /* ------------------------------------------------------------------ */
 static Status fn_chr(NativeCall *c) {
     if (nat_check_arity(c, 1, 1) != SIU_OK) return SIU_ERR;
     const Value *v = &c->argv[0];
     if (v->type != V_INT) {
-        /* 按 docs/04 row 146：非 int 也归 E0314（与 E0515 区分开） */
+        /* Per docs/04 row 146: non-int also maps to E0314 (kept separate from E0515) */
         return nat_raise(c, SIU_E0314,
-                         "码点必须是 0..0x10FFFF 的 int（实际是 %s）",
+                         "Code point must be an int in 0..0x10FFFF; actual %s",
                          vtype_name(v->type));
     }
     int64_t n = v->as.i;
     if (n < 0 || n > 0x10FFFF) {
         return nat_raise(c, SIU_E0314,
-                         "码点必须是 0..0x10FFFF（实际 = %lld）", (long long)n);
+                         "Code point must be in 0..0x10FFFF; actual = %lld", (long long)n);
     }
     uint32_t cp = (uint32_t)n;
     if (cp >= 0xD800 && cp <= 0xDFFF) {
         return nat_raise(c, SIU_E0314,
-                         "码点 %lld 落在 Unicode 代理区（0xD800..0xDFFF），不是合法字符",
+                         "Code point %lld falls in the Unicode surrogate range (0xD800..0xDFFF), not a valid character",
                          (long long)n);
     }
-    /* 用既有 UTF-8 编码助手构造单码点字符串 */
+    /* Build the single-code-point string with the existing UTF-8 encoding helper */
     char enc[5];
     size_t w = utf8_write_cp(enc, cp);
     if (w == 0) {
         return nat_raise(c, SIU_E0314,
-                         "码点必须是 0..0x10FFFF（实际 = %lld）", (long long)n);
+                         "Code point must be in 0..0x10FFFF; actual = %lld", (long long)n);
     }
     return return_bytes(c, enc, w);
 }
 
 /* ------------------------------------------------------------------ */
-/* 注册表                                                               */
+/* Registry                                                               */
 /* ------------------------------------------------------------------ */
 static const NativeEntry entries[] = {
     {"str", "upper",       fn_upper,       1, 1, false, "upper(s) -> str",                 "str",        "raise:SIU-E0515", false, 33},

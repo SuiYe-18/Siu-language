@@ -74,7 +74,7 @@ A milestone is done when all of the following hold, measured, not asserted:
 
 Plan only. Not started. The current backend, the current import table, and the current documentation are consistent with each other, and that has to stay true while this sits on the shelf.
 
-Baseline measured on the 0.1.0 test build:
+Baseline measured on the 0.2.0 test build:
 
 | Artifact | Size | `.text` | Imports |
 | --- | --- | --- | --- |

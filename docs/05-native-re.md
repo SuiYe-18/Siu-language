@@ -1,86 +1,86 @@
-# Native 后端正则（re）说明
+# Native Backend Regular Expressions (re) Specification
 
-> **状态：未实现。本页是设计规格，不是当前行为。**
+> **Status: not implemented. This page is a design spec, not current behavior.**
 >
-> 截止 2026-12-05，`--emit=native` 的 `re` 四个函数实况：
-> `match` / `find_all` / `replace` 报 `E0405`；`test` 只支持字面量、`.`、`^`、`$` 与串联，
-> 其余构造报 `E0515` 并 `exit 70`。
-> 曾有一份 `src/nativegen_re.c`（374,185B）试图实现本页规格，但从未进入编译清单、
-> 自身也无法编译，已于 2026-12-05 删除。
+> As of 2026-12-05, the current state of the four `re` functions in `--emit=native`:
+> `match` / `find_all` / `replace` report `E0405`; `test` supports only literals, `.`, `^`, `$`, and concatenation;
+> all other constructs report `E0515` and `exit 70`.
+> An earlier `src/nativegen_re.c` (374,185 B) attempted to implement the spec on this page, but it never entered the build list and
+> could not compile on its own; it was deleted on 2026-12-05.
 >
-> 适用范围：`--emit=native`（手写 x86-64 PE 后端）的 `re` 模块。解释器（VM/字节码）口径以标准库 `mod_re.c` 为准；本页记录**目标**口径、错误码与已知差异。
-> 署名：`SuiYe_TR`。
+> Scope: the `re` module of `--emit=native` (hand-written x86-64 PE backend). The interpreter (VM/bytecode) behavior follows the standard library `mod_re.c`; this page records the **target** behavior, error codes, and known differences.
+> Author: `SuiYe_TR`.
 
-## 1. 四个函数
+## 1. The Four Functions
 
-| 函数 | 签名 | 语义 |
+| Function | Signature | Semantics |
 |---|---|---|
-| `re.test(pattern, text)` | `(str, str) -> bool` | 文本中存在命中即 `true`，否则 `false`。 |
-| `re.match(pattern, text)` | `(str, str) -> map|nil` | 首个命中；未命中 `nil`。命中 map：`text` 原始子串、`start`/`end` 为**码点半开区间**、`groups` 为各组子串（未参与组为 `nil`）。 |
-| `re.find_all(pattern, text)` | `(str, str) -> list[map]` | 全部命中（含零宽命中），每项结构同 `re.match`。 |
-| `re.replace(pattern, text, repl)` | `(str, str, str) -> str` | 替换全部命中；`repl` 仅展开 `\1..\9`，`$1` 为字面量，`\0` 不特殊，反斜杠后非数字原样保留；未参与组展开为空串。 |
+| `re.test(pattern, text)` | `(str, str) -> bool` | `true` if the text contains a match, otherwise `false`. |
+| `re.match(pattern, text)` | `(str, str) -> map|nil` | First match; `nil` on miss. On match, the map holds the `text` raw substring, `start`/`end` as a **half-open code-point range**, and `groups` as each group's substring (`nil` for groups that did not participate). |
+| `re.find_all(pattern, text)` | `(str, str) -> list[map]` | All matches (including zero-width); each item has the same structure as `re.match`. |
+| `re.replace(pattern, text, repl)` | `(str, str, str) -> str` | Replace all matches; `repl` expands only `\1..\9`, `$1` is a literal, `\0` has no special meaning, a non-digit after a backslash is kept as-is; a non-participating group expands to an empty string. |
 
-位置一律为**码点下标**，不是字节偏移；`.` 匹配任意非 `\n` 码点（含单码点 emoji）。
+Positions are always **code-point indices**, not byte offsets; `.` matches any code point other than `\n` (including single-code-point emoji).
 
-## 2. 支持的语法全集（目标口径）
+## 2. Full Supported Grammar (Target Behavior)
 
-| 类别 | 语法 |
+| Category | Syntax |
 |---|---|
-| 字面 | UTF-8 码点；转义字面 `\. \* \[ \n \t \r` 等 |
-| 原子 | `.`、`^`、`$`、`[abc]`、`[^abc]`、`[a-z]`、`\d \D \w \W \s \S` |
-| 量词 | `*`、`+`、`?`、`{m}`、`{m,n}`、`{m,}` |
-| 组合 | `|`、`()` 捕获分组（≤9 组）、串联 |
-| 其他 | 后向引用 `\1..\9` |
+| Literal | UTF-8 code point; escaped literals such as `\. \* \[ \n \t \r` |
+| Atom | `.`, `^`, `$`, `[abc]`, `[^abc]`, `[a-z]`, `\d \D \w \W \s \S` |
+| Quantifier | `*`, `+`, `?`, `{m}`, `{m,n}`, `{m,}` |
+| Composition | `|`, `()` capture groups (up to 9), concatenation |
+| Other | Backreferences `\1..\9` |
 
-### 2.1 指令契约（pattern → prog）
+### 2.1 Instruction Contract (pattern -> prog)
 
-指令定长 16 字节小端：`{op:u32, a:u32, b:u32, pad:u32}`。
+Instructions are fixed 16 bytes, little-endian: `{op:u32, a:u32, b:u32, pad:u32}`.
 
-| op | 名称 | `a` | `b` | 说明 |
+| op | Name | `a` | `b` | Description |
 |---:|---|---|---|---|
-| 0 | `CHAR` | 码点 | 0 | 匹配一个码点 |
-| 1 | `ANY` | 0 | 0 | 匹配任意非 `\n` 码点 |
-| 2 | `CLASS` | 类下标 | 0 | 匹配字符类 |
-| 3 | `BOL` | 0 | 0 | 行首断言 `sp==0` |
-| 4 | `EOL` | 0 | 0 | 行尾断言 `sp==ncp` |
-| 5 | `SAVE` | 槽位 | 0 | 记录当前 `sp` 到槽位 |
-| 6 | `BACKREF` | 组号 | 0 | 匹配已捕获分组文本 |
-| 7 | `SPLIT` | 左目标 | 右目标 | 先压右目标，再走左目标 |
-| 8 | `JMP` | 目标 | 0 | 无条件跳转 |
-| 9 | `MATCH` | 0 | 0 | 匹配成功 |
+| 0 | `CHAR` | code point | 0 | match one code point |
+| 1 | `ANY` | 0 | 0 | match any code point other than `\n` |
+| 2 | `CLASS` | class index | 0 | match a character class |
+| 3 | `BOL` | 0 | 0 | line-start assertion `sp==0` |
+| 4 | `EOL` | 0 | 0 | line-end assertion `sp==ncp` |
+| 5 | `SAVE` | slot | 0 | record current `sp` into slot |
+| 6 | `BACKREF` | group number | 0 | match captured group text |
+| 7 | `SPLIT` | left target | right target | push right target first, then take left |
+| 8 | `JMP` | target | 0 | unconditional jump |
+| 9 | `MATCH` | 0 | 0 | match succeeded |
 
-- prog 末条必为 `MATCH`。
-- 组 `g`（1..9）起点槽 `2g`、终点槽 `2g+1`；槽位数组 20 个 i32，初值 `-1`；槽 0/1 记录整体匹配区间。
-- 量词形态：`*`/`+` = `SPLIT + 体 + JMP 回环`；有界 `?`/`{m,n}` 只插 `SPLIT` 跳过，**不带回环 JMP**。
-- `SPLIT` 方向：先压右目标 `b`、再走左目标 `a`；回溯 POP 回到右目标。
+- The last instruction of prog must be `MATCH`.
+- For group `g` (1..9), start slot `2g`, end slot `2g+1`; the slot array holds 20 i32 values, initialized to `-1`; slots 0/1 record the overall match range.
+- Quantifier forms: `*`/`+` = `SPLIT + body + loop-back JMP`; bounded `?`/`{m,n}` only insert a skipping `SPLIT`, **with no loop-back JMP**.
+- `SPLIT` direction: push right target `b` first, then take left target `a`; backtracking POP returns to the right target.
 
-## 3. 错误码与退出码
+## 3. Error Codes and Exit Codes
 
-> **口径更正（2026-12-01，覆盖本节下表旧约定）**：与解释器 VM 逐字节对齐——非法/不支持的 pattern 在**运行期**报错，退出码 **70**，错误码与文案与 VM 完全一致。**不再使用 `SIU-E0521`、不再使用退出码 71、不做编译期拒绝。** 下表旧的“有意偏离”列作废，仅留作历史记录。
+> **Correction (2026-12-01, supersedes the old convention in the table below this section)**: byte-for-byte aligned with the interpreter VM; an invalid / unsupported pattern errors at **runtime** with exit code **70**, and the error code and message are exactly the same as in the VM. **`SIU-E0521` is no longer used, exit code 71 is no longer used, and no compile-time rejection is performed.** The old "intentional deviation" column in the table below is obsolete and kept for historical reference only.
 
-| 阶段 | 错误码 | 退出码 | 触发条件 |
+| Stage | Error code | Exit code | Trigger condition |
 |---|---|---:|---|
-| 运行期（pattern 非法/不支持） | `SIU-E0515`（原文案） | **70** | 构造本身非法：`\p \P \b \B`、尾反斜杠、量词无对象、`{m,n}` 缺下界 / 下界>1000 / 下界>上界、后向引用指向不存在分组、分组缺 `)`、字符类缺 `]` 等。 |
+| Runtime (invalid / unsupported pattern) | `SIU-E0515` (original message) | **70** | The construct itself is invalid: `\p \P \b \B`, trailing backslash, quantifier with no object, `{m,n}` missing lower bound / lower bound > 1000 / lower bound > upper bound, backreference to a nonexistent group, missing `)` in a group, missing `]` in a character class, and so on. |
 
-### 3.1 ~~与解释器（VM）的退出码差异（有意偏离）~~ —— 已作废
+### 3.1 ~~Exit-code differences from the interpreter (VM) (intentional deviation)~~ - Obsolete
 
-旧表曾规定原生后端把运行期 re 失败单列 `E0521/71`。该偏离已被上述口径更正取消：native 与 VM 同为 `SIU-E0515`、退出 **70**。
+The old table specified that the native backend reported runtime re failures as a separate `E0521/71`. That deviation has been cancelled by the correction above: both native and VM use `SIU-E0515` and exit **70**.
 
-## 4. 已知语义怪癖（照抄真值，不“修正”）
+## 4. Known Semantic Quirks (Recorded as-is; Do Not "Fix")
 
-1. `.` 不匹配换行 `\n`；其余码点都可匹配，含单码点 emoji。
-2. **字符类内 `\D \W \S` 不取反**：`[\D]` 等同 `[\d]`、`[\W]` 等同 `[\w]`、`[\S]` 等同 `[\s]`；取反标志是运行期数据，不编进指令 `a/b`。原子层的 `\D \W \S` 仍是取反类。
-3. 空 pattern：`test` 恒 `true`；`match` 返回 `{text:"", start:0, end:0, groups:[]}`。
-4. 零宽推进在外层：VM 单段只返回 `[start, sp)`；零宽（`start==sp`）后的 `sp+1`、`replace` 的“先插替换串再原样抄一个码点、`sp+1`”由外层函数完成，指令层不负责。`find_all("a*","bbb")` 产出位置 0/1/2/3 四个零宽命中。
-5. `BACKREF`：分组未捕获（槽为 `-1`）直接失败；捕获长度为 0 时匹配空串。
-6. 回溯栈：显式栈，元素 `{pc, sp, caps[20]}`，上限 1024 项；超限报错。
+1. `.` does not match the newline `\n`; every other code point matches, including single-code-point emoji.
+2. **Inside a character class, `\D \W \S` are not negated**: `[\D]` equals `[\d]`, `[\W]` equals `[\w]`, `[\S]` equals `[\s]`; the negation flag is runtime data and is not encoded into instruction `a/b`. At the atom level, `\D \W \S` remain negated classes.
+3. Empty pattern: `test` is always `true`; `match` returns `{text:"", start:0, end:0, groups:[]}`.
+4. Zero-width advancement lives at the outer level: a VM segment returns only `[start, sp)`; after a zero-width match (`start==sp`), the `sp+1` step and the `replace` behavior ("insert the replacement string, then copy one code point as-is, `sp+1`") are done by the outer functions, not the instruction layer. `find_all("a*","bbb")` yields four zero-width matches at positions 0/1/2/3.
+5. `BACKREF`: an uncaptured group (slot `-1`) fails immediately; a capture of length 0 matches the empty string.
+6. Backtrack stack: an explicit stack whose elements are `{pc, sp, caps[20]}`, capped at 1024 entries; exceeding it reports an error.
 
-## 5. 引擎落地前的拒绝清单（当前 `E0405`/编译期拒绝）
+## 5. Rejection List Before the Engine Lands (Current `E0405` / Compile-time Rejection)
 
-在回溯 VM 与全量编译器落地之前，下列构造在原生侧编译期即拒绝，不生成 PE：
+Before the backtracking VM and the full compiler land, the following constructs are rejected at compile time on the native side and produce no PE:
 
-- 分组、分支、量词、字符类、后向引用相关的全部组合构造；
-- 转义类 `\d \D \w \W \s \S` 与转义字面；
-- 多码点（CJK/emoji）按码点编译的路径随 CHAR 码点解码一并落地。
+- All composite constructs involving groups, alternation, quantifiers, character classes, and backreferences;
+- Escape classes `\d \D \w \W \s \S` and escaped literals;
+- The code-point compilation path for multi-code-point characters (CJK/emoji) lands together with CHAR code-point decoding.
 
-> 进度对照见 `build/diffharness/STATE.md`；指令级真值对照在 `build/re_engine/cases/prog_*.txt` 与 `trace_*.txt`。
+> Progress comparison: `build/diffharness/STATE.md`; instruction-level truth comparison: `build/re_engine/cases/prog_*.txt` and `trace_*.txt`.

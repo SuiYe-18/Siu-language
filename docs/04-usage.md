@@ -1,6 +1,6 @@
 # 04 — Using Siu
 
-> **Siu is experimental.** This is a test build. The commands below work in 0.1.0; the flags and defaults are not frozen.
+> **Siu is experimental.** This is a test build. The commands below work in 0.2.0; the flags and defaults are not frozen.
 
 This page is about operating the thing: which command to run, which backend to pick, how to read a failure, and how to get a program onto a machine that has nothing installed.
 
@@ -44,7 +44,7 @@ Practical rule: build native, and fall back to `siu run` for the parts native ca
 
 ## What the native backend supports
 
-The native backend wires the globals and most of the standard library. As of the 0.1.0 test build:
+The native backend wires the globals and most of the standard library. As of the 0.2.0 test build:
 
 | State | Coverage |
 | --- | --- |
@@ -181,7 +181,7 @@ If you are working on this repo, the rule is that a number from anywhere other t
 
 ## Editor
 
-`vscode-siu\` is a VS Code extension (`suiye-tr.siu-language` 0.1.2): syntax highlighting, bracket matching, file icons. Install from the `.vsix` in that folder.
+`vscode-siu\` is a VS Code extension (`suiye-tr.siu-language` 0.2.0): syntax highlighting, bracket matching, file icons. Install from the `.vsix` in that folder.
 
 ## Limits to plan around
 
@@ -192,7 +192,7 @@ If you are working on this repo, the rule is that a number from anywhere other t
 | Source size | 64 MB |
 | JSON nesting | 200 |
 
-Platform: Windows x64 only. A POSIX platform layer exists in the source tree, but it is not a supported target in 0.1.0 and should not be relied on.
+Platform: Windows x64 only. A POSIX platform layer exists in the source tree, but it is not a supported target in 0.2.0 and should not be relied on.
 
 Not present, and not coming soon: generics, threads, async, a package manager, a module registry, dependency resolution. `import` reaches built-in modules and local files, and stops there.
 

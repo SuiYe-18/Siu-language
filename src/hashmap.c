@@ -1,6 +1,6 @@
-/* Siu str->value 有序 map（docs/07 §7）。
- * 插入顺序数组 + FNV-1a 64 位开放寻址索引（线性探测 + 墓碑）。
- * 键按字节精确比较。
+/* Siu str->value ordered map (docs/07 sec 7).
+ * Insertion-order array + FNV-1a 64-bit open addressing index (linear probing + tombstones).
+ * Keys are compared byte-exact.
  */
 #include "value.h"
 #include "common.h"
@@ -12,7 +12,7 @@
 #define SLOT_TOMB    (-2)
 
 typedef struct {
-    char   *key;     /* owned；alive 时非 NULL */
+    char   *key;     /* owned; non-NULL when alive */
     Value   v;
     bool    alive;
 } MEntry;
@@ -20,12 +20,12 @@ typedef struct {
 struct Map {
     int      rc;
     MEntry  *entries;
-    size_t   len;      /* alive 数量 */
-    size_t   used_e;   /* entries[] 已占用槽位数（含 dead），新条目追加于此 */
-    size_t   cap;      /* entries[] 分配容量 */
-    int     *index;    /* 槽：SLOT_EMPTY / SLOT_TOMB / >=0 为 entries 下标 */
-    size_t   slots;    /* 2 的幂 */
-    size_t   used;     /* live + tombstone，用于触发再散列 */
+    size_t   len;      /* number of alive entries */
+    size_t   used_e;   /* occupied slots in entries[] (including dead); new entries are appended here */
+    size_t   cap;      /* allocated capacity of entries[] */
+    int     *index;    /* slot: SLOT_EMPTY / SLOT_TOMB / >=0 is an entries index */
+    size_t   slots;    /* power of two */
+    size_t   used;     /* live + tombstone, used to trigger rehashing */
 };
 
 static uint64_t fnv1a(const char *s) {
@@ -37,8 +37,8 @@ static uint64_t fnv1a(const char *s) {
     return h;
 }
 
-/* 在索引中查 key。命中返回 entries 下标；未命中返回 -1。
- * tomb_out 若非 NULL，写入探测路径上首个墓碑槽位（无则 (size_t)-1）。 */
+/* Look up key in the index. On hit return the entries index; on miss return -1.
+ * If tomb_out is non-NULL, write the first tombstone slot on the probe path there ((size_t)-1 if none). */
 static int map_probe(const Map *m, const char *key, size_t *tomb_out) {
     size_t mask = m->slots - 1;
     size_t h = (size_t)(fnv1a(key) & mask);
@@ -65,7 +65,7 @@ static int map_probe(const Map *m, const char *key, size_t *tomb_out) {
     return -1;
 }
 
-/* 再散列：扩容索引并重建（紧凑 entries 为只含 alive）。 */
+/* Rehash: grow the index and rebuild (entries compacted to alive only). */
 static bool map_rehash(Map *m, size_t new_slots) {
     int *ni = (int *)siu_calloc(new_slots, sizeof(int));
     if (ni == NULL) {
@@ -179,12 +179,12 @@ bool map_set(Map *m, const char *key, Value v) {
     size_t tomb = (size_t)-1;
     int idx = map_probe(m, key, &tomb);
     if (idx >= 0) {
-        /* 覆盖：释放旧值，接管新值 */
+        /* Overwrite: release the old value, take over the new value */
         value_release(m->entries[idx].v);
         m->entries[idx].v = v;
         return true;
     }
-    /* 新键 */
+    /* New key */
     char *dup = siu_strdup(key);
     if (dup == NULL) {
         value_release(v);
@@ -217,7 +217,7 @@ bool map_set(Map *m, const char *key, Value v) {
     m->used_e++;
     m->len++;
 
-    /* 是否需要再散列（重建后索引已包含新条目，无需二次插入） */
+    /* Whether rehash is needed (after rebuild the index already includes the new entry, no second insertion) */
     if ((m->used + 1) * 10 >= m->slots * 7) {
         if (!map_rehash(m, m->slots * 2)) {
             m->used_e--;
@@ -232,7 +232,7 @@ bool map_set(Map *m, const char *key, Value v) {
 
     size_t h;
     if (tomb != (size_t)-1) {
-        h = tomb; /* 复用墓碑，used 不变 */
+        h = tomb; /* reuse tombstone; used stays unchanged */
     } else {
         h = (size_t)(fnv1a(key) & (m->slots - 1));
         while (m->index[h] != SLOT_EMPTY) {
@@ -259,7 +259,7 @@ bool map_remove(Map *m, const char *key) {
     e->key = NULL;
     e->alive = false;
     m->len--;
-    /* 在索引中定位该条目槽并标记墓碑 */
+    /* Locate this entry's slot in the index and mark it as a tombstone */
     size_t h = (size_t)(fnv1a(key) & (m->slots - 1));
     while (m->index[h] != idx) {
         h = (h + 1) & (m->slots - 1);
@@ -302,7 +302,7 @@ Value *map_val_at(Map *m, size_t index) {
     return NULL;
 }
 
-/* 编辑距离（Levenshtein），超过 maxd 提前退出。 */
+/* Edit distance (Levenshtein); exit early once maxd is exceeded. */
 static size_t edit_dist(const char *a, const char *b, size_t maxd) {
     size_t la = strlen(a);
     size_t lb = strlen(b);
@@ -350,7 +350,7 @@ const char *map_nearest_key(const Map *m, const char *key) {
         return NULL;
     }
     const char *best = NULL;
-    size_t bestd = 3; /* 仅接受 <=2 */
+    size_t bestd = 3; /* accept <=2 only */
     for (size_t i = 0; i < m->used_e; i++) {
         if (!m->entries[i].alive) {
             continue;

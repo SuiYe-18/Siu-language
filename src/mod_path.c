@@ -1,14 +1,14 @@
-/* Siu path 模块（docs/04 §9，doc_row 95..101）
- *   95 path.join(...parts) -> str      至少 1 个 str；遇绝对路径段从该段重新开始
- *   96 path.basename(p) -> str         末尾分隔符不算文件名
- *   97 path.dirname(p) -> str          无目录部分返回 ""
- *   98 path.ext(p) -> str              含点（".txt"）；无扩展名 ""；".bashrc" 视为无扩展名
- *   99 path.stem(p) -> str             去目录与最后一段扩展名
- *  100 path.absolute(p) -> str         基于当前工作目录，不检查存在
- *  101 path.normalize(p) -> str        折叠 . / .. 与重复分隔符；保留盘符
+/* Siu path module (docs/04 §9, doc_row 95..101)
+ *   95 path.join(...parts) -> str      at least one str; restarts from an absolute path segment when one appears
+ *   96 path.basename(p) -> str         trailing separators are not part of the file name
+ *   97 path.dirname(p) -> str          returns "" when there is no directory part
+ *   98 path.ext(p) -> str              includes the dot (".txt"); no extension ""; ".bashrc" is treated as having no extension
+ *   99 path.stem(p) -> str             strips the directory and the final extension
+ *  100 path.absolute(p) -> str         based on the current working directory, no existence check
+ *  101 path.normalize(p) -> str        collapses . / .. and repeated separators; preserves the drive letter
  *
- * 内部约定：Windows 下 '/' 与 '\' 都视为分隔符；输出统一用 '/'。
- * 失败码：E0515（参数类型/个数）；E0604（absolute 取工作目录失败）。
+ * Internal conventions: on Windows both '/' and '\' are treated as separators; output always uses '/'.
+ * Failure codes: E0515 (argument type/arity); E0604 (failed to get the working directory for absolute).
  */
 #include "stdlib.h"
 #include "errors.h"
@@ -26,7 +26,7 @@
 #include <unistd.h>   /* getcwd */
 #endif
 
-/* ---------- 基础判断 ---------- */
+/* ---------- Basic predicates ---------- */
 
 static bool is_sep(char c) {
 #ifdef _WIN32
@@ -36,7 +36,7 @@ static bool is_sep(char c) {
 #endif
 }
 
-/* Windows 绝对：盘符 C:、UNC \\server、或根目录 / ; Posix：开头 / */
+/* Windows absolute: drive letter C:, UNC \\server, or root / ; Posix: leading / */
 static bool path_is_absolute(const char *p) {
     if (!p || !*p) return false;
     if (p[0] == '/') return true;
@@ -49,13 +49,13 @@ static bool path_is_absolute(const char *p) {
     return false;
 }
 
-/* ---------- 裸字符串助手（返回 siu_malloc 内存，调用方 siu_free） ---------- */
+/* ---------- Bare string helpers (return siu_malloc memory; the caller siu_frees it) ---------- */
 
 static char *str_dup_empty_ok(const char *s) {
     return siu_strdup(s ? s : "");
 }
 
-/* basename：末尾分隔符不算文件名 */
+/* basename: trailing separators are not part of the file name */
 static char *raw_basename(const char *p) {
     size_t len = strlen(p);
     while (len > 0 && is_sep(p[len - 1])) len--;
@@ -65,21 +65,21 @@ static char *raw_basename(const char *p) {
     return siu_strndup(p + i, len - i);
 }
 
-/* dirname：无目录部分返回 ""；根路径返回 "/" */
+/* dirname: returns "" when there is no directory part; root path returns "/" */
 static char *raw_dirname(const char *p) {
     size_t len = strlen(p);
     while (len > 0 && is_sep(p[len - 1])) len--;
     if (len == 0) return str_dup_empty_ok("");
     size_t i = len;
     while (i > 0 && !is_sep(p[i - 1])) i--;
-    if (i == 0) return str_dup_empty_ok("");          /* 没有目录部分 */
+    if (i == 0) return str_dup_empty_ok("");          /* no directory part */
     size_t dlen = i;
     while (dlen > 0 && is_sep(p[dlen - 1])) dlen--;
-    if (dlen == 0) return str_dup_empty_ok("/");      /* 绝对路径："/foo" 的 dirname 是 "/" */
+    if (dlen == 0) return str_dup_empty_ok("/");      /* absolute path: the dirname of "/foo" is "/" */
     return siu_strndup(p, dlen);
 }
 
-/* ext：含点；".bashrc"/"." /".." 视为无扩展名 */
+/* ext: includes the dot; ".bashrc"/"." /".." are treated as having no extension */
 static char *raw_ext(const char *p) {
     char *base = raw_basename(p);
     size_t n = strlen(base);
@@ -96,7 +96,7 @@ static char *raw_ext(const char *p) {
     return r;
 }
 
-/* stem：去目录与最后一段扩展名 */
+/* stem: strips the directory and the final extension */
 static char *raw_stem(const char *p) {
     char *base = raw_basename(p);
     size_t n = strlen(base);
@@ -105,13 +105,13 @@ static char *raw_stem(const char *p) {
         if (base[k] == '.') { dot = k; break; }
     }
     if (dot == (size_t)-1 || dot == 0) {
-        return base;   /* 无扩展名或隐藏文件：整体就是 stem */
+        return base;   /* no extension or hidden file: the whole thing is the stem */
     }
     base[dot] = '\0';
     return base;
 }
 
-/* normalize：折叠 . / .. 与重复分隔符；保留盘符、UNC 与长路径前缀（//?/ 与 //./） */
+/* normalize: collapses . / .. and repeated separators; preserves drive letters, UNC, and long-path prefixes (//?/ and //./) */
 static char *raw_normalize(const char *p) {
     char *w = str_dup_empty_ok(p);
     if (!w) return NULL;
@@ -120,7 +120,7 @@ static char *raw_normalize(const char *p) {
         if (w[k] == '\\') w[k] = '/';
     }
 
-    /* 长路径/设备前缀：//?/ 与 //./ 原样保留，不当作 UNC（不要把 ? 当主机名） */
+    /* Long-path/device prefixes: //?/ and //./ are kept as-is, not treated as UNC (do not treat ? as a host name) */
     bool longprefix = false;
     const char *longprefix_text = NULL;
     size_t prefix_len = 0;
@@ -142,7 +142,7 @@ static char *raw_normalize(const char *p) {
     if (longprefix) {
         sb_append(&out, longprefix_text);
         pos = prefix_len;
-        /* 前缀后若紧跟盘符 D:，把它当普通组件处理（不额外加斜杠） */
+        /* If a drive letter D: follows the prefix, treat it as an ordinary component (no extra slash) */
     } else if (unc) {
         sb_append(&out, "//");
         pos = 2;
@@ -162,7 +162,7 @@ static char *raw_normalize(const char *p) {
         pos = 1;
     }
 
-    /* 组件栈（每个组件是 w 里的一段） */
+    /* Component stack (each component is one segment in w) */
     typedef struct { size_t off; size_t len; } Comp;
     Comp *st = (Comp *)siu_malloc(sizeof(Comp) * (wl + 1));
     if (!st) {
@@ -179,10 +179,10 @@ static char *raw_normalize(const char *p) {
         size_t clen = j - i;
         if (clen > 0) {
             if (clen == 1 && w[i] == '.') {
-                /* 跳过当前目录 */
+                /* skip the current directory */
             } else if (clen == 2 && w[i] == '.' && w[i + 1] == '.') {
-                /* 仅当栈顶是"普通组件"时才向上抵消；前导 .. 互相累加，不吞掉。
-                 * 根/盘符/UNC 之上的 .. 直接丢弃。 */
+                /* Only cancel upward when the stack top is an ordinary component; leading .. accumulate and are not swallowed.
+                 * .. above root/drive letter/UNC are dropped directly. */
                 if (nst > 0) {
                     Comp top = st[nst - 1];
                     bool top_is_dotdot =
@@ -193,9 +193,9 @@ static char *raw_normalize(const char *p) {
                         st[nst].off = i; st[nst].len = 2; nst++;
                     }
                 } else if (!unc && !drive && !rooted) {
-                    st[nst].off = i; st[nst].len = 2; nst++;  /* 相对路径开头的 .. 保留 */
+                    st[nst].off = i; st[nst].len = 2; nst++;  /* leading .. of a relative path is kept */
                 }
-                /* 根之上的 .. 直接丢弃 */
+                /* .. above root is dropped directly */
             } else {
                 st[nst].off = i; st[nst].len = clen; nst++;
             }
@@ -222,18 +222,18 @@ static char *raw_normalize(const char *p) {
     return sb_take(&out);
 }
 
-/* ---------- 统一把 C 字符串包成 Siu str 返回 ---------- */
+/* ---------- Wrap a C string into a Siu str for return ---------- */
 
 static Status return_raw(NativeCall *c, char *raw) {
-    if (!raw) return nat_raise(c, SIU_E9000, "内存不足");
+    if (!raw) return nat_raise(c, SIU_E9000, "Out of memory");
     Value r = v_str(raw);
     siu_free(raw);
-    if (r.type == V_NIL) return nat_raise(c, SIU_E9000, "内存不足");
+    if (r.type == V_NIL) return nat_raise(c, SIU_E9000, "Out of memory");
     nat_return(c, r);
     return SIU_OK;
 }
 
-/* ---------- 各函数 ---------- */
+/* ---------- Individual functions ---------- */
 
 static Status fn_path_join(NativeCall *c) {
     if (nat_check_arity(c, 1, -1) != SIU_OK) return SIU_ERR;
@@ -249,16 +249,16 @@ static Status fn_path_join(NativeCall *c) {
         } else if (sb.len > 0) {
             sb_appendc(&sb, '/');
         }
-        /* 每段内部统一把 '\' 转成 '/'，避免盘符段保留 '\' 而其余段用 '/' 的混用 */
+        /* Convert '\' to '/' within each segment, so a drive-letter segment keeps no '\' mixed with '/' in the rest */
         for (const char *q = part; *q; q++) {
             char ch = (*q == '\\') ? '/' : *q;
             sb_appendc(&sb, ch);
         }
-        if (sb.oom) { sb_free(&sb); return nat_raise(c, SIU_E9000, "内存不足"); }
+        if (sb.oom) { sb_free(&sb); return nat_raise(c, SIU_E9000, "Out of memory"); }
     }
     Value r = v_str(sb_cstr(&sb));
     sb_free(&sb);
-    if (r.type == V_NIL) return nat_raise(c, SIU_E9000, "内存不足");
+    if (r.type == V_NIL) return nat_raise(c, SIU_E9000, "Out of memory");
     nat_return(c, r);
     return SIU_OK;
 }
@@ -306,42 +306,42 @@ static Status fn_path_absolute(NativeCall *c) {
 
 #ifdef _WIN32
     int wn = MultiByteToWideChar(CP_UTF8, 0, p, -1, NULL, 0);
-    if (wn <= 0) return nat_raise(c, SIU_E0604, "路径 “%s” 不可用：不是合法 UTF-8", p);
+    if (wn <= 0) return nat_raise(c, SIU_E0604, "Path \"%s\" is not available: not valid UTF-8", p);
     wchar_t *wp = (wchar_t *)siu_malloc(sizeof(wchar_t) * (size_t)wn);
-    if (!wp) return nat_raise(c, SIU_E9000, "内存不足");
+    if (!wp) return nat_raise(c, SIU_E9000, "Out of memory");
     MultiByteToWideChar(CP_UTF8, 0, p, -1, wp, wn);
 
     DWORD cap = 4096;
     wchar_t *wout = (wchar_t *)siu_malloc(sizeof(wchar_t) * (size_t)cap);
-    if (!wout) { siu_free(wp); return nat_raise(c, SIU_E9000, "内存不足"); }
+    if (!wout) { siu_free(wp); return nat_raise(c, SIU_E9000, "Out of memory"); }
     DWORD r = GetFullPathNameW(wp, cap, wout, NULL);
     if (r == 0) {
         DWORD e = GetLastError();
         siu_free(wout);
         siu_free(wp);
         char tmp[128];
-        snprintf(tmp, sizeof tmp, "错误码 %lu", (unsigned long)e);
-        return nat_raise(c, SIU_E0604, "路径 “%s” 不可用：%s", p, tmp);
+        snprintf(tmp, sizeof tmp, "Error code %lu", (unsigned long)e);
+        return nat_raise(c, SIU_E0604, "Path \"%s\" is not available: %s", p, tmp);
     }
     if (r >= cap) {
-        /* 极长路径：按需要长度重试一次 */
+        /* Very long path: retry once with the required length */
         siu_free(wout);
         cap = r + 1;
         wout = (wchar_t *)siu_malloc(sizeof(wchar_t) * (size_t)cap);
-        if (!wout) { siu_free(wp); return nat_raise(c, SIU_E9000, "内存不足"); }
+        if (!wout) { siu_free(wp); return nat_raise(c, SIU_E9000, "Out of memory"); }
         r = GetFullPathNameW(wp, cap, wout, NULL);
-        if (r == 0) { siu_free(wout); siu_free(wp); return nat_raise(c, SIU_E0604, "路径 “%s” 不可用", p); }
+        if (r == 0) { siu_free(wout); siu_free(wp); return nat_raise(c, SIU_E0604, "Path \"%s\" is not available", p); }
     }
     siu_free(wp);
 
     int un = WideCharToMultiByte(CP_UTF8, 0, wout, -1, NULL, 0, NULL, NULL);
-    if (un <= 0) { siu_free(wout); return nat_raise(c, SIU_E0604, "路径 “%s” 不可用", p); }
+    if (un <= 0) { siu_free(wout); return nat_raise(c, SIU_E0604, "Path \"%s\" is not available", p); }
     char *u8 = (char *)siu_malloc((size_t)un);
-    if (!u8) { siu_free(wout); return nat_raise(c, SIU_E9000, "内存不足"); }
+    if (!u8) { siu_free(wout); return nat_raise(c, SIU_E9000, "Out of memory"); }
     WideCharToMultiByte(CP_UTF8, 0, wout, -1, u8, un, NULL, NULL);
     siu_free(wout);
 
-    char *norm = raw_normalize(u8);   /* 统一分隔符为 '/' */
+    char *norm = raw_normalize(u8);   /* unify separators to '/' */
     siu_free(u8);
     return return_raw(c, norm);
 #else
@@ -352,13 +352,13 @@ static Status fn_path_absolute(NativeCall *c) {
         StrBuf sb; sb_init(&sb);
         char cwd[4096];
         if (!getcwd(cwd, sizeof cwd)) {
-            return nat_raise(c, SIU_E0604, "无法获取当前工作目录");
+            return nat_raise(c, SIU_E0604, "Cannot get the current working directory");
         }
         sb_append(&sb, cwd);
         sb_appendc(&sb, '/');
         sb_append(&sb, p);
         char *joined = sb_take(&sb);
-        if (!joined) return nat_raise(c, SIU_E9000, "内存不足");
+        if (!joined) return nat_raise(c, SIU_E9000, "Out of memory");
         abs = raw_normalize(joined);
         siu_free(joined);
     }

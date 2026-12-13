@@ -1,14 +1,14 @@
-/* Siu 语言版本与限制常量（z 单一事实来源）
- * 作者：SuiYe_TR
+/* Siu language version and limit constants (single source of truth)
+ * Author: SuiYe_TR
  */
 #ifndef SIU_VERSION_H
 #define SIU_VERSION_H
 
-#define SIU_VERSION        "0.1.0"
+#define SIU_VERSION        "0.2.0"
 #define SIU_AUTHOR         "SuiYe_TR"
 #define SIU_BC_VERSION     1
 
-/* 硬限制（docs/05 §9） */
+/* Hard limits (docs/05 section 9) */
 #define SIU_MAX_CALL_DEPTH   1000
 #define SIU_MAX_LOCALS       65535
 #define SIU_MAX_CONSTANTS    1048576

@@ -1,6 +1,6 @@
 # 01 — Introduction
 
-> **Siu is experimental.** It is a test build, and it is being published as one. The surface of the language — keywords, standard library names, error codes — is still moving. Treat 0.1.0 as a preview of a direction, not as a contract.
+> **Siu is experimental.** It is a test build, and it is being published as one. The surface of the language — keywords, standard library names, error codes — is still moving. Treat 0.2.0 as a preview of a direction, not as a contract.
 
 ## What Siu is
 
@@ -106,7 +106,7 @@ Real behavior, limited surface.
 
 The compiler compiles, the executables run, and the acceptance gate compares output byte for byte against captured references. What is not settled is the shape of the thing: a standard library function can be renamed between releases, an error code can be renumbered, a syntax detail can be tightened. If you write something with Siu, write something you could rewrite in an afternoon.
 
-Known rough edges in 0.1.0:
+Known rough edges in 0.2.0:
 
 - The native backend covers most modules but not all. Six modules are bytecode-only right now.
 - Windows x64 only. There is a POSIX platform layer in the source tree, but it is not a supported target.

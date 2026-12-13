@@ -1,8 +1,8 @@
-/* platform_win.c — Windows 平台抽象实现（docs/08 §6）
+/* platform_win.c - Windows platform abstraction implementation (docs/08 §6)
  *
- * 本文件只在 _WIN32 下参与编译。业务代码通过 include/siu/platform.h 调本文件。
- * 不修改 mod_fs.c / mod_os.c / mod_env.c / mod_time.c 里已有的 Win32 调用；
- * 重构到 plat_* 是后续清理项。
+ * This file is compiled only under _WIN32. Application code calls into this file through include/siu/platform.h.
+ * Existing Win32 calls in mod_fs.c / mod_os.c / mod_env.c / mod_time.c are not modified;
+ * refactoring them to plat_* is a follow-up cleanup item.
  */
 #if defined(_WIN32)
 
@@ -17,10 +17,10 @@
 #include <stdbool.h>
 
 #include "siu/platform.h"
-#include "common.h"   /* siu_malloc/siu_free/siu_strdup — 在 src/，与本文件同目录 */
+#include "common.h"   /* siu_malloc/siu_free/siu_strdup - in src/, same directory as this file */
 
 /* ------------------------------------------------------------------ */
-/* 错误文本线程局部缓冲                                                */
+/* Thread-local buffer for error text                                  */
 /* ------------------------------------------------------------------ */
 
 static _Thread_local char plat_err_buf[256];
@@ -33,7 +33,7 @@ static void plat_set_last_error(DWORD e) {
         NULL, e, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
         (LPWSTR)&wmsg, 0, NULL);
     if (n == 0 || wmsg == NULL) {
-        snprintf(plat_err_buf, sizeof plat_err_buf, "Windows 错误码 %lu",
+        snprintf(plat_err_buf, sizeof plat_err_buf, "Windows error code %lu",
                  (unsigned long)e);
         return;
     }
@@ -53,7 +53,7 @@ void plat_last_error_utf8(char *buf, size_t cap) {
 }
 
 /* ------------------------------------------------------------------ */
-/* UTF-8 <-> wide 小工具                                               */
+/* UTF-8 <-> wide helpers                                              */
 /* ------------------------------------------------------------------ */
 
 static wchar_t *utf8_to_w(const char *u8) {
@@ -183,7 +183,7 @@ int plat_read_all(const char *path_utf8, char **out, size_t *out_len) {
         plat_close(f);
         return -1;
     }
-    /* 多分配 1 字节给 NUL；拒绝超 SIU_MAX_SOURCE_BYTES 的文件由调用方检查 */
+    /* Allocate 1 extra byte for the NUL; rejecting files over SIU_MAX_SOURCE_BYTES is checked by the caller */
     char *buf = (char *)siu_malloc((size_t)sz.QuadPart + 1);
     if (buf == NULL) { plat_set_last_error(ERROR_OUTOFMEMORY); plat_close(f); return -1; }
     if (sz.QuadPart > 0) {
@@ -201,7 +201,7 @@ int plat_read_all(const char *path_utf8, char **out, size_t *out_len) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 元数据                                                              */
+/* Metadata                                                            */
 /* ------------------------------------------------------------------ */
 
 int plat_stat_size(const char *path_utf8, int64_t *out_size) {
@@ -242,11 +242,11 @@ char plat_path_sep(void) {
 
 int plat_norm_path(const char *path_utf8, char *buf, size_t cap) {
     if (path_utf8 == NULL || buf == NULL || cap == 0) return -1;
-    /* 词法规范化：\ 和 / 都视为分隔符；合并重复；解析 . 和 .. */
+    /* Lexical normalization: both \ and / are treated as separators; duplicates merged; . and .. resolved */
     char tmp[4096];
     size_t i = 0, j = 0;
     bool is_abs = false;
-    /* 盘符检测："X:" */
+    /* Drive letter detection: "X:" */
     if (path_utf8[0] != '\0' && path_utf8[1] == ':' &&
         ((path_utf8[0] >= 'A' && path_utf8[0] <= 'Z') ||
          (path_utf8[0] >= 'a' && path_utf8[0] <= 'z'))) {
@@ -260,25 +260,25 @@ int plat_norm_path(const char *path_utf8, char *buf, size_t cap) {
         is_abs = true;
     }
     while (i < sizeof tmp - 1 && path_utf8[i] != '\0') {
-        /* 跳过分隔符与重复 */
+        /* Skip separators and repeats */
         if (path_utf8[i] == '/' || path_utf8[i] == '\\') { i++; continue; }
-        /* 读一段路径分量 */
+        /* Read one path component */
         size_t start = i;
         while (path_utf8[i] != '\0' && path_utf8[i] != '/' && path_utf8[i] != '\\') i++;
         size_t len = i - start;
         if (len == 1 && path_utf8[start] == '.') {
             continue;
         } else if (len == 2 && path_utf8[start] == '.' && path_utf8[start+1] == '.') {
-            /* 回退一个分量 */
+            /* Back up one component */
             if (j > 0) {
-                /* 退回上一个分隔符之后 */
+                /* Move back to after the previous separator */
                 if (j >= 2 && tmp[j-1] != '\\') {
-                    /* 找前一个分隔符 */
+                    /* Find the previous separator */
                     size_t k = j;
                     while (k > 0 && tmp[k-1] != '\\') k--;
                     j = k;
                 } else if (j == 2 && tmp[1] == ':') {
-                    /* 盘符根，不退 */
+                    /* Drive root, do not back up */
                 }
             }
             continue;
@@ -296,7 +296,7 @@ int plat_norm_path(const char *path_utf8, char *buf, size_t cap) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 时间                                                                */
+/* Time                                                                */
 /* ------------------------------------------------------------------ */
 
 #define EPOCH_1601_TO_1970_100NS (116444736000000000ULL)
@@ -321,14 +321,14 @@ int64_t plat_monotonic_ms(void) {
     LARGE_INTEGER cnt, freq;
     if (!QueryPerformanceFrequency(&freq) || freq.QuadPart == 0 ||
         !QueryPerformanceCounter(&cnt)) {
-        /* 兜底：GetTickCount 返回毫秒 */
+        /* Fallback: GetTickCount returns milliseconds */
         return (int64_t)GetTickCount();
     }
     return (int64_t)((cnt.QuadPart * 1000LL) / freq.QuadPart);
 }
 
 /* ------------------------------------------------------------------ */
-/* 进程                                                                */
+/* Process                                                             */
 /* ------------------------------------------------------------------ */
 
 int64_t plat_pid(void) {
@@ -399,7 +399,7 @@ int plat_run_capture(const char *cmd,
     }
 
     wchar_t *wcmd = utf8_to_w(cmd);
-    if (wcmd == NULL) { *out_code = -1; *out_error = siu_strdup("命令行转宽字符失败"); return 0; }
+    if (wcmd == NULL) { *out_code = -1; *out_error = siu_strdup("failed to convert command line to wide characters"); return 0; }
     size_t need = wcslen(L"cmd /c ") + wcslen(wcmd) + 1;
     wchar_t *cmdline = (wchar_t *)siu_malloc(sizeof(wchar_t) * need);
     if (cmdline == NULL) { siu_free(wcmd); plat_set_last_error(ERROR_OUTOFMEMORY); return -1; }
@@ -421,7 +421,7 @@ int plat_run_capture(const char *cmd,
         if (err_w) CloseHandle(err_w);
         siu_free(cmdline);
         char eb[128];
-        snprintf(eb, sizeof eb, "CreatePipe 失败：%lu", (unsigned long)e);
+        snprintf(eb, sizeof eb, "CreatePipe failed: %lu", (unsigned long)e);
         *out_error = siu_strdup(eb);
         return 0;
     }
@@ -449,7 +449,7 @@ int plat_run_capture(const char *cmd,
         CloseHandle(out_r);
         CloseHandle(err_r);
         char eb[160];
-        snprintf(eb, sizeof eb, "CreateProcess 失败：%lu", (unsigned long)e);
+        snprintf(eb, sizeof eb, "CreateProcess failed: %lu", (unsigned long)e);
         *out_error = siu_strdup(eb);
         return 0;
     }
@@ -481,7 +481,7 @@ int plat_run_capture(const char *cmd,
 }
 
 /* ------------------------------------------------------------------ */
-/* 环境变量                                                            */
+/* Environment variables                                              */
 /* ------------------------------------------------------------------ */
 
 int plat_env_get(const char *name, char **out) {
@@ -490,7 +490,7 @@ int plat_env_get(const char *name, char **out) {
     wchar_t *wn = utf8_to_w(name);
     if (wn == NULL) { plat_set_last_error(ERROR_INVALID_NAME); return -1; }
     DWORD n = GetEnvironmentVariableW(wn, NULL, 0);
-    if (n == 0) { siu_free(wn); return 0; /* 未设置，*out=NULL */ }
+    if (n == 0) { siu_free(wn); return 0; /* unset, *out=NULL */ }
     wchar_t *wb = (wchar_t *)siu_malloc(sizeof(wchar_t) * n);
     if (wb == NULL) { siu_free(wn); plat_set_last_error(ERROR_OUTOFMEMORY); return -1; }
     DWORD got = GetEnvironmentVariableW(wn, wb, n);

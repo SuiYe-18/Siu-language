@@ -1,11 +1,11 @@
-/* Siu .siuc 容器读写（docs/05 §7, docs/07 §8）
+/* Siu .siuc container read/write (docs/05 section 7, docs/07 section 8)
  *
- * 布局（小端、无对齐）：
+ * Layout (little-endian, no alignment):
  *   "SIUC" | u16 version(=1) | u16 flags(=0) | u32 header_len | header JSON
- *   | u32 payload_len | payload JSON | u32 CRC32(覆盖前面全部字节)
+ *   | u32 payload_len | payload JSON | u32 CRC32 (covers all preceding bytes)
  *
- * 写入：临时文件 → 关闭 → 原子改名；失败清理临时文件。
- * 读取：长度/魔数/版本/CRC/JSON/字段/指令合法性 依次校验，任一失败即 E08xx 返回 NULL。
+ * Write: temp file -> close -> atomic rename; clean up the temp file on failure.
+ * Read: validate length/magic/version/CRC/JSON/fields/instruction legality in order; any failure returns NULL with E08xx.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,7 +31,7 @@
 #define BC_MAX_HEADER (16u * 1024u * 1024u)
 #define BC_MAX_PAYLOAD (256u * 1024u * 1024u)
 
-/* ---------------- opcode 名 ---------------- */
+/* ---------------- opcode names ---------------- */
 
 const char *opcode_name(int op)
 {
@@ -50,7 +50,7 @@ const char *opcode_name(int op)
     return names[op];
 }
 
-/* ---------------- CRC32（标准多项式 0xEDB88320） ---------------- */
+/* ---------------- CRC32 (standard polynomial 0xEDB88320) ---------------- */
 
 uint32_t siu_crc32(const unsigned char *data, size_t len)
 {
@@ -71,7 +71,7 @@ uint32_t siu_crc32(const unsigned char *data, size_t len)
     return crc ^ 0xFFFFFFFFu;
 }
 
-/* ---------------- Program 生命周期 ---------------- */
+/* ---------------- Program lifecycle ---------------- */
 
 Program *program_new(StrPool *pool)
 {
@@ -145,7 +145,7 @@ int program_entry_module(const Program *p)
     return -1;
 }
 
-/* ---------------- 小工具 ---------------- */
+/* ---------------- helpers ---------------- */
 
 #ifdef _WIN32
 static wchar_t *to_wide(const char *s)
@@ -195,7 +195,7 @@ static uint32_t rd32(const unsigned char *p)
 
 /* ---------------- writer ---------------- */
 
-/* json_internal_escape_into 自身会包裹首尾引号，这里不要再加。 */
+/* json_internal_escape_into wraps the leading and trailing quotes itself; do not add them here. */
 static void sb_json_str(StrBuf *sb, const char *s)
 {
     json_internal_escape_into(sb, s, strlen(s));
@@ -218,7 +218,7 @@ static void build_header(StrBuf *sb, const Program *p, const WriteInfo *info)
     else
         strcpy(ts, "1970-01-01T00:00:00Z");
 
-    sb_append(sb, "{\"format\":\"siuc\",\"version\":1,\"compiler\":\"siu 0.1.0\",");
+    sb_append(sb, "{\"format\":\"siuc\",\"version\":1,\"compiler\":\"siu 0.2.0\",");
     sb_append(sb, "\"author\":\"SuiYe_TR\",\"created_at_utc\":\"");
     sb_append(sb, ts);
     sb_append(sb, "\",\"entry\":");
@@ -311,9 +311,9 @@ static void build_payload(StrBuf *sb, const Program *p)
         for (int k = 0; k < pr->ncode; k++) {
             if (k) sb_appendc(sb, ',');
             sb_appendf(sb, "{\"op\":%d,\"arg\":", pr->code[k].op);
-            /* operand==-1 表示"无操作数"（编译器约定）；负的跳转偏移（如回边 -7）
-             * 是合法操作数，必须写成整数，不能写成 null——否则 round-trip 后
-             * 回边被读成 -1，循环变成死循环。 */
+            /* operand==-1 means "no operand" (compiler convention); a negative jump offset
+             * (e.g. a back edge -7) is a valid operand and must be written as an integer,
+             * not null. Otherwise after round-trip the back edge is read as -1 and the loop becomes an infinite loop. */
             if (pr->code[k].operand == -1) sb_append(sb, "null");
             else sb_appendf(sb, "%d", pr->code[k].operand);
             sb_appendf(sb, ",\"span\":%d}", pr->code[k].span);
@@ -334,19 +334,19 @@ static void build_payload(StrBuf *sb, const Program *p)
 }
 
 #ifdef SIU_ENABLE_TEST_HOOKS
-/* 测试钩子（仅 -DSIU_ENABLE_TEST_HOOKS 构建参与编译；生产构建此函数不存在）。
- * 环境变量 SIU_TEST_FAIL_FCLOSE 为非空且非 "0" 时，模拟 fclose 落盘失败：
- * fwrite 已把数据拷进 CRT 用户态缓冲，但这里不真正 flush/关闭，直接返回 EOF。
- * 现实对应：fwrite 报成功只是进了用户缓冲，fclose 才负责落盘，落盘可失败。
- * 故意不关闭句柄：Windows 下未关闭文件无法被 _wunlink 删除，于是一个 0 字节
- * （未 flush）的 tmp 会留在磁盘上，作为"损坏产物不得被 rename 成正式 .siuc"
- * 的取证证据。句柄由进程退出回收。生产构建展开为裸 fclose，零行为差异。 */
+/* Test hook (compiled only in -DSIU_ENABLE_TEST_HOOKS builds; this function is absent from production builds).
+ * When the SIU_TEST_FAIL_FCLOSE environment variable is non-empty and not "0", simulate an fclose flush failure:
+ * fwrite has already copied the data into the CRT user-space buffer, but here we do not actually flush/close and return EOF directly.
+ * Real-world parallel: fwrite reporting success only means the data entered the user buffer; fclose is responsible for flushing to disk, which can fail.
+ * The handle is intentionally left open: on Windows, an open file cannot be removed by _wunlink, so a 0-byte
+ * (unflushed) tmp file remains on disk as forensic evidence that "a corrupt artifact must not be renamed into the final .siuc".
+ * The handle is reclaimed when the process exits. In production builds this expands to a plain fclose with zero behavioral difference. */
 static int siu_test_fclose(FILE *f)
 {
     const char *env = getenv("SIU_TEST_FAIL_FCLOSE");
     if (env && *env != '\0' && strcmp(env, "0") != 0) {
         errno = EIO;
-        return EOF; /* 假装 close 失败：不 flush、不关闭 */
+        return EOF; /* pretend close failed: do not flush or close */
     }
     return fclose(f);
 }
@@ -365,7 +365,7 @@ bool program_write_siuc(Program *p, const char *out_path, const WriteInfo *info,
     build_payload(&pb, p);
     if (hb.oom || pb.oom) {
         sb_free(&hb); sb_free(&pb);
-        if (errcap) snprintf(errbuf, errcap, "内存不足");
+        if (errcap) snprintf(errbuf, errcap, "Out of memory");
         return false;
     }
 
@@ -374,7 +374,7 @@ bool program_write_siuc(Program *p, const char *out_path, const WriteInfo *info,
     unsigned char *buf = siu_malloc(total);
     if (!buf) {
         sb_free(&hb); sb_free(&pb);
-        if (errcap) snprintf(errbuf, errcap, "内存不足");
+        if (errcap) snprintf(errbuf, errcap, "Out of memory");
         return false;
     }
     unsigned char *w = buf;
@@ -388,12 +388,12 @@ bool program_write_siuc(Program *p, const char *out_path, const WriteInfo *info,
     uint32_t crc = siu_crc32(buf, (size_t)(w - buf));
     wr32(&w, crc);
 
-    /* 临时文件路径：同目录 out_path + ".tmp" */
+    /* Temp file path: out_path in the same directory + ".tmp" */
     size_t tlen = strlen(out_path) + 8;
     char *tmp = siu_malloc(tlen);
     if (!tmp) {
         siu_free(buf); sb_free(&hb); sb_free(&pb);
-        if (errcap) snprintf(errbuf, errcap, "内存不足");
+        if (errcap) snprintf(errbuf, errcap, "Out of memory");
         return false;
     }
     snprintf(tmp, tlen, "%s.tmp", out_path);
@@ -412,10 +412,10 @@ bool program_write_siuc(Program *p, const char *out_path, const WriteInfo *info,
             if (wo) _wunlink(wo);
             if (wt && _wrename(wt, wo) != 0) {
                 ok = false;
-                if (errcap) snprintf(errbuf, errcap, "改名失败：%s", strerror(errno));
+                if (errcap) snprintf(errbuf, errcap, "Rename failed: %s", strerror(errno));
             }
-        } else if (errcap && !strstr(errbuf, "改名失败")) {
-            snprintf(errbuf, errcap, "写入失败：%s", strerror(errno));
+        } else if (errcap && !strstr(errbuf, "Rename failed")) {
+            snprintf(errbuf, errcap, "Write failed: %s", strerror(errno));
         }
         if (!ok && wt) _wunlink(wt);
         siu_free(wt);
@@ -430,10 +430,10 @@ bool program_write_siuc(Program *p, const char *out_path, const WriteInfo *info,
             unlink(out_path);
             if (rename(tmp, out_path) != 0) {
                 ok = false;
-                if (errcap) snprintf(errbuf, errcap, "改名失败：%s", strerror(errno));
+                if (errcap) snprintf(errbuf, errcap, "Rename failed: %s", strerror(errno));
             }
-        } else if (errcap && !strstr(errbuf, "改名失败")) {
-            snprintf(errbuf, errcap, "写入失败：%s", strerror(errno));
+        } else if (errcap && !strstr(errbuf, "Rename failed")) {
+            snprintf(errbuf, errcap, "Write failed: %s", strerror(errno));
         }
         if (!ok) unlink(tmp);
 #endif
@@ -508,15 +508,15 @@ Program *program_read_siuc_mem(const unsigned char *raw, size_t sz, const char *
     JVal *payload = NULL;
 
 #define FAIL_E0801() do { dl_add(diags, SEV_ERROR, PH_BYTECODE, SIU_E0801, \
-        "“%s” 不是 Siu 字节码文件（魔数不符）", lab); goto fail; } while (0)
+        "\"%s\" is not a Siu bytecode file (magic number mismatch)", lab); goto fail; } while (0)
 #define FAIL_E0802() do { dl_add(diags, SEV_ERROR, PH_BYTECODE, SIU_E0802, \
-        "字节码版本 %u 不受支持（本程序支持 %d）", (unsigned)rd16(raw + 4), BC_VERSION); goto fail; } while (0)
+        "Bytecode version %u is unsupported (this build supports %d)", (unsigned)rd16(raw + 4), BC_VERSION); goto fail; } while (0)
 #define FAIL_E0803() do { dl_add(diags, SEV_ERROR, PH_BYTECODE, SIU_E0803, \
-        "字节码校验失败（CRC32 不符，文件可能损坏）"); goto fail; } while (0)
+        "Bytecode checksum failed (CRC32 mismatch; the file may be corrupt)"); goto fail; } while (0)
 #define FAIL_E0804(m) do { dl_add(diags, SEV_ERROR, PH_BYTECODE, SIU_E0804, \
-        "字节码结构损坏：%s", (m)); goto fail; } while (0)
+        "Bytecode structure corrupt: %s", (m)); goto fail; } while (0)
 
-    if (sz < 20) FAIL_E0804("文件过短");
+    if (sz < 20) FAIL_E0804("File too short");
     if (memcmp(raw, "SIUC", 4) != 0) FAIL_E0801();
     uint16_t version = rd16(raw + 4);
     if (version != BC_VERSION) FAIL_E0802();
@@ -527,28 +527,28 @@ Program *program_read_siuc_mem(const unsigned char *raw, size_t sz, const char *
 
     uint32_t hl = rd32(raw + 8);
     uint32_t pl = rd32(raw + 12 + hl);
-    if (12u + hl + 4u + pl + 4u != (uint32_t)sz) FAIL_E0804("长度字段与文件大小不一致");
-    if (hl > BC_MAX_HEADER) FAIL_E0804("header 过大");
-    if (pl > BC_MAX_PAYLOAD) FAIL_E0804("payload 过大");
+    if (12u + hl + 4u + pl + 4u != (uint32_t)sz) FAIL_E0804("Length fields do not match the file size");
+    if (hl > BC_MAX_HEADER) FAIL_E0804("Header too large");
+    if (pl > BC_MAX_PAYLOAD) FAIL_E0804("Payload too large");
 
     char jerr[128];
     int el = 0, ec = 0;
     h = json_internal_parse((const char *)(raw + 12), hl, 64,
                             jerr, sizeof jerr, &el, &ec);
-    if (!h) FAIL_E0804("header 不是合法 JSON");
+    if (!h) FAIL_E0804("Header is not valid JSON");
     payload = json_internal_parse((const char *)(raw + 12 + hl + 4), pl, 200,
                                   jerr, sizeof jerr, &el, &ec);
-    if (!payload) FAIL_E0804("payload 不是合法 JSON");
+    if (!payload) FAIL_E0804("Payload is not valid JSON");
 
     const JVal *jspans = jfield(payload, "spans");
     const JVal *jprotos = jfield(payload, "protos");
     const JVal *jmods = jfield(payload, "modules");
-    if (!jspans || jspans->kind != J_ARR) FAIL_E0804("缺少数组字段 spans");
-    if (!jprotos || jprotos->kind != J_ARR) FAIL_E0804("缺少数组字段 protos");
-    if (!jmods || jmods->kind != J_ARR) FAIL_E0804("缺少数组字段 modules");
+    if (!jspans || jspans->kind != J_ARR) FAIL_E0804("Missing array field spans");
+    if (!jprotos || jprotos->kind != J_ARR) FAIL_E0804("Missing array field protos");
+    if (!jmods || jmods->kind != J_ARR) FAIL_E0804("Missing array field modules");
 
     prog = program_new(sp_new());
-    if (!prog) FAIL_E0804("内存不足");
+    if (!prog) FAIL_E0804("Out of memory");
 
     prog->spans = siu_calloc((size_t)(jspans->nitems > 0 ? jspans->nitems : 1), sizeof(Span));
     for (int i = 0; i < jspans->nitems; i++) {
@@ -556,7 +556,7 @@ Program *program_read_siuc_mem(const unsigned char *raw, size_t sz, const char *
         const char *f = NULL; long long l, c, el2, ec2;
         if (jstr(so, "f", &f) != 0 || jint(so, "l", &l) != 0 || jint(so, "c", &c) != 0 ||
             jint(so, "el", &el2) != 0 || jint(so, "ec", &ec2) != 0) {
-            snprintf(err, sizeof err, "spans 第 %d 项字段缺失", i);
+            snprintf(err, sizeof err, "spans: missing field in item %d", i);
             FAIL_E0804(err);
         }
         prog->spans[i] = span_make(sp_intern(prog->pool, f),
@@ -570,10 +570,10 @@ Program *program_read_siuc_mem(const unsigned char *raw, size_t sz, const char *
         Proto *pr = &prog->protos[i];
         const char *nm = NULL;
         long long ar = 0, nl = 0, ms = 0;
-        if (jstr(po, "name", &nm) != 0) { snprintf(err, sizeof err, "protos 第 %d 项缺 name", i); FAIL_E0804(err); }
-        if (jint(po, "arity", &ar) != 0) { snprintf(err, sizeof err, "protos 第 %d 项缺 arity", i); FAIL_E0804(err); }
-        if (jint(po, "nlocals", &nl) != 0) { snprintf(err, sizeof err, "protos 第 %d 项缺 nlocals", i); FAIL_E0804(err); }
-        if (jint(po, "max_stack", &ms) != 0) { snprintf(err, sizeof err, "protos 第 %d 项缺 max_stack", i); FAIL_E0804(err); }
+        if (jstr(po, "name", &nm) != 0) { snprintf(err, sizeof err, "protos: missing name in item %d", i); FAIL_E0804(err); }
+        if (jint(po, "arity", &ar) != 0) { snprintf(err, sizeof err, "protos: missing arity in item %d", i); FAIL_E0804(err); }
+        if (jint(po, "nlocals", &nl) != 0) { snprintf(err, sizeof err, "protos: missing nlocals in item %d", i); FAIL_E0804(err); }
+        if (jint(po, "max_stack", &ms) != 0) { snprintf(err, sizeof err, "protos: missing max_stack in item %d", i); FAIL_E0804(err); }
         pr->name = siu_strdup(nm);
         pr->arity = pr->nparams = (int)ar;
         pr->nlocals = (int)nl;
@@ -618,14 +618,14 @@ Program *program_read_siuc_mem(const unsigned char *raw, size_t sz, const char *
         }
         const JVal *jcode = jfield(po, "code");
         if (!jcode || jcode->kind != J_ARR) {
-            snprintf(err, sizeof err, "protos 第 %d 项缺 code", i);
+            snprintf(err, sizeof err, "protos: missing code in item %d", i);
             FAIL_E0804(err);
         }
         pr->code = siu_calloc((size_t)(jcode->nitems > 0 ? jcode->nitems : 1), sizeof(Insn));
         for (int k = 0; k < jcode->nitems; k++) {
             const JVal *io = jcode->items[k];
             long long op = 0, arg = -1, sp = 0;
-            if (jint(io, "op", &op) != 0) { snprintf(err, sizeof err, "code 第 %d 项缺 op", k); FAIL_E0804(err); }
+            if (jint(io, "op", &op) != 0) { snprintf(err, sizeof err, "code: missing op in item %d", k); FAIL_E0804(err); }
             jint(io, "arg", &arg);
             jint(io, "span", &sp);
             pr->code[k].op = (int)op;
@@ -640,9 +640,9 @@ Program *program_read_siuc_mem(const unsigned char *raw, size_t sz, const char *
     for (int i = 0; i < jmods->nitems; i++) {
         const JVal *mo = jmods->items[i];
         const char *mp = NULL, *mn = NULL; long long pi = 0; bool ie = false;
-        if (jstr(mo, "path", &mp) != 0) { snprintf(err, sizeof err, "modules 第 %d 项缺 path", i); FAIL_E0804(err); }
-        if (jstr(mo, "name", &mn) != 0) { snprintf(err, sizeof err, "modules 第 %d 项缺 name", i); FAIL_E0804(err); }
-        if (jint(mo, "proto", &pi) != 0) { snprintf(err, sizeof err, "modules 第 %d 项缺 proto", i); FAIL_E0804(err); }
+        if (jstr(mo, "path", &mp) != 0) { snprintf(err, sizeof err, "modules: missing path in item %d", i); FAIL_E0804(err); }
+        if (jstr(mo, "name", &mn) != 0) { snprintf(err, sizeof err, "modules: missing name in item %d", i); FAIL_E0804(err); }
+        if (jint(mo, "proto", &pi) != 0) { snprintf(err, sizeof err, "modules: missing proto in item %d", i); FAIL_E0804(err); }
         jbool(mo, "is_entry", &ie);
         prog->modules[i].path = siu_strdup(mp);
         prog->modules[i].name = siu_strdup(mn);
@@ -663,7 +663,7 @@ Program *program_read_siuc_mem(const unsigned char *raw, size_t sz, const char *
     {
         const char *v = program_validate(prog);
         if (v) {
-            dl_add(diags, SEV_ERROR, PH_BYTECODE, SIU_E0804, "字节码结构损坏：%s", v);
+            dl_add(diags, SEV_ERROR, PH_BYTECODE, SIU_E0804, "Bytecode structure corrupt: %s", v);
             program_free(prog);
             return NULL;
         }
@@ -693,18 +693,18 @@ Program *program_read_siuc(const char *path, DiagList *diags, SourceSet *sources
     FILE *f = fopen(path, "rb");
 #endif
     if (!f) {
-        dl_add(diags, SEV_ERROR, PH_IO, SIU_E0601, "无法读取文件 “%s”", path);
+        dl_add(diags, SEV_ERROR, PH_IO, SIU_E0601, "Cannot read file \"%s\"", path);
         return NULL;
     }
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);
     rewind(f);
-    if (sz < 0) { fclose(f); dl_add(diags, SEV_ERROR, PH_IO, SIU_E0602, "读取失败"); return NULL; }
+    if (sz < 0) { fclose(f); dl_add(diags, SEV_ERROR, PH_IO, SIU_E0602, "Read failed"); return NULL; }
     unsigned char *raw = siu_malloc((size_t)sz + 1);
-    if (!raw) { fclose(f); dl_add(diags, SEV_ERROR, PH_INTERNAL, SIU_E9000, "内存不足"); return NULL; }
+    if (!raw) { fclose(f); dl_add(diags, SEV_ERROR, PH_INTERNAL, SIU_E9000, "Out of memory"); return NULL; }
     if (fread(raw, 1, (size_t)sz, f) != (size_t)sz) {
         fclose(f); siu_free(raw);
-        dl_add(diags, SEV_ERROR, PH_IO, SIU_E0602, "读取失败");
+        dl_add(diags, SEV_ERROR, PH_IO, SIU_E0602, "Read failed");
         return NULL;
     }
     fclose(f);
@@ -714,7 +714,7 @@ Program *program_read_siuc(const char *path, DiagList *diags, SourceSet *sources
     return prog;
 }
 
-/* ---------------- 指令合法性校验 ---------------- */
+/* ---------------- instruction legality validation ---------------- */
 
 const char *program_validate(Program *p)
 {
@@ -724,47 +724,47 @@ const char *program_validate(Program *p)
         for (int k = 0; k < pr->ncode; k++) {
             Insn *in = &pr->code[k];
             if (in->op < 0 || in->op >= OP__COUNT) {
-                snprintf(msg, sizeof msg, "原型 “%s” 第 %d 条指令 opcode 越界",
+                snprintf(msg, sizeof msg, "Prototype \"%s\": opcode out of range in instruction %d",
                          pr->name, k + 1);
                 return msg;
             }
             if (in->span < 0 || in->span >= p->nspans) {
-                snprintf(msg, sizeof msg, "原型 “%s” 第 %d 条指令 span 越界",
+                snprintf(msg, sizeof msg, "Prototype \"%s\": span out of range in instruction %d",
                          pr->name, k + 1);
                 return msg;
             }
             switch (in->op) {
             case OP_CONST: case OP_GET_FIELD: case OP_SET_FIELD: case OP_IMPORT:
                 if (in->operand < 0 || in->operand >= pr->nconsts) {
-                    snprintf(msg, sizeof msg, "原型 “%s” 第 %d 条指令常量下标越界",
+                    snprintf(msg, sizeof msg, "Prototype \"%s\": constant index out of range in instruction %d",
                              pr->name, k + 1);
                     return msg;
                 }
                 break;
             case OP_LOAD_LOCAL: case OP_STORE_LOCAL: case OP_NEWCELL:
                 if (in->operand < 0 || in->operand >= pr->nlocals) {
-                    snprintf(msg, sizeof msg, "原型 “%s” 第 %d 条指令局部槽越界",
+                    snprintf(msg, sizeof msg, "Prototype \"%s\": local slot out of range in instruction %d",
                              pr->name, k + 1);
                     return msg;
                 }
                 break;
             case OP_LOAD_UPVAL: case OP_STORE_UPVAL:
                 if (in->operand < 0 || in->operand >= pr->nupvals) {
-                    snprintf(msg, sizeof msg, "原型 “%s” 第 %d 条指令上值下标越界",
+                    snprintf(msg, sizeof msg, "Prototype \"%s\": upvalue index out of range in instruction %d",
                              pr->name, k + 1);
                     return msg;
                 }
                 break;
             case OP_LOAD_BUILTIN:
                 if (in->operand < 0 || in->operand >= 12) {
-                    snprintf(msg, sizeof msg, "原型 “%s” 第 %d 条指令内建下标越界",
+                    snprintf(msg, sizeof msg, "Prototype \"%s\": built-in index out of range in instruction %d",
                              pr->name, k + 1);
                     return msg;
                 }
                 break;
             case OP_MAKE_CLOSURE:
                 if (in->operand < 0 || in->operand >= p->nprotos) {
-                    snprintf(msg, sizeof msg, "原型 “%s” 第 %d 条指令原型下标越界",
+                    snprintf(msg, sizeof msg, "Prototype \"%s\": prototype index out of range in instruction %d",
                              pr->name, k + 1);
                     return msg;
                 }
@@ -772,7 +772,7 @@ const char *program_validate(Program *p)
             case OP_JUMP: case OP_JUMP_IF_FALSE: case OP_JUMP_IF_TRUE: case OP_ITER_NEXT: {
                 int target = k + 1 + in->operand;
                 if (target < 0 || target > pr->ncode) {
-                    snprintf(msg, sizeof msg, "原型 “%s” 第 %d 条指令跳转越界",
+                    snprintf(msg, sizeof msg, "Prototype \"%s\": jump target out of range in instruction %d",
                              pr->name, k + 1);
                     return msg;
                 }

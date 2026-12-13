@@ -1,5 +1,5 @@
-/* Siu 公共基础设施：内存包装、字符串复制、字符串驻留池、i64 溢出检查。
- * 约定：任何分配失败一律返回 NULL / false，绝不 abort，由上层转 SIU-E9000。
+/* Siu common infrastructure: memory wrappers, string copying, string intern pool, i64 overflow checks.
+ * Convention: any allocation failure returns NULL / false; never abort; the upper layer maps it to SIU-E9000.
  */
 #include "common.h"
 
@@ -8,14 +8,14 @@
 #include <stdint.h>
 #include <stdio.h>
 
-/* ---- 内存包装：失败返回 NULL，绝不 abort ---- */
+/* ---- Memory wrapper: returns NULL on failure, never abort ---- */
 
 #ifdef SIU_MEM_STATS
-/* 仅在 -DSIU_MEM_STATS 构建里统计分配/释放；默认构建这段不参与编译，零开销。
- * 口径：malloc/calloc/realloc(NULL) 计一次 alloc；realloc(p!=NULL) 同时计一次
- * alloc(新块) 与 free(旧块)；free(p!=NULL) 计一次 free。
- *  thus live = allocs - frees；进程退出时 live==0 即无泄漏。
- * 报告经 atexit 在 main 返回后打印到 stderr。 */
+/* Only counted in -DSIU_MEM_STATS builds; this section is not compiled in the default build, zero overhead.
+ * Counting rule: malloc/calloc/realloc(NULL) count as one alloc; realloc(p!=NULL) counts both
+ * one alloc (new block) and one free (old block); free(p!=NULL) counts one free.
+ * Thus live = allocs - frees; live==0 at process exit means no leak.
+ * The report is printed to stderr by atexit after main returns. */
 static long long g_ms_allocs = 0;
 static long long g_ms_frees = 0;
 static long long g_ms_live = 0;
@@ -62,9 +62,9 @@ void *siu_realloc(void *p, size_t n) {
         if (q) { g_ms_allocs++; g_ms_live++; g_ms_live_bytes += (long long)n; ms_ensure_atexit(); }
         return q;
     }
-    /* 旧块被新块取代：计一次 alloc(新) 与 free(旧)，live 不变；失败则旧块仍在。 */
+    /* The old block is replaced by the new one: count one alloc(new) and one free(old), live unchanged; on failure the old block remains. */
     void *q = realloc(p, n);
-    if (q) { g_ms_allocs++; g_ms_frees++; g_ms_live_bytes += (long long)n; /* 旧块字节数未知，只记增量近似 */ ms_ensure_atexit(); }
+    if (q) { g_ms_allocs++; g_ms_frees++; g_ms_live_bytes += (long long)n; /* old block byte count unknown, record only the incremental approximation */ ms_ensure_atexit(); }
     return q;
 #else
     return realloc(p, n);
@@ -79,7 +79,7 @@ void siu_free(void *p) {
 }
 
 #ifndef SIU_MEM_STATS
-/* 默认构建：空实现，保持符号存在 */
+/* Default build: empty implementation to keep the symbol present */
 void siu_mem_report(void) {
 }
 #endif
@@ -101,10 +101,10 @@ char *siu_strndup(const char *s, size_t n) {
     if (s == NULL) {
         return NULL;
     }
-    /* 只在 [0,n) 内找 NUL：调用方常把 n 定成 token 长度、s 指向整份源码，
-     * 若先 strlen(s) 会扫到源码末尾，在"每个标识符都不同"的大文件上退化成 O(N²)
-     * （66000 个唯一标识符实测 2.6s → 修复后 <20ms）。语义不变：最多复制 avail 字节，
-     * avail = min(n, 第一个 NUL 之前)。 */
+    /* Only search for NUL within [0,n): the caller often sets n to the token length and s points at the whole source;
+     * running strlen(s) first would scan to the end of the source and degrade to O(N^2) on a file where
+     * "every identifier is distinct" (measured 2.6s for 66000 unique identifiers -> <20ms after the fix).
+     * Semantics unchanged: copy at most avail bytes, avail = min(n, before the first NUL). */
     size_t avail = 0;
     while (avail < n && s[avail] != '\0') {
         avail++;
@@ -120,11 +120,11 @@ char *siu_strndup(const char *s, size_t n) {
     return r;
 }
 
-/* ---- 字符串驻留池：可扩容开放寻址哈希表（FNV-1a 64 位） ---- */
+/* ---- String intern pool: growable open-addressing hash table (FNV-1a 64-bit) ---- */
 
 struct StrPool {
-    char **slots;      /* cap 个槽；NULL 表示空，无墓碑（只插入不删除） */
-    size_t cap;        /* 2 的幂 */
+    char **slots;      /* cap slots; NULL means empty, no tombstones (insert-only, no deletion) */
+    size_t cap;        /* power of two */
     size_t count;
 };
 
@@ -191,7 +191,7 @@ const char *sp_intern_len(StrPool *sp, const char *s, size_t n) {
     if (sp == NULL || s == NULL) {
         return NULL;
     }
-    /* 装载因子 >= 0.75 时扩容 */
+    /* Grow when the load factor >= 0.75 */
     if ((sp->count + 1) * 4 >= sp->cap * 3) {
         if (!sp_grow(sp)) {
             return NULL;
@@ -229,7 +229,7 @@ size_t sp_count(const StrPool *sp) {
     return sp ? sp->count : 0;
 }
 
-/* ---- 有符号 64 位溢出检查：溢出返回 true，*out 不被写入 ---- */
+/* ---- Signed 64-bit overflow checks: return true on overflow, *out is not written ---- */
 
 bool i64_add_overflow(int64_t a, int64_t b, int64_t *out) {
 #if defined(__has_builtin)

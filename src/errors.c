@@ -1,910 +1,911 @@
-/* Siu 错误码目录（单一事实来源，docs/03 §3）
- * 71 个 SIU-E + 4 个 SIU-W，共 75 条；按码字符串升序排列，便于 explain --list。
- * 本文件不做任何渲染，只提供结构化记录。
+/* Siu error catalog (single source of truth, docs/03 §3)
+ * 71 SIU-E plus 4 SIU-W, 75 entries in total; sorted ascending by code string
+ * so that `explain --list` stays ordered. This file does no rendering at all;
+ * it only provides structured records.
  */
 #include "errors.h"
 
 #include <string.h>
 
-/* ---- E01xx 词法 lex ---- */
+/* ---- E01xx lex ---- */
 static const char *e0101_causes[] = {
-    "源码里出现了词法不认识的字符，例如 “@” “$” 或非 ASCII 标识符字符",
+    "The source contains a character the lexer does not recognize, such as '@', '$', or a non-ASCII identifier character",
 };
 static const char *e0101_fixes[] = {
-    "变量名只用英文字母、数字与下划线，且不以数字开头",
-    "需要特殊符号时改用语言内建的运算符（例如字符串拼接用 “..”）",
+    "Use only ASCII letters, digits and underscores in names, and never let a name start with a digit",
+    "When a special symbol is needed, use a built-in operator instead (concatenate strings with '..')",
 };
 static const char *e0101_related[] = { SIU_E0106, SIU_E0201 };
 
 static const char *e0102_causes[] = {
-    "字符串开了引号之后一直没有写结束引号",
-    "结束引号不小心打成了中文引号 “”",
+    "A string was opened but the closing quote never appears",
+    "The closing quote was accidentally typed as a full-width quote",
 };
 static const char *e0102_fixes[] = {
-    "在字符串末尾补上英文双引号 \"",
-    "检查是不是把换行写进了字符串（换行要用转义 \\n）",
+    "Append the closing double quote at the end of the string",
+    "Check whether a newline slipped into the string (write \\n for a line break)",
 };
 static const char *e0102_related[] = { SIU_E0103, SIU_E0203 };
 
 static const char *e0103_causes[] = {
-    "字符串里写了未登记的反斜杠转义",
+    "A string contains a backslash escape that is not registered",
 };
 static const char *e0103_fixes[] = {
-    "合法转义只有 \\n \\t \\r \\\\ \\\" \\'",
-    "要表示字面反斜杠请写两个反斜杠",
+    "The only valid escapes are \\n \\t \\r \\\\ \\\" \\'",
+    "Write two backslashes to produce one literal backslash",
 };
 static const char *e0103_related[] = { SIU_E0102 };
 
 static const char *e0104_causes[] = {
-    "数字字面量写法不合法，例如小数点后没有数字、两个小数点",
+    "The numeric literal is malformed, for example no digit after the decimal point or two decimal points",
 };
 static const char *e0104_fixes[] = {
-    "小数必须两侧都有数字：写 1.0 而不是 1.；写 0.5 而不是 .5",
-    "数字中间不要加空格或下划线",
+    "A float needs digits on both sides: write 1.0 rather than 1.; write 0.5 rather than .5",
+    "Do not put spaces or underscores inside a number",
 };
 static const char *e0104_related[] = { SIU_E0108 };
 
 static const char *e0105_causes[] = {
-    "块注释 /* 开了之后一直没有写 */ 闭合",
+    "A block comment was opened with /* and never closed with */",
 };
 static const char *e0105_fixes[] = {
-    "在注释结束处补上 */",
-    "临时注释大段代码时用单行 // 注释更不容易漏闭合",
+    "Add */ where the comment ends",
+    "When commenting out large chunks temporarily, use single-line // comments so a missing close is less likely",
 };
 static const char *e0105_related[] = { SIU_E0203, SIU_E0205 };
 
 static const char *e0106_causes[] = {
-    "文件不是合法的 UTF-8 编码（常见于 Windows 记事本存成 GBK）",
+    "The file is not valid UTF-8 (commonly caused by Windows Notepad saving it as GBK)",
 };
 static const char *e0106_fixes[] = {
-    "用编辑器把文件重新保存为 UTF-8 编码",
-    "Windows 记事本另存为时编码选择 UTF-8",
+    "Re-save the file as UTF-8 in your editor",
+    "In Windows Notepad, pick UTF-8 as the encoding in Save As",
 };
 static const char *e0106_related[] = { SIU_E0601 };
 
 static const char *e0107_causes[] = {
-    "标识符（变量名/函数名）超过了 255 个字符",
+    "An identifier (variable or function name) exceeds 255 characters",
 };
 static const char *e0107_fixes[] = {
-    "缩短命名，用有意义的短名",
-    "把长名字拆成多行短变量",
+    "Shorten the name while keeping it meaningful",
+    "Split a long name into several short variables",
 };
 static const char *e0107_related[] = { SIU_E0401 };
 
 static const char *e0108_causes[] = {
-    "整数字面量超出 64 位有符号整数范围（约 ±9.2×10^18）",
+    "An integer literal exceeds the signed 64-bit range (about +/-9.2x10^18)",
 };
 static const char *e0108_fixes[] = {
-    "改用 float 写法（写成 1.0 的形式）",
-    "把数字拆成多次计算，或确认是否真的需要这么大的数",
+    "Switch to a float literal (write it in the form 1.0)",
+    "Split the value across several computations, or confirm that a number this large is really needed",
 };
 static const char *e0108_related[] = { SIU_E0511 };
 
-/* ---- E02xx 语法 parse ---- */
+/* ---- E02xx parse ---- */
 static const char *e0201_causes[] = {
-    "当前位置出现了语法上不应该出现的 token",
+    "A token appears here that the grammar does not allow",
 };
 static const char *e0201_fixes[] = {
-    "检查上一行是不是少了分号或右括号",
-    "此处应该是一条语句或表达式的开头",
+    "Check the previous line for a missing semicolon or closing bracket",
+    "A statement or expression is expected to begin here",
 };
 static const char *e0201_related[] = { SIU_E0202, SIU_E0210 };
 
 static const char *e0202_causes[] = {
-    "解析器此处期望某个符号，却读到了另一个 token",
+    "The parser expected one token here but read a different one",
 };
 static const char *e0202_fixes[] = {
-    "把期望的符号补到对应位置",
-    "对照报错给出的两端 token 检查代码",
+    "Insert the expected token at the position the diagnostic names",
+    "Compare the two tokens named in the error against the code",
 };
 static const char *e0202_related[] = { SIU_E0201, SIU_E0205 };
 
 static const char *e0203_causes[] = {
-    "文件读完了，但还有结构没有闭合（括号/块/字符串）",
+    "The file ended while a structure (bracket, block or string) was still open",
 };
 static const char *e0203_fixes[] = {
-    "按提示补上缺少的结束符号",
-    "检查最近打开的 { ( 或 \" 是否忘记关闭",
+    "Add the missing closing token as the diagnostic instructs",
+    "Check whether the most recent {, ( or \" was left unclosed",
 };
 static const char *e0203_related[] = { SIU_E0205, SIU_E0102, SIU_E0105 };
 
 static const char *e0204_causes[] = {
-    "赋值号左边不是能被赋值的目标（字面量、运算结果不能被赋值）",
+    "The left-hand side of the assignment is not assignable (literals and computed results cannot be assigned to)",
 };
 static const char *e0204_fixes[] = {
-    "只能给变量、列表下标或 map 字段赋值",
-    "想更新值请写 let 重新绑定",
+    "Only variables, list indices and map fields can be assigned to",
+    "To rebind a value, declare it again with let",
 };
 static const char *e0204_related[] = { SIU_E0512 };
 
 static const char *e0205_causes[] = {
-    "开括号之后没有写对应的闭括号",
+    "An opening bracket has no matching closing bracket",
 };
 static const char *e0205_fixes[] = {
-    "按 note 指出的开括号位置补上对应的闭括号",
+    "Add the matching closing bracket at the opening position the note points to",
 };
 static const char *e0205_related[] = { SIU_E0203, SIU_E0202 };
 
 static const char *e0206_causes[] = {
-    "同一个函数里两个参数用了相同的名字",
+    "Two parameters of the same function share one name",
 };
 static const char *e0206_fixes[] = {
-    "把后一个参数改个不同的名字",
+    "Give the later parameter a different name",
 };
 static const char *e0206_related[] = { SIU_E0302 };
 
 static const char *e0207_causes[] = {
-    "把语言保留字（let/fn/if/for 等）当成了变量名",
+    "A reserved word (let/fn/if/for ...) was used as a variable name",
 };
 static const char *e0207_fixes[] = {
-    "换一个名字，或在原词后加下划线，例如 let_",
+    "Pick another name, or append an underscore such as let_",
 };
 static const char *e0207_related[] = { SIU_E0301 };
 
 static const char *e0208_causes[] = {
-    "写 for 循环时漏掉了 in 关键字",
+    "The in keyword is missing from a for loop",
 };
 static const char *e0208_fixes[] = {
-    "正确模板：for x in list { ... }",
+    "Correct form: for x in list { ... }",
 };
 static const char *e0208_related[] = { SIU_E0513 };
 
 static const char *e0209_causes[] = {
-    "fn 关键字后面直接跟了参数列表，没有函数名",
+    "The fn keyword is followed directly by a parameter list with no function name",
 };
 static const char *e0209_fixes[] = {
-    "命名函数：fn 名字(参数) { ... }",
-    "匿名函数写作 fn (参数) { ... }",
+    "Named function: fn name(params) { ... }",
+    "Anonymous function: fn (params) { ... }",
 };
 static const char *e0209_related[] = { SIU_E0211 };
 
 static const char *e0210_causes[] = {
-    "一条语句以二元运算符（+ - * 等）开头",
+    "A statement begins with a binary operator (+ - * ...)",
 };
 static const char *e0210_fixes[] = {
-    "把运算符移到上一行行尾，让表达式连成一条",
+    "Move the operator to the end of the previous line so the expression forms one statement",
 };
 static const char *e0210_related[] = { SIU_E0201 };
 
 static const char *e0211_causes[] = {
-    "在需要表达式的位置写了一个裸代码块 {}",
+    "A bare block {} appears where an expression is required",
 };
 static const char *e0211_fixes[] = {
-    "要把块当值用时包一层函数：fn () { ... }()",
+    "To use a block as a value, wrap it in a function: fn () { ... }()",
 };
 static const char *e0211_related[] = { SIU_E0209 };
 
 static const char *e0212_causes[] = {
-    "map 字面量的键不是字符串或标识符",
+    "A map literal key is neither a string nor an identifier",
 };
 static const char *e0212_fixes[] = {
-    "正确写法：{\"key\": value} 或 {key: value}",
+    "Valid forms: {\"key\": value} or {key: value}",
 };
 static const char *e0212_related[] = { SIU_E0504 };
 
 static const char *e0213_causes[] = {
-    "import 后面跟了不认识的内容",
+    "import is followed by something that is not recognized",
 };
 static const char *e0213_fixes[] = {
-    "import 后面只能是字符串路径，或 math/str/list 等内置模块名",
+    "After import only a string path or a built-in module name such as math/str/list is allowed",
 };
 static const char *e0213_related[] = { SIU_E0306 };
 
-/* ---- E03xx 语义 resolve ---- */
+/* ---- E03xx resolve ---- */
 static const char *e0301_causes[] = {
-    "用了一个从来没有声明过的名字",
+    "A name is used that was never declared",
 };
 static const char *e0301_fixes[] = {
-    "先用 let 声明这个变量再使用",
-    "若提示了相近名，按提示改拼写",
+    "Declare the variable with let before using it",
+    "When a similar name is suggested, fix the spelling accordingly",
 };
 static const char *e0301_related[] = { SIU_E0302, SIU_E0310 };
 
 static const char *e0302_causes[] = {
-    "在同一个作用域里用 let 声明了两次同名变量",
+    "let declares the same name twice in one scope",
 };
 static const char *e0302_fixes[] = {
-    "第二次直接赋值，不要再写 let",
-    "或把后一个变量改名",
+    "Assign directly the second time instead of writing let again",
+    "Or rename the later variable",
 };
 static const char *e0302_related[] = { SIU_E0206, SIU_W0303 };
 
 static const char *e0303_causes[] = {
-    "break 写在了循环外面",
+    "break appears outside a loop",
 };
 static const char *e0303_fixes[] = {
-    "把 break 移进 for 循环体",
-    "想提前结束函数请用 return",
+    "Move break into the for loop body",
+    "To end a function early, use return",
 };
 static const char *e0303_related[] = { SIU_E0304, SIU_E0305 };
 
 static const char *e0304_causes[] = {
-    "continue 写在了循环外面",
+    "continue appears outside a loop",
 };
 static const char *e0304_fixes[] = {
-    "把 continue 移进 for 循环体",
+    "Move continue into the for loop body",
 };
 static const char *e0304_related[] = { SIU_E0303 };
 
 static const char *e0305_causes[] = {
-    "return 写在了函数外面（模块顶层）",
+    "return appears outside a function (at module top level)",
 };
 static const char *e0305_fixes[] = {
-    "顶层不能 return，把逻辑包进 fn 里",
+    "Top level cannot return; wrap the logic in a fn",
 };
 static const char *e0305_related[] = { SIU_E0303 };
 
 static const char *e0306_causes[] = {
-    "import 的模块路径不存在，或不在允许的模块白名单里",
+    "The imported module path does not exist or is not on the allowed module whitelist",
 };
 static const char *e0306_fixes[] = {
-    "检查文件路径拼写与已搜索目录",
-    "内置模块白名单：math str list map io fs path json time rand env hash re os fmt test diag",
+    "Check the file path spelling and the directories that were searched",
+    "Built-in whitelist: math str list map io fs path json time rand env hash re os fmt test diag",
 };
 static const char *e0306_related[] = { SIU_E0213, SIU_E0307 };
 
 static const char *e0307_causes[] = {
-    "两个或多个模块互相 import，形成了循环",
+    "Two or more modules import each other, forming a cycle",
 };
 static const char *e0307_fixes[] = {
-    "把共用的类型与函数抽到第三个公共模块",
-    "打破其中一条 import 边",
+    "Move the shared types and functions into a third common module",
+    "Break one of the import edges",
 };
 static const char *e0307_related[] = { SIU_E0306 };
 
 static const char *e0308_causes[] = {
-    "export 后面跟的不是 fn 或 let 声明",
+    "export is followed by something other than a fn or let declaration",
 };
 static const char *e0308_fixes[] = {
-    "export 只能用于导出函数或常量：export fn f() {} / export let x = 1",
+    "export applies only to exported functions or constants: export fn f() {} / export let x = 1",
 };
 static const char *e0308_related[] = { SIU_E0311, SIU_E0310 };
 
 static const char *e0310_causes[] = {
-    "通过模块访问了一个该模块没有导出的名字",
+    "A name is accessed through a module that does not export it",
 };
 static const char *e0310_fixes[] = {
-    "在被访问模块里给该声明补 export",
-    "从 note 列出的真实导出名里选正确的那个",
+    "Add export to that declaration in the target module",
+    "Pick the right one from the real exports listed in the note",
 };
 static const char *e0310_related[] = { SIU_E0308, SIU_E0301 };
 
 static const char *e0311_causes[] = {
-    "export 写在了函数体或块内部",
+    "export appears inside a function body or block",
 };
 static const char *e0311_fixes[] = {
-    "把 export 声明移到模块顶层",
+    "Move the export declaration to module top level",
 };
 static const char *e0311_related[] = { SIU_E0308 };
 
 static const char *e0312_causes[] = {
-    "import 引入的名字和本模块已有声明撞名",
+    "A name introduced by import collides with an existing declaration in this module",
 };
 static const char *e0312_fixes[] = {
-    "用 as 起别名：import str as strlib",
-    "或改名其中一边",
+    "Alias it with as: import str as strlib",
+    "Or rename one of the two sides",
 };
 static const char *e0312_related[] = { SIU_E0302 };
 
 static const char *e0313_causes[] = {
-    "fs.write_bytes 的 bytes 列表里有元素不是 int，或取值不在 0..255",
+    "The bytes list passed to fs.write_bytes has an element that is not int, or a value outside 0..255",
 };
 static const char *e0313_fixes[] = {
-    "用 list<int> 且每项 0..255；写文本请用 fs.write_text",
+    "Use list<int> with every item in 0..255; for text use fs.write_text",
 };
 static const char *e0313_related[] = { SIU_E0604, SIU_E0501 };
 
 static const char *e0314_causes[] = {
-    "str.chr(n) 的 n 不是 int，或 <0，或 >0x10FFFF，或落在代理区 0xD800..0xDFFF",
+    "The n passed to str.chr(n) is not int, is <0, is >0x10FFFF, or falls inside the surrogate range 0xD800..0xDFFF",
 };
 static const char *e0314_fixes[] = {
-    "用 str.chr(0x4F60) 而非负数/代理区值",
+    "Use str.chr(0x4F60) instead of a negative or surrogate value",
 };
 static const char *e0314_related[] = { SIU_E0501, SIU_E0503 };
 
-/* ---- E04xx 编译限制 compile ---- */
+/* ---- E04xx compile ---- */
 static const char *e0401_causes[] = {
-    "一个函数里的局部变量数量超过了 65535 个",
+    "A function holds more than 65535 local variables",
 };
 static const char *e0401_fixes[] = {
-    "把大函数拆成几个小函数",
+    "Split the large function into several small ones",
 };
 static const char *e0401_related[] = { SIU_E0402, SIU_E0403 };
 
 static const char *e0402_causes[] = {
-    "整个程序的常量数量超过了 1048576 个",
+    "The whole program holds more than 1048576 constants",
 };
 static const char *e0402_fixes[] = {
-    "把数据挪到外部文件运行时读取，或拆分源文件",
+    "Load the data from an external file at run time, or split the source files",
 };
 static const char *e0402_related[] = { SIU_E0401 };
 
 static const char *e0403_causes[] = {
-    "函数过长导致跳转指令距离超过上限",
+    "The function is so long that a jump instruction exceeds its maximum distance",
 };
 static const char *e0403_fixes[] = {
-    "拆分巨型函数",
+    "Split the oversized function",
 };
 static const char *e0403_related[] = { SIU_E0401 };
 
 static const char *e0404_causes[] = {
-    "诊断条数超过了单次编译允许渲染的上限",
+    "The number of diagnostics exceeds the render limit of a single compilation",
 };
 static const char *e0404_fixes[] = {
-    "先修掉已列出的错误再重新编译",
-    "可用 --max-errors 调整一次显示多少条",
+    "Fix the errors already listed and recompile",
+    "Use --max-errors to change how many are displayed at once",
 };
 static const char *e0404_related[] = { SIU_E0701 };
 
 static const char *e0405_causes[] = {
-    "该构造尚未被原生后端（--emit=native）代码生成器实现",
+    "This construct is not implemented by the native backend (--emit=native) code generator",
 };
 static const char *e0405_fixes[] = {
-    "暂用 siu run（解释器/容器路径）运行该样例",
-    "或在原生后端为该构造补齐 x86-64 代码生成",
+    "Run the sample through siu run (interpreter/container route) for now",
+    "Or add x86-64 code generation for this construct in the native backend",
 };
 static const char *e0405_related[] = { SIU_E0403 };
 
-/* ---- E05xx 运行期 runtime ---- */
+/* ---- E05xx runtime ---- */
 static const char *e0501_causes[] = {
-    "用 “+” 拼接了字符串与数字",
-    "int 与 float 直接混用做算术",
+    "A string and a number were concatenated with '+'",
+    "int and float were mixed directly in arithmetic",
 };
 static const char *e0501_fixes[] = {
-    "拼接字符串：str(a) .. str(b)",
-    "统一数值类型：float(a) + b",
+    "Concatenate strings: str(a) .. str(b)",
+    "Unify numeric types: float(a) + b",
 };
 static const char *e0501_related[] = { SIU_E0510, SIU_E0515 };
 
 static const char *e0502_causes[] = {
-    "除法或取模的右操作数算出来是 0",
+    "The right operand of division or modulo evaluates to 0",
 };
 static const char *e0502_fixes[] = {
-    "除之前先判断分母是否为 0",
+    "Check that the denominator is not 0 before dividing",
 };
 static const char *e0502_related[] = { SIU_E0511 };
 
 static const char *e0503_causes[] = {
-    "下标超出了列表/字符串的有效范围",
+    "The index is outside the valid range of the list or string",
 };
 static const char *e0503_fixes[] = {
-    "访问前先检查下标是否在 0..len-1 内",
-    "用 len() 获取长度",
+    "Check that the index lies within 0..len-1 before accessing it",
+    "Use len() to obtain the length",
 };
 static const char *e0503_related[] = { SIU_E0514 };
 
 static const char *e0504_causes[] = {
-    "用了一个 map 里不存在的键",
+    "A key that does not exist in the map was used",
 };
 static const char *e0504_fixes[] = {
-    "用 map.has(m, k) 先判断",
-    "按 note 给出的相近键改正拼写",
+    "Test it first with map.has(m, k)",
+    "Correct the spelling according to the similar key given in the note",
 };
 static const char *e0504_related[] = { SIU_E0310, SIU_E0514 };
 
 static const char *e0505_causes[] = {
-    "在不是函数的值后面加了括号调用",
+    "Parentheses call a value that is not a function",
 };
 static const char *e0505_fixes[] = {
-    "检查是不是把变量名写错了",
-    "确认括号前面确实是 fn 类型的值",
+    "Check whether the variable name is misspelled",
+    "Confirm that the value before the parentheses really is of type fn",
 };
 static const char *e0505_related[] = { SIU_E0506, SIU_E0301 };
 
 static const char *e0506_causes[] = {
-    "调用函数时传的参数个数和声明不一致",
+    "The number of arguments passed does not match the declaration",
 };
 static const char *e0506_fixes[] = {
-    "按 note 指出的第几个参数补齐或删掉多余实参",
-    "对照函数签名核对参数个数",
+    "Add or remove arguments as the note instructs",
+    "Compare the argument count against the function signature",
 };
 static const char *e0506_related[] = { SIU_E0505, SIU_E0515 };
 
 static const char *e0507_causes[] = {
-    "在某类型上访问了不存在的字段",
+    "A nonexistent field was accessed on a type",
 };
 static const char *e0507_fixes[] = {
-    "按 note 给出的相近字段改正",
-    "确认对象是不是你以为的那个类型",
+    "Correct it according to the similar field given in the note",
+    "Confirm that the object really is the type you think it is",
 };
 static const char *e0507_related[] = { SIU_E0504, SIU_E0514 };
 
 static const char *e0508_causes[] = {
-    "assert 的条件在运行时是 false",
+    "The assert condition evaluated to false at run time",
 };
 static const char *e0508_fixes[] = {
-    "按消息里的表达式定位，检查前置数据",
-    "若是测试失败，按期望修正实现或测试",
+    "Locate the expression named in the message and check its input data",
+    "If a test failed, fix the implementation or the expectation",
 };
 static const char *e0508_related[] = { SIU_E0509, SIU_E0510 };
 
 static const char *e0509_causes[] = {
-    "程序主动调用了 error() / test.fail()",
+    "The program called error() / test.fail() deliberately",
 };
 static const char *e0509_fixes[] = {
-    "这是作者有意终止程序的路径，按消息排查业务逻辑",
+    "This is an intentional termination path chosen by the author; debug the business logic from the message",
 };
 static const char *e0509_related[] = { SIU_E0508 };
-/* E0509 help_policy = none：这是作者意图，不教用户去掉 error() */
+/* E0509 help_policy = none: the author meant it; never teach users to remove error() */
 
 static const char *e0510_causes[] = {
-    "if/while/谓词要求 bool，但给了其他类型",
+    "if/while/a predicate requires bool but received another type",
 };
 static const char *e0510_fixes[] = {
-    "比较产生 bool：x == true、x != nil、len(x) > 0",
+    "Produce a bool by comparison: x == true, x != nil, len(x) > 0",
 };
 static const char *e0510_related[] = { SIU_E0501, SIU_E0515 };
 
 static const char *e0511_causes[] = {
-    "整数运算结果超出了 64 位范围",
+    "An integer operation overflowed the 64-bit range",
 };
 static const char *e0511_fixes[] = {
-    "改用 float 计算",
-    "运算前先估算并检查边界",
+    "Compute with float instead",
+    "Estimate and check the bounds before the operation",
 };
 static const char *e0511_related[] = { SIU_E0108, SIU_E0502 };
 
 static const char *e0512_causes[] = {
-    "试图按下标给字符串的某个字符赋值",
+    "Attempted to assign to a single character of a string by index",
 };
 static const char *e0512_fixes[] = {
-    "字符串不可变，用切片拼接出一个新字符串",
+    "Strings are immutable; build a new string by concatenation",
 };
 static const char *e0512_related[] = { SIU_E0204 };
 
 static const char *e0513_causes[] = {
-    "for 遍历了一个不可迭代的值",
+    "for iterated over a value that is not iterable",
 };
 static const char *e0513_fixes[] = {
-    "可迭代的只有 list 与 str；map 请先 map.keys(m)",
+    "Only list and str are iterable; for a map use map.keys(m) first",
 };
 static const char *e0513_related[] = { SIU_E0208, SIU_E0515 };
 
 static const char *e0514_causes[] = {
-    "在 nil 上取字段、下标或调用",
+    "A field, index or call was taken on nil",
 };
 static const char *e0514_fixes[] = {
-    "使用前先判空：if x != nil { ... }",
+    "Check for nil before use: if x != nil { ... }",
 };
 static const char *e0514_related[] = { SIU_E0503, SIU_E0504 };
 
 static const char *e0515_causes[] = {
-    "标准库函数收到了类型不对或取值不合法的参数",
+    "A stdlib function received an argument of the wrong type or an invalid value",
 };
 static const char *e0515_fixes[] = {
-    "按消息给出的“第几个参数/期望什么类型/实际什么类型”修正调用",
-    "需要转换时用 str()/int()/float()",
+    "Fix the call using the which-argument/expected-type/actual-type details in the message",
+    "Convert where needed with str()/int()/float()",
 };
 static const char *e0515_related[] = { SIU_E0506, SIU_E0510 };
 
 static const char *e0516_causes[] = {
-    "递归调用层数超过了虚拟机上限",
+    "Recursion depth exceeds the virtual machine limit",
 };
 static const char *e0516_fixes[] = {
-    "把递归改写成循环 + 栈",
-    "检查递归是否缺少终止条件",
+    "Rewrite the recursion as a loop plus an explicit stack",
+    "Check whether the recursion lacks a base case",
 };
 static const char *e0516_related[] = { SIU_E0519 };
 
 static const char *e0517_causes[] = {
-    "把 NaN 或无穷大的 float 转成了 int",
+    "NaN or infinity was converted to int",
 };
 static const char *e0517_fixes[] = {
-    "转换前用 math.is_nan / math.is_inf 判断",
+    "Test with math.is_nan / math.is_inf before converting",
 };
 static const char *e0517_related[] = { SIU_E0515 };
 
 static const char *e0518_causes[] = {
-    "json.parse 收到的文本不是合法 JSON",
+    "The text passed to json.parse is not valid JSON",
 };
 static const char *e0518_fixes[] = {
-    "按消息给出的行列定位到出错位置",
-    "检查逗号、引号、括号是否配对",
+    "Use the line and column in the message to find the error",
+    "Check that commas, quotes and brackets are properly paired",
 };
 static const char *e0518_related[] = { SIU_E0102, SIU_E0205 };
 
 static const char *e0519_causes[] = {
-    "程序执行步数超过了安全上限（通常是死循环）",
+    "The program execution step count exceeds the safety limit (usually an infinite loop)",
 };
 static const char *e0519_fixes[] = {
-    "检查循环是否有退出条件",
-    "确认无死循环后可用 --max-steps=0 关闭上限",
+    "Check whether the loop has an exit condition",
+    "Once the loop is known to terminate, disable the limit with --max-steps=0",
 };
 static const char *e0519_related[] = { SIU_E0516 };
 
 static const char *e0520_causes[] = {
-    "<< / >> 的右操作数不在 0..63 内（SiU 的 int 是 64 位）",
+    "The right operand of << / >> is outside 0..63 (Siu int is 64-bit)",
 };
 static const char *e0520_fixes[] = {
-    "SiU 的 int 是 64 位；位移量 >= 64 未定义，按契约报错",
+    "Siu int is 64-bit; a shift count >= 64 is undefined and rejected by contract",
 };
 static const char *e0520_related[] = { SIU_E0501 };
 
-/* ---- E06xx 磁盘/IO io ---- */
+/* ---- E06xx io ---- */
 static const char *e0601_causes[] = {
-    "文件不存在，或当前用户没有读取权限",
+    "The file does not exist, or the current user cannot read it",
 };
 static const char *e0601_fixes[] = {
-    "检查路径拼写、相对路径基准目录与文件权限",
+    "Check the path spelling, the relative base directory and file permissions",
 };
 static const char *e0601_related[] = { SIU_E0602, SIU_E0604 };
 
 static const char *e0602_causes[] = {
-    "文件打开成功但读取中途失败",
+    "The file opened but reading failed midway",
 };
 static const char *e0602_fixes[] = {
-    "检查文件是否被其他程序独占占用",
-    "确认磁盘与权限正常",
+    "Check whether another program holds an exclusive lock on the file",
+    "Confirm that the disk and the permissions are healthy",
 };
 static const char *e0602_related[] = { SIU_E0601, SIU_E0603 };
 
 static const char *e0603_causes[] = {
-    "写入文件失败（目录不存在、磁盘满、只读）",
+    "Writing the file failed (directory missing, disk full, read-only)",
 };
 static const char *e0603_fixes[] = {
-    "确认目标目录存在且可写",
+    "Confirm that the target directory exists and is writable",
 };
 static const char *e0603_related[] = { SIU_E0602, SIU_E0604 };
 
 static const char *e0604_causes[] = {
-    "路径本身不合法（是目录当文件用、含非法字符、跨盘移动等）",
+    "The path itself is invalid (a directory used as a file, illegal characters, a cross-volume move, ...)",
 };
 static const char *e0604_fixes[] = {
-    "检查路径指向的到底是文件还是目录",
-    "去掉路径中的非法字符",
+    "Check whether the path names a file or a directory",
+    "Remove illegal characters from the path",
 };
 static const char *e0604_related[] = { SIU_E0601, SIU_E0603 };
 
-/* ---- E07xx 命令行 cli ---- */
+/* ---- E07xx cli ---- */
 static const char *e0701_causes[] = {
-    "命令行里出现了这个子命令不认识的选项",
+    "The command line contains an option this subcommand does not recognize",
 };
 static const char *e0701_fixes[] = {
-    "用 siu help 查看该子命令支持的全部选项",
+    "Run siu help to list every option the subcommand accepts",
 };
 static const char *e0701_related[] = { SIU_E0704, SIU_E0702 };
 
 static const char *e0702_causes[] = {
-    "某个选项后面缺少了它必须带的参数",
+    "An option is missing the argument it requires",
 };
 static const char *e0702_fixes[] = {
-    "按用法提示补上参数",
+    "Add the argument as the usage text describes",
 };
 static const char *e0702_related[] = { SIU_E0701 };
 
 static const char *e0703_causes[] = {
-    "两个不能同时使用的选项一起出现了",
+    "Two options that cannot be combined appear together",
 };
 static const char *e0703_fixes[] = {
-    "按提示二选一",
+    "Keep only one of them as the diagnostic suggests",
 };
 static const char *e0703_related[] = { SIU_E0701 };
 
 static const char *e0704_causes[] = {
-    "第一个位置参数不是已知的子命令",
+    "The first positional argument is not a known subcommand",
 };
 static const char *e0704_fixes[] = {
-    "可用子命令见 siu help 输出",
+    "See the siu help output for the available subcommands",
 };
 static const char *e0704_related[] = { SIU_E0701 };
 
-/* ---- E08xx 字节码 bytecode ---- */
+/* ---- E08xx bytecode ---- */
 static const char *e0801_causes[] = {
-    "给虚拟机的文件开头不是 Siu 字节码魔数（可能是别的文件）",
+    "The file handed to the VM does not begin with the Siu bytecode magic number (it may be some other file)",
 };
 static const char *e0801_fixes[] = {
-    "先用 siu build 编译出 .sioc 文件再运行",
+    "Compile with siu build to produce a .siuc file first, then run it",
 };
 static const char *e0801_related[] = { SIU_E0802, SIU_E0804 };
 
 static const char *e0802_causes[] = {
-    "字节码版本号与当前解释器支持的版本不一致",
+    "The bytecode version does not match the version the current interpreter supports",
 };
 static const char *e0802_fixes[] = {
-    "用当前版本的 siu 重新编译",
-    "或升级解释器",
+    "Recompile with the current siu version",
+    "Or upgrade the interpreter",
 };
 static const char *e0802_related[] = { SIU_E0801 };
 
-/* E0803 help_policy = none：只剩重编译，放 note 里说 */
+/* E0803 help_policy = none: only a recompile is left, and the note says so */
 static const char *e0803_causes[] = {
-    "字节码的 CRC32 校验和不符，文件内容被改过或损坏",
+    "The bytecode CRC32 checksum does not match; the file was modified or corrupted",
 };
 static const char *e0803_fixes[] = {
-    "用 siu build 重新编译生成新的 .sioc 文件",
+    "Recompile with siu build to produce a new .siuc file",
 };
 static const char *e0803_related[] = { SIU_E0804 };
 
 static const char *e0804_causes[] = {
-    "字节码内部结构越界/字段非法，文件已损坏",
+    "The bytecode structure is out of bounds or has an illegal field; the file is corrupted",
 };
 static const char *e0804_fixes[] = {
-    "用 siu build 重新编译",
+    "Recompile with siu build",
 };
 static const char *e0804_related[] = { SIU_E0803, SIU_E0801 };
 
-/* ---- E9000 内部 internal ---- */
-/* E9000 help_policy = none：不是用户代码问题 */
+/* ---- E9000 internal ---- */
+/* E9000 help_policy = none: this is not a problem in the user's code */
 static const char *e9000_causes[] = {
-    "解释器自身遇到了未预期的内部状态（这不是你的代码问题）",
+    "The interpreter hit an unexpected internal state (this is not a problem in your code)",
 };
 static const char *e9000_fixes[] = {
-    "带上最小复现命令向作者报告该内部错误编号",
+    "Report the internal error id to the author together with a minimal reproduction command",
 };
 static const char *e9000_related[] = { SIU_E0404 };
 
-/* ---- W03xx 警告 resolve ---- */
+/* ---- W03xx resolve ---- */
 static const char *w0301_causes[] = {
-    "let 声明了变量但之后从来没有读过它",
+    "let declared a variable that is never read afterwards",
 };
 static const char *w0301_fixes[] = {
-    "删掉这个没用的声明，或真正使用它",
-    "有意忽略时把名字改成下划线开头，例如 _x",
+    "Remove the unused declaration, or actually use it",
+    "When ignoring it intentionally, prefix the name with an underscore such as _x",
 };
 static const char *w0301_related[] = { SIU_W0303 };
 
 static const char *w0302_causes[] = {
-    "某条语句前面已经 return 了，永远执行不到",
+    "A statement follows a return and can never execute",
 };
 static const char *w0302_fixes[] = {
-    "删掉这段死代码，或把它移到 return 之前",
+    "Remove the dead code, or move it before the return",
 };
 static const char *w0302_related[] = { SIU_E0305 };
 
 static const char *w0303_causes[] = {
-    "内层声明的变量和外层同名，读到的会是内层那个",
+    "An inner declaration shadows an outer name; reads will see the inner one",
 };
 static const char *w0303_fixes[] = {
-    "改名内层变量让代码意图更清晰",
+    "Rename the inner variable so the intent is clear",
 };
 static const char *w0303_related[] = { SIU_E0302, SIU_W0301 };
 
-/* ---- W0901 运行期警告 runtime ---- */
+/* ---- W0901 runtime ---- */
 static const char *w0901_causes[] = {
-    "程序运行时主动调用了 diag.warn()",
+    "The program called diag.warn() at run time",
 };
 static const char *w0901_fixes[] = {
-    "按消息内容处理业务告警",
+    "Handle the business warning according to its message",
 };
 static const char *w0901_related[] = { SIU_E0509 };
 
-/* ---- 总表：严格按码字符串升序 ---- */
+/* ---- Master table: strictly ascending by code string ---- */
 static const ErrorInfo kErrors[76] = {
-    { SIU_E0101, "lex", "非法字符",
-      "无法识别的字符 “{char}”（U+{code}）",
+    { SIU_E0101, "lex", "Illegal character",
+      "Unrecognized character '{char}' (U+{code})",
       e0101_causes, 1, e0101_fixes, 2, e0101_related, 2, "always" },
-    { SIU_E0102, "lex", "字符串未闭合",
-      "字符串没有结束引号",
+    { SIU_E0102, "lex", "Unterminated string",
+      "The string has no closing quote",
       e0102_causes, 2, e0102_fixes, 2, e0102_related, 2, "always" },
-    { SIU_E0103, "lex", "非法转义",
-      "字符串里的转义 “{esc}” 无效",
+    { SIU_E0103, "lex", "Illegal escape",
+      "Invalid escape '{esc}' in the string",
       e0103_causes, 1, e0103_fixes, 2, e0103_related, 1, "always" },
-    { SIU_E0104, "lex", "非法数字字面量",
-      "数字字面量 “{text}” 写法不对",
+    { SIU_E0104, "lex", "Malformed numeric literal",
+      "Malformed numeric literal '{text}'",
       e0104_causes, 1, e0104_fixes, 2, e0104_related, 1, "always" },
-    { SIU_E0105, "lex", "块注释未闭合",
-      "块注释没有闭合（缺少 “*/”）",
+    { SIU_E0105, "lex", "Unterminated block comment",
+      "Block comment is not closed (missing '*/')",
       e0105_causes, 1, e0105_fixes, 2, e0105_related, 2, "always" },
-    { SIU_E0106, "lex", "源码不是合法 UTF-8",
-      "源码文件不是合法的 UTF-8（第 {offset} 字节）",
+    { SIU_E0106, "lex", "Source is not valid UTF-8",
+      "The source file is not valid UTF-8 (byte {offset})",
       e0106_causes, 1, e0106_fixes, 2, e0106_related, 1, "always" },
-    { SIU_E0107, "lex", "标识符过长",
-      "标识符过长（{n} 个字符，上限 255）",
+    { SIU_E0107, "lex", "Identifier too long",
+      "Identifier too long ({n} characters, limit 255)",
       e0107_causes, 1, e0107_fixes, 2, e0107_related, 1, "always" },
-    { SIU_E0108, "lex", "整数字面量溢出",
-      "整数字面量 “{text}” 超出 64 位整数范围",
+    { SIU_E0108, "lex", "Integer literal overflow",
+      "Integer literal '{text}' exceeds the 64-bit range",
       e0108_causes, 1, e0108_fixes, 2, e0108_related, 1, "always" },
 
-    { SIU_E0201, "parse", "意外的 token",
-      "这里不应该出现 “{token}”",
+    { SIU_E0201, "parse", "Unexpected token",
+      "'{token}' is not allowed here",
       e0201_causes, 1, e0201_fixes, 2, e0201_related, 2, "always" },
-    { SIU_E0202, "parse", "期望符号不符",
-      "期望 “{expected}”，却遇到 “{found}”",
+    { SIU_E0202, "parse", "Unexpected symbol",
+      "Expected '{expected}' but found '{found}'",
       e0202_causes, 1, e0202_fixes, 2, e0202_related, 2, "always" },
-    { SIU_E0203, "parse", "文件意外结束",
-      "文件在这里意外结束：还缺少 “{expected}”",
+    { SIU_E0203, "parse", "Unexpected end of file",
+      "The file ends here unexpectedly: still missing '{expected}'",
       e0203_causes, 1, e0203_fixes, 2, e0203_related, 3, "always" },
-    { SIU_E0204, "parse", "非法赋值目标",
-      "不能给 {desc} 赋值",
+    { SIU_E0204, "parse", "Invalid assignment target",
+      "Cannot assign to {desc}",
       e0204_causes, 1, e0204_fixes, 2, e0204_related, 1, "always" },
-    { SIU_E0205, "parse", "括号未闭合",
-      "“{open}” 没有闭合",
+    { SIU_E0205, "parse", "Unclosed bracket",
+      "'{open}' is not closed",
       e0205_causes, 1, e0205_fixes, 1, e0205_related, 2, "always" },
-    { SIU_E0206, "parse", "参数重名",
-      "参数 “{name}” 重复",
+    { SIU_E0206, "parse", "Duplicate parameter",
+      "Parameter '{name}' is declared twice",
       e0206_causes, 1, e0206_fixes, 1, e0206_related, 1, "always" },
-    { SIU_E0207, "parse", "保留字用作标识符",
-      "“{name}” 是保留字，不能当变量名",
+    { SIU_E0207, "parse", "Reserved word used as identifier",
+      "'{name}' is a reserved word and cannot be a variable name",
       e0207_causes, 1, e0207_fixes, 1, e0207_related, 1, "always" },
-    { SIU_E0208, "parse", "for 循环缺少 in",
-      "for 循环缺少 “in”",
+    { SIU_E0208, "parse", "for loop missing in",
+      "The for loop is missing 'in'",
       e0208_causes, 1, e0208_fixes, 1, e0208_related, 1, "always" },
-    { SIU_E0209, "parse", "fn 后缺少函数名",
-      "fn 后面缺少函数名",
+    { SIU_E0209, "parse", "fn is missing a name",
+      "fn is missing a function name",
       e0209_causes, 1, e0209_fixes, 2, e0209_related, 1, "always" },
-    { SIU_E0210, "parse", "语句以运算符开头",
-      "语句不能以 “{op}” 开头",
+    { SIU_E0210, "parse", "Statement starts with an operator",
+      "A statement cannot start with '{op}'",
       e0210_causes, 1, e0210_fixes, 1, e0210_related, 1, "always" },
-    { SIU_E0211, "parse", "裸块不是表达式",
-      "代码块 “{}” 不是表达式",
+    { SIU_E0211, "parse", "Bare block is not an expression",
+      "Code block '{}' is not an expression",
       e0211_causes, 1, e0211_fixes, 1, e0211_related, 1, "always" },
-    { SIU_E0212, "parse", "map 键非法",
-      "map 的键必须是字符串或标识符，这里是 {type}",
+    { SIU_E0212, "parse", "Illegal map key",
+      "A map key must be a string or an identifier, got {type}",
       e0212_causes, 1, e0212_fixes, 1, e0212_related, 1, "always" },
-    { SIU_E0213, "parse", "import 内容非法",
-      "import 后面只能是字符串路径或内置模块名",
+    { SIU_E0213, "parse", "Illegal import",
+      "import accepts only a string path or a built-in module name",
       e0213_causes, 1, e0213_fixes, 1, e0213_related, 1, "always" },
 
-    { SIU_E0301, "resolve", "未定义变量",
-      "未定义的变量 “{name}”",
+    { SIU_E0301, "resolve", "Undefined variable",
+      "Undefined variable '{name}'",
       e0301_causes, 1, e0301_fixes, 2, e0301_related, 2, "always" },
-    { SIU_E0302, "resolve", "同作用域重复声明",
-      "“{name}” 在当前作用域重复声明",
+    { SIU_E0302, "resolve", "Duplicate declaration in scope",
+      "'{name}' is declared twice in this scope",
       e0302_causes, 1, e0302_fixes, 2, e0302_related, 2, "always" },
-    { SIU_E0303, "resolve", "break 不在循环",
-      "“break” 只能出现在循环里",
+    { SIU_E0303, "resolve", "break outside a loop",
+      "'break' may only appear inside a loop",
       e0303_causes, 1, e0303_fixes, 2, e0303_related, 2, "always" },
-    { SIU_E0304, "resolve", "continue 不在循环",
-      "“continue” 只能出现在循环里",
+    { SIU_E0304, "resolve", "continue outside a loop",
+      "'continue' may only appear inside a loop",
       e0304_causes, 1, e0304_fixes, 1, e0304_related, 1, "always" },
-    { SIU_E0305, "resolve", "return 不在函数",
-      "“return” 只能出现在函数里",
+    { SIU_E0305, "resolve", "return outside a function",
+      "'return' may only appear inside a function",
       e0305_causes, 1, e0305_fixes, 1, e0305_related, 1, "always" },
-    { SIU_E0306, "resolve", "模块找不到",
-      "找不到模块 “{name}”",
+    { SIU_E0306, "resolve", "Module not found",
+      "Module '{name}' not found",
       e0306_causes, 1, e0306_fixes, 2, e0306_related, 2, "always" },
-    { SIU_E0307, "resolve", "循环引入",
-      "检测到循环引入：{chain}",
+    { SIU_E0307, "resolve", "Import cycle",
+      "Import cycle detected: {chain}",
       e0307_causes, 1, e0307_fixes, 2, e0307_related, 1, "always" },
-    { SIU_E0308, "resolve", "export 目标非法",
-      "export 只能用于 fn 或 let 声明",
+    { SIU_E0308, "resolve", "Illegal export target",
+      "export applies only to fn or let declarations",
       e0308_causes, 1, e0308_fixes, 1, e0308_related, 2, "always" },
-    { SIU_E0310, "resolve", "访问未导出的名字",
-      "模块 “{module}” 没有导出 “{name}”",
+    { SIU_E0310, "resolve", "Unexported name",
+      "Module '{module}' does not export '{name}'",
       e0310_causes, 1, e0310_fixes, 2, e0310_related, 2, "always" },
-    { SIU_E0311, "resolve", "export 不在顶层",
-      "export 只能写在模块顶层",
+    { SIU_E0311, "resolve", "export outside top level",
+      "export may only appear at module top level",
       e0311_causes, 1, e0311_fixes, 1, e0311_related, 1, "always" },
-    { SIU_E0312, "resolve", "引入绑定名冲突",
-      "引入名 “{name}” 与已有声明冲突",
+    { SIU_E0312, "resolve", "Import name conflict",
+      "Imported name '{name}' conflicts with an existing declaration",
       e0312_causes, 1, e0312_fixes, 2, e0312_related, 1, "always" },
-    { SIU_E0313, "runtime", "字节值越界",
-      "字节值必须是 0..255 的 int（第 {n} 个元素 = {x}）",
+    { SIU_E0313, "runtime", "Byte value out of range",
+      "Byte values must be ints in 0..255 (element {n} = {x})",
       e0313_causes, 1, e0313_fixes, 1, e0313_related, 2, "always" },
-    { SIU_E0314, "runtime", "非法 Unicode 码点",
-      "码点必须是 0..0x10FFFF（实际 = {x}）",
+    { SIU_E0314, "runtime", "Illegal Unicode code point",
+      "Code point must be in 0..0x10FFFF (actual = {x})",
       e0314_causes, 1, e0314_fixes, 1, e0314_related, 2, "always" },
 
-    { SIU_E0401, "compile", "局部槽超限",
-      "函数 “{fn}” 的局部变量过多（{n}，上限 65535）",
+    { SIU_E0401, "compile", "Too many local slots",
+      "Function '{fn}' has too many locals ({n}, limit 65535)",
       e0401_causes, 1, e0401_fixes, 1, e0401_related, 2, "always" },
-    { SIU_E0402, "compile", "常量池超限",
-      "常量过多（{n}，上限 1048576）",
+    { SIU_E0402, "compile", "Constant pool overflow",
+      "Too many constants ({n}, limit 1048576)",
       e0402_causes, 1, e0402_fixes, 2, e0402_related, 1, "always" },
-    { SIU_E0403, "compile", "跳转越界",
-      "跳转距离过大（{n} 条指令，上限 1048575）",
+    { SIU_E0403, "compile", "Jump out of range",
+      "Jump distance too large ({n} instructions, limit 1048575)",
       e0403_causes, 1, e0403_fixes, 1, e0403_related, 1, "always" },
-    { SIU_E0404, "compile", "诊断过多",
-      "诊断过多，已停止渲染",
+    { SIU_E0404, "compile", "Too many diagnostics",
+      "Too many diagnostics; rendering stopped",
       e0404_causes, 1, e0404_fixes, 2, e0404_related, 1, "none" },
-    { SIU_E0405, "compile", "原生后端暂不支持",
-      "原生后端（--emit=native）尚未实现该构造：{what}",
+    { SIU_E0405, "compile", "Unsupported in the native backend",
+      "The native backend (--emit=native) does not implement this construct yet: {what}",
       e0405_causes, 1, e0405_fixes, 2, e0405_related, 1, "always" },
 
-    { SIU_E0501, "runtime", "运算符类型不匹配",
-      "运算符 “{op}” 不支持 {left} 与 {right}",
+    { SIU_E0501, "runtime", "Operand type mismatch",
+      "Operator '{op}' does not support {left} and {right}",
       e0501_causes, 2, e0501_fixes, 2, e0501_related, 2, "always" },
-    { SIU_E0502, "runtime", "除零",
-      "除数为零（{left} / {right}）",
+    { SIU_E0502, "runtime", "Division by zero",
+      "Division by zero ({left} / {right})",
       e0502_causes, 1, e0502_fixes, 1, e0502_related, 1, "always" },
-    { SIU_E0503, "runtime", "索引越界",
-      "索引 {index} 超出范围（长度 {len}，有效 0..{max}）",
+    { SIU_E0503, "runtime", "Index out of bounds",
+      "Index {index} out of range (length {len}, valid 0..{max})",
       e0503_causes, 1, e0503_fixes, 2, e0503_related, 1, "always" },
-    { SIU_E0504, "runtime", "键不存在",
-      "map 里没有键 “{key}”",
+    { SIU_E0504, "runtime", "Key not found",
+      "The map has no key '{key}'",
       e0504_causes, 1, e0504_fixes, 2, e0504_related, 2, "always" },
-    { SIU_E0505, "runtime", "调用非函数",
-      "{value_desc} 不是函数，不能调用",
+    { SIU_E0505, "runtime", "Calling a non-function",
+      "{value_desc} is not a function and cannot be called",
       e0505_causes, 1, e0505_fixes, 2, e0505_related, 2, "always" },
-    { SIU_E0506, "runtime", "参数个数不符",
-      "函数 “{fn}” 需要 {expected} 个参数，实际传了 {got} 个",
+    { SIU_E0506, "runtime", "Wrong argument count",
+      "Function '{fn}' expects {expected} arguments but received {got}",
       e0506_causes, 1, e0506_fixes, 2, e0506_related, 2, "always" },
-    { SIU_E0507, "runtime", "字段不存在",
-      "{type} 上没有字段 “{name}”",
+    { SIU_E0507, "runtime", "Field not found",
+      "{type} has no field '{name}'",
       e0507_causes, 1, e0507_fixes, 2, e0507_related, 2, "always" },
-    { SIU_E0508, "runtime", "断言失败",
-      "断言失败：{expr_text}",
+    { SIU_E0508, "runtime", "Assertion failed",
+      "Assertion failed: {expr_text}",
       e0508_causes, 1, e0508_fixes, 2, e0508_related, 2, "always" },
-    { SIU_E0509, "runtime", "显式 error()",
-      "程序主动报错：{msg}",
+    { SIU_E0509, "runtime", "Explicit error()",
+      "The program reported an error: {msg}",
       e0509_causes, 1, e0509_fixes, 1, e0509_related, 1, "none" },
-    { SIU_E0510, "runtime", "条件不是 bool",
-      "条件必须是 bool，实际是 {type}",
+    { SIU_E0510, "runtime", "Condition is not bool",
+      "The condition must be bool, got {type}",
       e0510_causes, 1, e0510_fixes, 1, e0510_related, 2, "always" },
-    { SIU_E0511, "runtime", "整数溢出",
-      "整数溢出：{a} {op} {b} 超出 64 位范围",
+    { SIU_E0511, "runtime", "Integer overflow",
+      "Integer overflow: {a} {op} {b} exceeds the 64-bit range",
       e0511_causes, 1, e0511_fixes, 2, e0511_related, 2, "always" },
-    { SIU_E0512, "runtime", "字符串不可变",
-      "字符串不能按下标赋值",
+    { SIU_E0512, "runtime", "Strings are immutable",
+      "A string cannot be assigned by index",
       e0512_causes, 1, e0512_fixes, 1, e0512_related, 1, "always" },
-    { SIU_E0513, "runtime", "不可迭代",
-      "{type} 不能被 for 遍历",
+    { SIU_E0513, "runtime", "Not iterable",
+      "{type} cannot be iterated by for",
       e0513_causes, 1, e0513_fixes, 1, e0513_related, 2, "always" },
-    { SIU_E0514, "runtime", "对 nil 取字段或索引",
-      "nil 上没有字段/索引 “{name}”",
+    { SIU_E0514, "runtime", "Field or index on nil",
+      "nil has no field or index '{name}'",
       e0514_causes, 1, e0514_fixes, 1, e0514_related, 2, "always" },
-    { SIU_E0515, "runtime", "内建参数类型错误",
-      "{fn} 的参数 {n} 必须是 {expected}，实际是 {got}",
+    { SIU_E0515, "runtime", "Bad builtin argument",
+      "Argument {n} of {fn} must be {expected}, got {got}",
       e0515_causes, 1, e0515_fixes, 2, e0515_related, 2, "always" },
-    { SIU_E0516, "runtime", "递归过深",
-      "调用层数过深（超过 {limit} 层）",
+    { SIU_E0516, "runtime", "Recursion too deep",
+      "Call depth too deep (exceeds {limit} levels)",
       e0516_causes, 1, e0516_fixes, 2, e0516_related, 1, "always" },
-    { SIU_E0517, "runtime", "非有限值不能转换",
-      "{value} 不能转换为 int",
+    { SIU_E0517, "runtime", "Non-finite value cannot convert",
+      "{value} cannot be converted to int",
       e0517_causes, 1, e0517_fixes, 1, e0517_related, 1, "always" },
-    { SIU_E0518, "runtime", "JSON 解析失败",
-      "JSON 解析失败：{detail}（第 {line} 行第 {col} 列）",
+    { SIU_E0518, "runtime", "JSON parse failed",
+      "JSON parse failed: {detail} (line {line}, column {col})",
       e0518_causes, 1, e0518_fixes, 2, e0518_related, 2, "always" },
-    { SIU_E0519, "runtime", "指令步数超限",
-      "执行步数超过上限 {limit}",
+    { SIU_E0519, "runtime", "Step limit exceeded",
+      "Execution exceeded the step limit {limit}",
       e0519_causes, 1, e0519_fixes, 2, e0519_related, 1, "always" },
-    { SIU_E0520, "runtime", "位移量越界",
-      "位移量必须是 0..63 的 int（实际 = {x}）",
+    { SIU_E0520, "runtime", "Shift count out of range",
+      "The shift count must be an int in 0..63 (actual = {x})",
       e0520_causes, 1, e0520_fixes, 1, e0520_related, 1, "always" },
 
-    { SIU_E0601, "io", "文件不存在或不可读",
-      "无法读取文件 “{path}”",
+    { SIU_E0601, "io", "File missing or unreadable",
+      "Cannot read file '{path}'",
       e0601_causes, 1, e0601_fixes, 1, e0601_related, 2, "always" },
-    { SIU_E0602, "io", "读取失败",
-      "读取 “{path}” 失败：{os_error}",
+    { SIU_E0602, "io", "Read failed",
+      "Failed to read '{path}': {os_error}",
       e0602_causes, 1, e0602_fixes, 2, e0602_related, 2, "always" },
-    { SIU_E0603, "io", "写入失败",
-      "写入 “{path}” 失败：{os_error}",
+    { SIU_E0603, "io", "Write failed",
+      "Failed to write '{path}': {os_error}",
       e0603_causes, 1, e0603_fixes, 1, e0603_related, 2, "always" },
-    { SIU_E0604, "io", "路径非法",
-      "路径 “{path}” 不可用：{os_error}",
+    { SIU_E0604, "io", "Invalid path",
+      "Path '{path}' is unusable: {os_error}",
       e0604_causes, 1, e0604_fixes, 2, e0604_related, 2, "always" },
 
-    { SIU_E0701, "cli", "未知选项",
-      "未知选项 “{arg}”",
+    { SIU_E0701, "cli", "Unknown option",
+      "Unknown option '{arg}'",
       e0701_causes, 1, e0701_fixes, 1, e0701_related, 2, "always" },
-    { SIU_E0702, "cli", "缺少参数",
-      "{command} 缺少参数 “{what}”",
+    { SIU_E0702, "cli", "Missing argument",
+      "{command} is missing the argument '{what}'",
       e0702_causes, 1, e0702_fixes, 1, e0702_related, 1, "always" },
-    { SIU_E0703, "cli", "参数冲突",
-      "“{a}” 不能和 “{b}” 一起使用",
+    { SIU_E0703, "cli", "Conflicting arguments",
+      "'{a}' cannot be used together with '{b}'",
       e0703_causes, 1, e0703_fixes, 1, e0703_related, 1, "always" },
-    { SIU_E0704, "cli", "未知子命令",
-      "未知子命令 “{cmd}”",
+    { SIU_E0704, "cli", "Unknown subcommand",
+      "Unknown subcommand '{cmd}'",
       e0704_causes, 1, e0704_fixes, 1, e0704_related, 1, "always" },
 
-    { SIU_E0801, "bytecode", "字节码魔数不符",
-      "“{path}” 不是 Siu 字节码文件（魔数不符）",
+    { SIU_E0801, "bytecode", "Bytecode magic mismatch",
+      "'{path}' is not a Siu bytecode file (bad magic)",
       e0801_causes, 1, e0801_fixes, 1, e0801_related, 2, "always" },
-    { SIU_E0802, "bytecode", "字节码版本不支持",
-      "字节码版本 {v} 不受支持（本程序支持 1）",
+    { SIU_E0802, "bytecode", "Unsupported bytecode version",
+      "Bytecode version {v} is not supported (this build supports 1)",
       e0802_causes, 1, e0802_fixes, 2, e0802_related, 1, "always" },
-    { SIU_E0803, "bytecode", "字节码校验失败",
-      "字节码校验失败（CRC32 不符，文件可能损坏）",
+    { SIU_E0803, "bytecode", "Bytecode verification failed",
+      "Bytecode verification failed (CRC32 mismatch; the file may be corrupted)",
       e0803_causes, 1, e0803_fixes, 1, e0803_related, 1, "none" },
-    { SIU_E0804, "bytecode", "字节码结构损坏",
-      "字节码结构损坏：{detail}",
+    { SIU_E0804, "bytecode", "Corrupted bytecode structure",
+      "Bytecode structure is corrupted: {detail}",
       e0804_causes, 1, e0804_fixes, 1, e0804_related, 2, "always" },
 
-    { SIU_E9000, "internal", "内部错误",
-      "Siu 内部错误：{internal_id}",
+    { SIU_E9000, "internal", "Internal error",
+      "Siu internal error: {internal_id}",
       e9000_causes, 1, e9000_fixes, 1, e9000_related, 1, "none" },
 
-    { SIU_W0301, "resolve", "局部变量声明后从未使用",
-      "变量 “{name}” 声明后从未使用",
+    { SIU_W0301, "resolve", "Unused local",
+      "Variable '{name}' is declared but never used",
       w0301_causes, 1, w0301_fixes, 2, w0301_related, 1, "always" },
-    { SIU_W0302, "resolve", "return 之后不可达",
-      "这行代码永远不会执行（前面已经 return）",
-      w0302_causes, 1, w0302_fixes, 2, w0302_related, 1, "always" },
-    { SIU_W0303, "resolve", "遮蔽外层变量",
-      "“{name}” 遮蔽了外层的同名变量",
+    { SIU_W0302, "resolve", "Unreachable after return",
+      "This line never executes (a return came before it)",
+      w0302_causes, 1, w0302_fixes, 1, w0302_related, 1, "always" },
+    { SIU_W0303, "resolve", "Shadows an outer variable",
+      "'{name}' shadows an outer variable with the same name",
       w0303_causes, 1, w0303_fixes, 1, w0303_related, 2, "always" },
-    { SIU_W0901, "runtime", "程序主动警告",
+    { SIU_W0901, "runtime", "Program warning",
       "{msg}",
       w0901_causes, 1, w0901_fixes, 1, w0901_related, 1, "none" },
 };

@@ -1,5 +1,6 @@
-/* Siu 语法分析入口（docs/02 §4）
- * 解析器负责错误恢复：一次报告多条诊断，不因第一条错误停摆。
+/* Siu parser entry point (docs/02 section 4)
+ * The parser handles error recovery: it reports multiple diagnostics in one pass
+ * and does not stop at the first error.
  */
 #ifndef SIU_PARSER_H
 #define SIU_PARSER_H
@@ -9,8 +10,10 @@
 #include "diag.h"
 #include "common.h"
 
-/* 解析整份源码，构建 N_PROGRAM 节点。永不返回 NULL（顶层节点总会建立）。
- * 所有语法错误写入 diags；调用方用 dl_error_count() 判断是否成功。 */
+/* Parse the whole source file and build the N_PROGRAM node. Never returns NULL
+ * (the top-level node is always created).
+ * All syntax errors are written to diags; callers use dl_error_count() to
+ * determine success. */
 Node *parse_program(AstArena *ar, const char *file, const char *src, size_t len,
                     DiagList *diags, SourceSet *sources, StrPool *pool);
 

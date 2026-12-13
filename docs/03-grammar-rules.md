@@ -1,6 +1,6 @@
 # 03 — Grammar Rules
 
-> **Siu is experimental.** This is a test build. The rules below are the ones the 0.1.0 compiler actually enforces — they are checked against the acceptance suite, not aspirational — but they are allowed to change in the next release.
+> **Siu is experimental.** This is a test build. The rules below are the ones the 0.2.0 compiler actually enforces — they are checked against the acceptance suite, not aspirational — but they are allowed to change in the next release.
 
 This page is the contract. Where [02-syntax.md](02-syntax.md) shows you what code looks like, this page states what the compiler accepts, what it rejects, and what a running program will do.
 

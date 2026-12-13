@@ -1,5 +1,5 @@
-/* Siu 词法分析（docs/02 §2）
- * Token 带 Span，供诊断与指令级 Span 表使用。
+/* Siu lexical analysis (docs/02 sec 2)
+ * Tokens carry a Span, used by diagnostics and the instruction-level Span table.
  */
 #ifndef SIU_LEXER_H
 #define SIU_LEXER_H
@@ -10,7 +10,7 @@
 
 typedef enum TokenKind {
     TK_EOF = 0,
-    TK_ERROR,        /* 词法错误已记入 DiagList，但 Token 仍然产出，供解析器同步恢复 */
+    TK_ERROR,        /* lexical error already recorded in DiagList, but the Token is still emitted for parser sync recovery */
     TK_NEWLINE,
 
     TK_IDENT,
@@ -18,7 +18,7 @@ typedef enum TokenKind {
     TK_FLOAT,
     TK_STR,
 
-    /* 13 关键字 */
+    /* 13 keywords */
     TK_LET,
     TK_FN,
     TK_IF,
@@ -33,7 +33,7 @@ typedef enum TokenKind {
     TK_EXPORT,
     TK_AS,
 
-    /* 保留字面量与逻辑词 */
+    /* reserved literals and logical operators */
     TK_TRUE,
     TK_FALSE,
     TK_NIL,
@@ -41,7 +41,7 @@ typedef enum TokenKind {
     TK_OR,
     TK_NOT,
 
-    /* 运算符与标点 */
+    /* operators and punctuation */
     TK_PLUS,
     TK_MINUS,
     TK_STAR,
@@ -55,7 +55,7 @@ typedef enum TokenKind {
     TK_GT,
     TK_GE,
     TK_ASSIGN,
-    TK_BANG,          /* ! 等价 not */
+    TK_BANG,          /* ! equivalent to not */
     TK_LPAREN,
     TK_RPAREN,
     TK_LBRACKET,
@@ -67,12 +67,12 @@ typedef enum TokenKind {
     TK_COLON,
     TK_DOT,
 
-    /* 位运算符（docs/02 §3.6，docs/08 §1.7）：运算符标点，不是关键字。
-     * 追加在枚举末尾，保持既有 kind 数值不变（50 → 56）。 */
+    /* Bitwise operators (docs/02 sec 3.6, docs/08 sec 1.7): operator punctuation, not keywords.
+     * Appended at the end of the enum so existing kind numeric values stay unchanged (50 -> 56). */
     TK_BITAND,        /* &  */
     TK_BITOR,         /* |  */
     TK_BXOR,          /* ^  */
-    TK_BNOT,          /* ~ （一元） */
+    TK_BNOT,          /* ~ (unary) */
     TK_SHL,           /* << */
     TK_SHR            /* >> */
 } TokenKind;
@@ -80,18 +80,18 @@ typedef enum TokenKind {
 typedef struct Token {
     TokenKind   kind;
     Span        span;
-    const char *text;    /* 标识符/数字/标点的原文（驻留）；其它为 NULL */
-    Value       value;   /* TK_INT / TK_FLOAT / TK_STR 的字面量值 */
+    const char *text;    /* raw text of identifier/number/punctuation (interned); NULL otherwise */
+    Value       value;   /* literal value for TK_INT / TK_FLOAT / TK_STR */
 } Token;
 
-/* 关键字/标点的显示文本，例如 TK_LET -> "let"、TK_RBRACE -> "}" */
+/* Display text for keywords/punctuation, e.g. TK_LET -> "let", TK_RBRACE -> "}" */
 const char *token_kind_text(TokenKind kind);
-/* 出错信息里使用的 token 显示：标识符/数字/字符串给原文（字符串带引号），关键字给关键字本身 */
+/* Token display used in error messages: identifier/number/string show raw text (strings quoted), keyword shows the keyword itself */
 const char *token_display(const Token *t);
 
 typedef struct Lexer Lexer;
 
-/* file 会被 ss_add 驻留；src 的所有权不转移（lexer 只读） */
+/* file is interned by ss_add; ownership of src does not transfer (lexer only reads) */
 Lexer *lexer_new(const char *file, const char *src, size_t len,
                  DiagList *diags, SourceSet *sources);
 void   lexer_free(Lexer *lx);

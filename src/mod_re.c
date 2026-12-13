@@ -1,6 +1,6 @@
-/* Siu 标准库 re 模块（docs/04 第 125-128 行）
- * 自带正则引擎：pattern -> 指令序列 -> 显式栈回溯执行。
- * 所有长度/下标按 Unicode 码点；无第三方库；C 递归只出现在模式编译阶段（嵌套上限 64）。
+/* Siu standard library re module (docs/04 lines 125-128)
+ * Built-in regex engine: pattern -> instruction sequence -> explicit stack backtracking execution.
+ * All lengths/indexes are Unicode code points; no third-party libraries; C recursion appears only in the pattern compilation phase (nesting limit 64).
  */
 #include "stdlib.h"
 #include "value.h"
@@ -48,7 +48,7 @@ struct Node {
     int      cls;
     int      gid;
     int      min;
-    int      max;   /* -1 = 无上限 */
+    int      max;   /* -1 = no limit */
     Node    *x;
     Node    *y;
 };
@@ -77,7 +77,7 @@ typedef struct {
     int cap[2 * (RE_MAX_GROUPS + 1)];
 } BT;
 
-/* ---------------- 基本助手 ---------------- */
+/* ---------------- Basic helpers ---------------- */
 
 static uint32_t peek(const Ctx *x) {
     return (x->pos >= 0 && x->pos < x->pn) ? x->pcp[x->pos] : 0;
@@ -93,7 +93,7 @@ static void rerr(Ctx *x, int pos, const char *msg) {
 static Node *new_node(Ctx *x, int op) {
     Node *n;
     if (x->nn >= RE_MAX_NODES) {
-        rerr(x, x->pos, "正则过于复杂：节点数过多");
+        rerr(x, x->pos, "Regex too complex: too many nodes");
         return NULL;
     }
     n = &x->nodes[x->nn++];
@@ -107,7 +107,7 @@ static Node *new_node(Ctx *x, int op) {
 static int emit(Ctx *x, int op) {
     int idx;
     if (x->plen >= RE_MAX_PROG) {
-        rerr(x, x->pos, "正则过于复杂：指令数过多");
+        rerr(x, x->pos, "Regex too complex: too many instructions");
         return -1;
     }
     idx = x->plen++;
@@ -116,7 +116,7 @@ static int emit(Ctx *x, int op) {
     return idx;
 }
 
-/* ---------------- 字符类 ---------------- */
+/* ---------------- Character classes ---------------- */
 
 static void cls_add(Class *c, uint32_t lo, uint32_t hi) {
     if (c->nr >= RE_MAX_RANGES) return;
@@ -150,7 +150,7 @@ static bool cls_match(const Class *c, uint32_t cp) {
     return c->neg ? !in : in;
 }
 
-/* 转义字符 -> 码点；\d 等集合转义由调用方处理 */
+/* Escape character -> code point; set escapes such as \d are handled by the caller */
 static uint32_t esc_cp(uint32_t e) {
     if (e == 'n') return '\n';
     if (e == 't') return '\t';
@@ -161,7 +161,7 @@ static uint32_t esc_cp(uint32_t e) {
     return e;
 }
 
-/* ---------------- 模式解析 ---------------- */
+/* ---------------- Pattern parsing ---------------- */
 
 static Node *p_alt(Ctx *x, int depth);
 static Node *p_cat(Ctx *x, int depth);
@@ -175,7 +175,7 @@ static int parse_class(Ctx *x, int depth) {
     (void)depth;
 
     if (x->ncl >= RE_MAX_CLASSES) {
-        rerr(x, x->pos, "正则过于复杂：字符类过多");
+        rerr(x, x->pos, "Regex too complex: too many character classes");
         return -1;
     }
     idx = x->ncl++;
@@ -196,7 +196,7 @@ static int parse_class(Ctx *x, int depth) {
             uint32_t e;
             x->pos++;
             e = peek(x);
-            if (e == 0) { rerr(x, x->pos, "字符类以反斜杠结尾"); return -1; }
+            if (e == 0) { rerr(x, x->pos, "Character class ends with a backslash"); return -1; }
             x->pos++;
             if (e == 'd') { cls_add_digit(c); continue; }
             if (e == 'D') { cls_add_digit(c); continue; }
@@ -205,7 +205,7 @@ static int parse_class(Ctx *x, int depth) {
             if (e == 's') { cls_add_space(c); continue; }
             if (e == 'S') { cls_add_space(c); continue; }
             if (e == 'p' || e == 'P') {
-                rerr(x, x->pos, "不支持 Unicode 属性类 \\p");
+                rerr(x, x->pos, "Unicode property class \\p is not supported");
                 return -1;
             }
             a = esc_cp(e);
@@ -224,7 +224,7 @@ static int parse_class(Ctx *x, int depth) {
                 uint32_t e;
                 x->pos++;
                 e = peek(x);
-                if (e == 0) { rerr(x, x->pos, "字符类以反斜杠结尾"); return -1; }
+                if (e == 0) { rerr(x, x->pos, "Character class ends with a backslash"); return -1; }
                 x->pos++;
                 b = esc_cp(e);
             } else {
@@ -232,7 +232,7 @@ static int parse_class(Ctx *x, int depth) {
                 x->pos++;
             }
             if (b < a) {
-                rerr(x, x->pos, "字符类范围起点大于终点");
+                rerr(x, x->pos, "Character class range start is greater than end");
                 return -1;
             }
         }
@@ -241,7 +241,7 @@ static int parse_class(Ctx *x, int depth) {
 
     if (x->bad) return -1;
     if (!closed) {
-        rerr(x, x->pos, "字符类缺少右方括号 ]");
+        rerr(x, x->pos, "Character class missing closing bracket ]");
         return -1;
     }
     return idx;
@@ -252,7 +252,7 @@ static Node *p_atom(Ctx *x, int depth) {
     Node *n;
 
     if (depth > RE_MAX_NEST) {
-        rerr(x, x->pos, "正则嵌套超过 64 层");
+        rerr(x, x->pos, "Regex nesting exceeds 64 levels");
         return NULL;
     }
     if (x->pos >= x->pn) return new_node(x, N_EMPTY);
@@ -264,20 +264,20 @@ static Node *p_atom(Ctx *x, int depth) {
         Node *child;
         x->pos++;
         if (peek(x) == '?') {
-            rerr(x, x->pos, "不支持 (?...) 构造（lookaround / 命名分组 / 内联标志）；"
-                           "支持：字面量 . * + ? {m,n} [] [^] ^ $ | () \\d \\w \\s \\D \\W \\S \\1..\\9");
+            rerr(x, x->pos, "Unsupported (?...) construct (lookaround / named groups / inline flags); "
+                           "supported: literals . * + ? {m,n} [] [^] ^ $ | () \\d \\w \\s \\D \\W \\S \\1..\\9");
             return NULL;
         }
         x->ngroups++;
         if (x->ngroups > RE_MAX_GROUPS) {
-            rerr(x, x->pos, "捕获分组过多（最多 9 个）");
+            rerr(x, x->pos, "Too many capture groups (at most 9)");
             return NULL;
         }
         gid = x->ngroups;
         child = p_alt(x, depth + 1);
         if (x->bad || child == NULL) return NULL;
         if (peek(x) != ')') {
-            rerr(x, x->pos, "分组缺少右括号 )");
+            rerr(x, x->pos, "Group missing closing parenthesis )");
             return NULL;
         }
         x->pos++;
@@ -298,16 +298,16 @@ static Node *p_atom(Ctx *x, int depth) {
     if (cp == '.') { x->pos++; return new_node(x, N_ANY); }
     if (cp == '^') { x->pos++; return new_node(x, N_BOL); }
     if (cp == '$') { x->pos++; return new_node(x, N_EOL); }
-    if (cp == '*') { rerr(x, x->pos, "量词 * 没有可重复的对象"); return NULL; }
-    if (cp == '+') { rerr(x, x->pos, "量词 + 没有可重复的对象"); return NULL; }
-    if (cp == '?') { rerr(x, x->pos, "量词 ? 没有可重复的对象"); return NULL; }
-    if (cp == '{') { rerr(x, x->pos, "量词 {m,n} 没有可重复的对象"); return NULL; }
+    if (cp == '*') { rerr(x, x->pos, "Quantifier * has nothing to repeat"); return NULL; }
+    if (cp == '+') { rerr(x, x->pos, "Quantifier + has nothing to repeat"); return NULL; }
+    if (cp == '?') { rerr(x, x->pos, "Quantifier ? has nothing to repeat"); return NULL; }
+    if (cp == '{') { rerr(x, x->pos, "Quantifier {m,n} has nothing to repeat"); return NULL; }
 
     if (cp == '\\') {
         uint32_t e;
         x->pos++;
         if (x->pos >= x->pn) {
-            rerr(x, x->pos, "正则不能以反斜杠结尾");
+            rerr(x, x->pos, "Regex cannot end with a backslash");
             return NULL;
         }
         e = peek(x);
@@ -315,7 +315,7 @@ static Node *p_atom(Ctx *x, int depth) {
         if (e >= '1' && e <= '9') {
             int g = (int)(e - '0');
             if (g > x->ngroups) {
-                rerr(x, x->pos, "反向引用指向不存在的分组");
+                rerr(x, x->pos, "Backreference refers to a nonexistent group");
                 return NULL;
             }
             n = new_node(x, N_BACKREF);
@@ -326,7 +326,7 @@ static Node *p_atom(Ctx *x, int depth) {
         if (e == 'd' || e == 'D' || e == 'w' || e == 'W' || e == 's' || e == 'S') {
             Class *c;
             if (x->ncl >= RE_MAX_CLASSES) {
-                rerr(x, x->pos, "正则过于复杂：字符类过多");
+                rerr(x, x->pos, "Regex too complex: too many character classes");
                 return NULL;
             }
             c = &x->classes[x->ncl++];
@@ -343,11 +343,11 @@ static Node *p_atom(Ctx *x, int depth) {
             return n;
         }
         if (e == 'p' || e == 'P') {
-            rerr(x, x->pos, "不支持 Unicode 属性类 \\p；支持：\\d \\w \\s \\D \\W \\S \\1..\\9");
+            rerr(x, x->pos, "Unicode property class \\p is not supported; supported: \\d \\w \\s \\D \\W \\S \\1..\\9");
             return NULL;
         }
         if (e == 'b' || e == 'B') {
-            rerr(x, x->pos, "不支持单词边界 \\b；支持：\\d \\w \\s \\D \\W \\S \\1..\\9");
+            rerr(x, x->pos, "Word boundary \\b is not supported; supported: \\d \\w \\s \\D \\W \\S \\1..\\9");
             return NULL;
         }
         n = new_node(x, N_CHAR);
@@ -363,17 +363,17 @@ static Node *p_atom(Ctx *x, int depth) {
     return n;
 }
 
-/* 解析 {m} / {m,n} / {m,}；调用时 pos 指向 '{' */
+/* Parse {m} / {m,n} / {m,}; on entry pos points to '{' */
 static bool parse_brace(Ctx *x, int *pmin, int *pmax) {
     int lo = 0, hi = -1, digits = 0;
     x->pos++; /* '{' */
     while (peek(x) >= '0' && peek(x) <= '9') {
         lo = lo * 10 + (int)(peek(x) - '0');
-        if (lo > 1000) { rerr(x, x->pos, "{m,n} 的下界不能超过 1000"); return false; }
+        if (lo > 1000) { rerr(x, x->pos, "The lower bound of {m,n} cannot exceed 1000"); return false; }
         x->pos++;
         digits++;
     }
-    if (digits == 0) { rerr(x, x->pos, "{m,n} 缺少下界数字"); return false; }
+    if (digits == 0) { rerr(x, x->pos, "{m,n} missing lower bound digit"); return false; }
 
     if (peek(x) == '}') {
         hi = lo;
@@ -384,16 +384,16 @@ static bool parse_brace(Ctx *x, int *pmin, int *pmax) {
         hi = 0;
         while (peek(x) >= '0' && peek(x) <= '9') {
             hi = hi * 10 + (int)(peek(x) - '0');
-            if (hi > 1000) { rerr(x, x->pos, "{m,n} 的上界不能超过 1000"); return false; }
+            if (hi > 1000) { rerr(x, x->pos, "The upper bound of {m,n} cannot exceed 1000"); return false; }
             x->pos++;
             hd++;
         }
         if (hd == 0) hi = -1;
-        if (hi >= 0 && hi < lo) { rerr(x, x->pos, "{m,n} 要求 m <= n"); return false; }
-        if (peek(x) != '}') { rerr(x, x->pos, "{m,n} 缺少右花括号 }"); return false; }
+        if (hi >= 0 && hi < lo) { rerr(x, x->pos, "{m,n} requires m <= n"); return false; }
+        if (peek(x) != '}') { rerr(x, x->pos, "{m,n} missing closing brace }"); return false; }
         x->pos++;
     } else {
-        rerr(x, x->pos, "{m,n} 写法不合法");
+        rerr(x, x->pos, "Invalid {m,n} form");
         return false;
     }
     *pmin = lo;
@@ -420,11 +420,11 @@ static Node *p_rep(Ctx *x, int depth) {
         }
 
         if (atom->op == N_REP) {
-            rerr(x, x->pos, "不能对已带量词的对象再加量词");
+            rerr(x, x->pos, "Cannot quantify an already quantified expression");
             return NULL;
         }
         if (peek(x) == '?') {
-            rerr(x, x->pos, "不支持惰性量词（*? +? ?? {m,n}?）");
+            rerr(x, x->pos, "Lazy quantifiers (*? +? ?? {m,n}?) are not supported");
             return NULL;
         }
         rep = new_node(x, N_REP);
@@ -459,8 +459,8 @@ static Node *p_cat(Ctx *x, int depth) {
             last = cat;
         }
     }
-    /* 拼接树累存在 last；必须返回 last，而不是 first（first 只是首个原子，
-     * 返回它会丢掉第二个及以后的原子——多 token 正则只匹配第一个 token）。 */
+    /* The concatenation tree accumulates in last; must return last, not first (first is only the first atom,
+     * returning it drops the second and later atoms, so a multi-token regex matches only the first token). */
     if (!last) last = new_node(x, N_EMPTY);
     return last;
 }
@@ -483,7 +483,7 @@ static Node *p_alt(Ctx *x, int depth) {
     return left;
 }
 
-/* ---------------- AST -> 指令 ---------------- */
+/* ---------------- AST -> instructions ---------------- */
 
 static int comp(Ctx *x, Node *n) {
     int i;
@@ -565,7 +565,7 @@ static int comp(Ctx *x, Node *n) {
         return 0;
     }
     default:
-        rerr(x, x->pos, "内部错误：未知 AST 节点");
+        rerr(x, x->pos, "Internal error: unknown AST node");
         return -1;
     }
 }
@@ -579,12 +579,12 @@ static bool re_compile(Str *pat, Ctx *x) {
         uint32_t cp;
         size_t next;
         if (x->pn >= RE_MAX_PATTERN_CP) {
-            snprintf(x->err, sizeof x->err, "pattern 过长（最多 %d 个码点）", RE_MAX_PATTERN_CP);
+            snprintf(x->err, sizeof x->err, "Pattern too long (at most %d code points)", RE_MAX_PATTERN_CP);
             x->bad = true;
             return false;
         }
         if (!utf8_decode_at(pat->data, pat->len_bytes, pos, &cp, &next)) {
-            snprintf(x->err, sizeof x->err, "pattern 含非法 UTF-8 字节（字节偏移 %zu）", pos);
+            snprintf(x->err, sizeof x->err, "Pattern contains invalid UTF-8 bytes (byte offset %zu)", pos);
             x->bad = true;
             x->errpos = (int)pos;
             return false;
@@ -596,7 +596,7 @@ static bool re_compile(Str *pat, Ctx *x) {
     root = p_alt(x, 0);
     if (!root || x->bad) return false;
     if (x->pos < x->pn) {
-        rerr(x, x->pos, "多余的右括号 )");
+        rerr(x, x->pos, "Extra closing parenthesis )");
         return false;
     }
     if (comp(x, root) < 0) return false;
@@ -604,9 +604,9 @@ static bool re_compile(Str *pat, Ctx *x) {
     return true;
 }
 
-/* ---------------- 执行 ---------------- */
+/* ---------------- Execution ---------------- */
 
-/* 1 匹配 / 0 不匹配 / -1 步数超限或内存不足 */
+/* 1 match / 0 no match / -1 step limit exceeded or out of memory */
 static int re_exec(const Ctx *x, const uint32_t *t, int n, int start,
                    int *caps, char *err, size_t errcap) {
     int pc = 0, sp = start;
@@ -616,7 +616,7 @@ static int re_exec(const Ctx *x, const uint32_t *t, int n, int start,
 
     stack = (BT *)siu_malloc(cap_n * sizeof(BT));
     if (!stack) {
-        snprintf(err, errcap, "内存不足");
+        snprintf(err, errcap, "Out of memory");
         return -1;
     }
     for (int i = 0; i < 2 * (RE_MAX_GROUPS + 1); i++) caps[i] = -1;
@@ -625,7 +625,7 @@ static int re_exec(const Ctx *x, const uint32_t *t, int n, int start,
         const Inst *in;
         steps++;
         if (steps > RE_MAX_STEPS) {
-            snprintf(err, errcap, "正则执行步数超限（可能的灾难性回溯）");
+            snprintf(err, errcap, "Regex execution step limit exceeded (possible catastrophic backtracking)");
             siu_free(stack);
             return -1;
         }
@@ -672,13 +672,13 @@ static int re_exec(const Ctx *x, const uint32_t *t, int n, int start,
                 BT *ns;
                 if (ncap > RE_MAX_STATES) ncap = RE_MAX_STATES;
                 if (cap_n >= RE_MAX_STATES) {
-                    snprintf(err, errcap, "正则执行步数超限（回溯状态过多）");
+                    snprintf(err, errcap, "Regex execution step limit exceeded (too many backtracking states)");
                     siu_free(stack);
                     return -1;
                 }
                 ns = (BT *)siu_realloc(stack, ncap * sizeof(BT));
                 if (!ns) {
-                    snprintf(err, errcap, "内存不足");
+                    snprintf(err, errcap, "Out of memory");
                     siu_free(stack);
                     return -1;
                 }
@@ -696,14 +696,14 @@ static int re_exec(const Ctx *x, const uint32_t *t, int n, int start,
             pc = in->a;
             break;
         case I_MATCH:
-            /* 外层匹配没有 N_GROUP，故在此记录整体匹配区间 [start, sp)；
-             * caps[0]/caps[1] 即 docs 要求的 start/end（码点下标，end 开区间）。 */
+            /* The outer match has no N_GROUP, so the whole match range [start, sp) is recorded here;
+             * caps[0]/caps[1] are the start/end required by docs (code-point indexes, end exclusive). */
             caps[0] = start;
             caps[1] = sp;
             siu_free(stack);
             return 1;
         default:
-            snprintf(err, errcap, "内部错误：非法正则指令 %d", in->op);
+            snprintf(err, errcap, "Internal error: invalid regex instruction %d", in->op);
             siu_free(stack);
             return -1;
         }
@@ -721,7 +721,7 @@ static int re_exec(const Ctx *x, const uint32_t *t, int n, int start,
     }
 }
 
-/* ---------------- 与 Siu 值对接 ---------------- */
+/* ---------------- Interop with Siu values ---------------- */
 
 static uint32_t *decode_text(Str *s, int *out_n) {
     uint32_t *t;
@@ -759,7 +759,7 @@ static Value slice_str(Str *s, int a, int b) {
     return v_str_owned(r);
 }
 
-/* 构造 {text, start, end, groups}；失败返回 v_nil 并由调用方判断 OOM */
+/* Build {text, start, end, groups}; return v_nil on failure and let the caller detect OOM */
 static Value build_match(Str *s, const int *caps, int ngroups, bool *oom) {
     Map *m = map_new();
     List *groups;
@@ -794,10 +794,10 @@ static Value build_match(Str *s, const int *caps, int ngroups, bool *oom) {
 
 static Status prepare(NativeCall *c, Str *pat, Ctx *x, Str **text, uint32_t **tcps, int *tn) {
     if (!re_compile(pat, x)) {
-        return nat_raise(c, SIU_E0515, "非法 pattern：%s（pattern 内下标 %d）", x->err, x->errpos);
+        return nat_raise(c, SIU_E0515, "Invalid pattern: %s (pattern index %d)", x->err, x->errpos);
     }
     *tcps = decode_text(*text, tn);
-    if (!*tcps) return nat_raise(c, SIU_E9000, "内存不足");
+    if (!*tcps) return nat_raise(c, SIU_E9000, "Out of memory");
     return SIU_OK;
 }
 
@@ -831,7 +831,7 @@ static Status fn_match(NativeCall *c) {
 
     {
         Value r = build_match(s, caps, x.ngroups, &oom);
-        if (oom) return nat_raise(c, SIU_E9000, "内存不足");
+        if (oom) return nat_raise(c, SIU_E9000, "Out of memory");
         nat_return(c, r);
     }
     return SIU_OK;
@@ -852,7 +852,7 @@ static Status fn_find_all(NativeCall *c) {
     if (prepare(c, pat, &x, &s, &t, &n) != SIU_OK) return SIU_ERR;
 
     out = list_new();
-    if (!out) { siu_free(t); return nat_raise(c, SIU_E9000, "内存不足"); }
+    if (!out) { siu_free(t); return nat_raise(c, SIU_E9000, "Out of memory"); }
 
     while (start <= n) {
         int rc = re_exec(&x, t, n, start, caps, err, sizeof err);
@@ -862,7 +862,7 @@ static Status fn_find_all(NativeCall *c) {
             return exec_or_raise(c, &x, rc, err);
         }
         if (rc == 0) {
-            /* 当前位置无匹配：前进一个码点继续扫描（左到右找所有匹配） */
+            /* No match at the current position: advance one code point and keep scanning (find all matches left to right) */
             start++;
             continue;
         }
@@ -873,13 +873,13 @@ static Status fn_find_all(NativeCall *c) {
             if (oom) {
                 list_release(out);
                 siu_free(t);
-                return nat_raise(c, SIU_E9000, "内存不足");
+                return nat_raise(c, SIU_E9000, "Out of memory");
             }
             if (!list_push(out, m)) {
                 value_release(m);
                 list_release(out);
                 siu_free(t);
-                return nat_raise(c, SIU_E9000, "内存不足");
+                return nat_raise(c, SIU_E9000, "Out of memory");
             }
         }
 
@@ -894,7 +894,7 @@ static Status fn_find_all(NativeCall *c) {
     return SIU_OK;
 }
 
-/* 展开替换串：\1..\9 -> 对应分组（未参与匹配则为空），其余原样 */
+/* Expand the replacement string: \1..\9 -> the corresponding group (empty if it did not participate in the match); everything else is copied as-is */
 static bool append_repl(StrBuf *sb, Str *repl, Str *src, const int *caps) {
     size_t i = 0;
     while (i < repl->len_bytes) {
@@ -946,14 +946,14 @@ static Status fn_replace(NativeCall *c) {
             return exec_or_raise(c, &x, rc, err);
         }
         if (rc == 0) {
-            /* 当前位置无匹配：原样抄一个码点再前进，避免提前中断导致 no-op */
+            /* No match at the current position: copy one code point as-is and advance, to avoid an early stop that yields a no-op */
             if (start < n) {
                 size_t ba = utf8_byte_of_cp(s->data, s->len_bytes, (size_t)start);
                 size_t bb = utf8_byte_of_cp(s->data, s->len_bytes, (size_t)start + 1);
                 if (ba == (size_t)-1 || bb == (size_t)-1 || bb > s->len_bytes) break;
                 if (!sb_append_len(&sb, s->data + ba, bb - ba)) {
                     sb_free(&sb); siu_free(t);
-                    return nat_raise(c, SIU_E9000, "内存不足");
+                    return nat_raise(c, SIU_E9000, "Out of memory");
                 }
                 last_byte = (int)bb;
             }
@@ -968,12 +968,12 @@ static Status fn_replace(NativeCall *c) {
             if (b0 > (size_t)last_byte) {
                 if (!sb_append_len(&sb, s->data + last_byte, b0 - (size_t)last_byte)) {
                     sb_free(&sb); siu_free(t);
-                    return nat_raise(c, SIU_E9000, "内存不足");
+                    return nat_raise(c, SIU_E9000, "Out of memory");
                 }
             }
             if (!append_repl(&sb, repl, s, caps)) {
                 sb_free(&sb); siu_free(t);
-                return nat_raise(c, SIU_E9000, "内存不足");
+                return nat_raise(c, SIU_E9000, "Out of memory");
             }
             b1 = utf8_byte_of_cp(s->data, s->len_bytes, (size_t)caps[1]);
             if (b1 == (size_t)-1) b1 = s->len_bytes;
@@ -981,14 +981,14 @@ static Status fn_replace(NativeCall *c) {
         }
 
         if (caps[1] == caps[0]) {
-            /* 零宽匹配：把当前码点原样抄进去再前进，避免死循环 */
+            /* Zero-width match: copy the current code point as-is and advance, to avoid an infinite loop */
             if (caps[1] < n) {
                 size_t ba = utf8_byte_of_cp(s->data, s->len_bytes, (size_t)caps[1]);
                 size_t bb = utf8_byte_of_cp(s->data, s->len_bytes, (size_t)caps[1] + 1);
                 if (ba == (size_t)-1 || bb == (size_t)-1 || bb > s->len_bytes) break;
                 if (!sb_append_len(&sb, s->data + ba, bb - ba)) {
                     sb_free(&sb); siu_free(t);
-                    return nat_raise(c, SIU_E9000, "内存不足");
+                    return nat_raise(c, SIU_E9000, "Out of memory");
                 }
                 last_byte = (int)bb;
                 start = caps[1] + 1;
@@ -1002,16 +1002,16 @@ static Status fn_replace(NativeCall *c) {
     if (last_byte < (int)s->len_bytes) {
         if (!sb_append_len(&sb, s->data + last_byte, s->len_bytes - (size_t)last_byte)) {
             sb_free(&sb); siu_free(t);
-            return nat_raise(c, SIU_E9000, "内存不足");
+            return nat_raise(c, SIU_E9000, "Out of memory");
         }
     }
     siu_free(t);
 
     out = sb_take(&sb);
-    if (!out) return nat_raise(c, SIU_E9000, "内存不足");
+    if (!out) return nat_raise(c, SIU_E9000, "Out of memory");
     r = str_from_cstr(out);
     siu_free(out);
-    if (!r) return nat_raise(c, SIU_E9000, "内存不足");
+    if (!r) return nat_raise(c, SIU_E9000, "Out of memory");
     nat_return(c, v_str_owned(r));
     return SIU_OK;
 }
@@ -1039,7 +1039,7 @@ static Status fn_test(NativeCall *c) {
     return SIU_OK;
 }
 
-/* ---------------- 注册表 ---------------- */
+/* ---------------- Registry ---------------- */
 
 static const NativeEntry entries[] = {
     { "re", "match",    fn_match,    2, 2, false,

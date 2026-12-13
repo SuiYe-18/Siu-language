@@ -6,7 +6,7 @@
       "\t$0",
       "}"
     ],
-    "description": "声明一个 Siu 函数"
+    "description": "Declare a Siu function"
   },
   "Function expression": {
     "prefix": "fnx",
@@ -15,14 +15,14 @@
       "\t$0",
       "}"
     ],
-    "description": "匿名函数表达式（闭包）"
+    "description": "Anonymous function expression (closure)"
   },
   "Let declaration": {
     "prefix": "let",
     "body": [
       "let ${1:name} = ${2:value}"
     ],
-    "description": "声明局部变量"
+    "description": "Declare a local variable"
   },
   "If": {
     "prefix": "if",
@@ -31,7 +31,7 @@
       "\t$0",
       "}"
     ],
-    "description": "if 条件分支（条件必须是 bool）"
+    "description": "if branch (condition must be bool)"
   },
   "If else": {
     "prefix": "ife",
@@ -42,7 +42,7 @@
       "\t$0",
       "}"
     ],
-    "description": "if / else 分支"
+    "description": "if / else branch"
   },
   "While": {
     "prefix": "while",
@@ -51,7 +51,7 @@
       "\t$0",
       "}"
     ],
-    "description": "while 循环"
+    "description": "while loop"
   },
   "For in": {
     "prefix": "forin",
@@ -60,14 +60,14 @@
       "\t$0",
       "}"
     ],
-    "description": "for ... in 迭代"
+    "description": "for ... in iteration"
   },
   "Import module": {
     "prefix": "import",
     "body": [
       "import ${1:module}${2: as ${3:alias}}"
     ],
-    "description": "引入内置模块或 .siu 文件"
+    "description": "Import a built-in module or a .siu file"
   },
   "Export function": {
     "prefix": "expfn",
@@ -76,20 +76,20 @@
       "\t$0",
       "}"
     ],
-    "description": "导出顶层函数"
+    "description": "Export a top-level function"
   },
   "Map literal": {
     "prefix": "map",
     "body": [
       "{${1:key}: ${2:value}}$0"
     ],
-    "description": "map 字面量（键只能是 str）"
+    "description": "map literal (keys must be str)"
   },
   "List literal": {
     "prefix": "list",
     "body": [
       "[${1:items}]$0"
     ],
-    "description": "list 字面量"
+    "description": "list literal"
   }
 }
