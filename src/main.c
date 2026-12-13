@@ -541,6 +541,20 @@ static const char *locate_runtime_image(char *buf, size_t cap)
                 memcpy(buf + used, "runtime\\siurt_image.bin", 24);
                 if (fopen(buf, "rb")) return buf;
             }
+            /* exe 放在 build\ 这类子目录里时，再退一级找 <parent>\runtime\...，
+             * 这样在 build 目录下直接跑 .\siu.exe 也能构建原生。 */
+            {
+                char up[MAX_PATH];
+                snprintf(up, sizeof up, "%s", self);
+                size_t l = strlen(up);
+                if (l && up[l - 1] == '\\') up[l - 1] = '\0';
+                char *s2 = strrchr(up, '\\');
+                if (s2 && s2 > up) {
+                    *(s2 + 1) = '\0';
+                    int used2 = snprintf(buf, cap, "%sruntime\\siurt_image.bin", up);
+                    if (used2 > 0 && (size_t)used2 < cap && fopen(buf, "rb")) return buf;
+                }
+            }
         }
     }
 #endif
