@@ -152,7 +152,8 @@ static Status fn_upper(NativeCall *c) {
     if (nat_check_arity(c, 1, 1) != SIU_OK) return SIU_ERR;
     Str *s;
     if (nat_get_str(c, 0, &s) != SIU_OK) return SIU_ERR;
-    Str *r = unicode_case_map(s, true);
+    /* An empty string makes MultiByteToWideChar return 0, so handle it before the mapping. */
+    Str *r = s->len_bytes == 0 ? str_new("", 0) : unicode_case_map(s, true);
     if (!r) return nat_raise(c, SIU_E9000, "Failed to allocate string");
     nat_return(c, v_str_owned(r));
     return SIU_OK;
@@ -161,7 +162,8 @@ static Status fn_lower(NativeCall *c) {
     if (nat_check_arity(c, 1, 1) != SIU_OK) return SIU_ERR;
     Str *s;
     if (nat_get_str(c, 0, &s) != SIU_OK) return SIU_ERR;
-    Str *r = unicode_case_map(s, false);
+    /* An empty string makes MultiByteToWideChar return 0, so handle it before the mapping. */
+    Str *r = s->len_bytes == 0 ? str_new("", 0) : unicode_case_map(s, false);
     if (!r) return nat_raise(c, SIU_E9000, "Failed to allocate string");
     nat_return(c, v_str_owned(r));
     return SIU_OK;
