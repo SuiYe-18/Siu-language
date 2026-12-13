@@ -48,13 +48,13 @@ The native backend wires the globals and most of the standard library. As of the
 
 | State | Coverage |
 | --- | --- |
-| Supported | the 12 globals; `io`, `time`, `rand`, `env`, `hash`, `re`, `path`, `json`, `fmt.fixed`, `os.run`, `os.exit`, plus every `str`/`list`/`map`/`math`/`fs` entry not listed below |
+| Supported | the 12 globals; `io`, `time`, `rand`, `env`, `hash`, `re`, `path`, `json`, `fmt.fixed`, `os.run`, `os.exit`, `os.arch`, `os.pid`, `os.platform`, plus every `str`/`list`/`map`/`math`/`fs` entry not listed below |
 | Not supported | whole modules: `test`, `diag` |
 | Not supported | `fs`: `exists`, `is_file`, `is_dir`, `mkdir`, `remove`, `rename`, `append_text`, `write_bytes`, `size`, `disk_free`, `disk_total` |
 | Not supported | `list`: `all`, `any`, `clear`, `concat`, `contains`, `each`, `flatten`, `index_of`, `insert`, `pop`, `remove_at`, `reverse`, `slice`, `sort_by` |
-| Not supported | `map`: `clear`, `entries`, `remove`, `values`; `math`: `atan2`, `ceil`, `cos`, `exp`, `floor`, `hypot`, `ln`, `log10`, `log2`, `max`, `round`, `sign`, `sin`, `tan`, `trunc`; `os`: `arch`, `pid`, `platform` |
+| Not supported | `map`: `clear`, `entries`, `remove`, `values`; `math`: `atan2`, `ceil`, `cos`, `exp`, `floor`, `hypot`, `ln`, `log10`, `log2`, `max`, `round`, `sign`, `sin`, `tan`, `trunc` |
 | Not supported | `str`: `chars`, `chr`, `contains`, `ord`, `pad_end`, `pad_start`, `parse_int`, `repeat`, `replace`, `rfind`, `starts_with`, `substring`; `fmt`: `bin`, `format`, `hex`, `oct` |
-| Not supported | console: `audio.play`, `audio.stop`, `game.color`, `game.size`, `input.key`, `input.mouse` |
+| Not supported | console: `audio.play`, `audio.stop`, `input.mouse` |
 | Not supported | empty map literals: `let m = {}` |
 
 Calling any of those with `--emit=native` fails at **build time** with `SIU-E0405`. It does not silently produce a binary that crashes later. That failure mode is deliberate: a build error you can read beats a runtime surprise you have to debug.
@@ -153,6 +153,8 @@ Three modules talk to the Windows console directly:
 | `game.wait(ms)` | sleep, returns the milliseconds waited |
 
 `input.key` and `input.mouse` need a real console: under a redirected stdin they return `""` and `nil`, so a batch run never blocks. `_kbhit`/`_getch` are used for keys, `ReadConsoleInputW` for mouse events; the console input mode is saved and restored around the mouse peek so `io.read_line` keeps working.
+
+The native backend implements `audio.beep`, `input.kbhit`, `input.key`, `game.clear`, `game.goto`, `game.color`, `game.size`, `game.title`, `game.cursor` and `game.wait`. When stdout is not a console, `game.size` reports 80×25 and `game.color` returns 7 without changing anything, matching the interpreter.
 
 One limit shapes every game written in Siu today: input arrives a whole line at a time through `io.read_line`. Key polling gives you `input.key()`, so a real-time game must redraw in a loop and poll, rather than block on a line.
 

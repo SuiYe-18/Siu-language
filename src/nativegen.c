@@ -51,7 +51,7 @@ enum {
     IAT_POW, IAT_SQRT, IAT_MEMCMP,
     IAT_FREAD,
     IAT_FOPEN, IAT_FWRITE, IAT_FCLOSE,
-    IAT_GETENV, IAT_GETCWD, IAT_READ, IAT_REALLOC, IAT_REMOVE, IAT_FREE, IAT_KBHIT, IAT_MS_N,
+    IAT_GETENV, IAT_GETCWD, IAT_READ, IAT_REALLOC, IAT_REMOVE, IAT_FREE, IAT_KBHIT, IAT_GETCH, IAT_MS_N,
     IAT_GETTICK64 = IAT_MS_N, IAT_SLEEP, IAT_FINDFIRSTW, IAT_FINDNEXTW,
     IAT_FINDCLOSE, IAT_W2M,
     IAT_GETSYSFT, IAT_QPC, IAT_QPF, IAT_FT2ST,
@@ -60,7 +60,7 @@ enum {
     IAT_CREATEFILE, IAT_GETSTDH, IAT_SETHINFO,
     IAT_CREATEPROCW,
     IAT_BEEP, IAT_SETCURPOS, IAT_FILLCHARA, IAT_SETTITLEA,
-    IAT_GETCSBI, IAT_GETCURINFO, IAT_SETCURINFO,
+    IAT_GETCSBI, IAT_GETCURINFO, IAT_SETCURINFO, IAT_SETATTR, IAT_CURPID,
     IAT_N
 };
 
@@ -96,7 +96,7 @@ enum {
     RT_IO_READ_LINE, RT_IO_READ_ALL, RT_TYPE, RT_VEQ,
     RT_VALLOC, RT_RDALL, RT_VREL,
     RT_AUDIO_BEEP, RT_GAME_CLEAR, RT_GAME_GOTO, RT_GAME_TITLE, RT_GAME_CURSOR, RT_GAME_WAIT,
-    RT_INPUT_KBHIT,
+    RT_INPUT_KBHIT, RT_GAME_COLOR, RT_GAME_SIZE, RT_INPUT_KEY, RT_OS_ARCH, RT_OS_PLATFORM, RT_OS_PID,
     RT_N
 };
 
@@ -127,7 +127,7 @@ static const char *rt_names[RT_N] = {
     "RT_IO_READ_LINE","RT_IO_READ_ALL","RT_TYPE","RT_VEQ",
     "RT_VALLOC","RT_RDALL","RT_VREL",
     "RT_AUDIO_BEEP","RT_GAME_CLEAR","RT_GAME_GOTO","RT_GAME_TITLE","RT_GAME_CURSOR","RT_GAME_WAIT",
-    "RT_INPUT_KBHIT"
+    "RT_INPUT_KBHIT","RT_GAME_COLOR","RT_GAME_SIZE","RT_INPUT_KEY","RT_OS_ARCH","RT_OS_PLATFORM","RT_OS_PID"
 };
 
 /* ---- data ref ids (fixup kind 2). Named refs 0..6; fmtg table 7..23; then bases. ---- */
@@ -199,6 +199,7 @@ typedef struct {
     int in_main;
     int re_used;               /* set to 1 when the program references re.*: only then is the engine block appended to .text */
     int console_used;          /* set to 1 when the program references audio/game/input: only then are those helpers emitted */
+    int misc_used;             /* set to 1 when the program references the os.* extras */
     int re_tbl_off;            /* offset of the 12*8 byte api table in .data */
     int re_base;               /* start offset of the engine block inside .text */
     int vbump_off, vend_off;   /* .data: bump / end pointers of the slab allocator (8B each) */
@@ -1181,6 +1182,9 @@ static void c_mod_call(G *g,Node *e){
         else goto bad;
     } else if(!strcmp(mmod,"os")){
         if(!strcmp(fn,"run")){ if(n!=1) goto bad; L1(); rt=RT_OS_RUN; }
+        else if(!strcmp(fn,"arch")){ if(n!=0) goto bad; rt=RT_OS_ARCH; g->misc_used=1; }
+        else if(!strcmp(fn,"platform")){ if(n!=0) goto bad; rt=RT_OS_PLATFORM; g->misc_used=1; }
+        else if(!strcmp(fn,"pid")){ if(n!=0) goto bad; rt=RT_OS_PID; g->misc_used=1; }
         else if(!strcmp(fn,"exit")){
             /* os.exit(n): VM stops the program with status n (mod_os.c:28-40).
              * No return value is observable after the call. */
@@ -1382,7 +1386,20 @@ static void c_mod_call(G *g,Node *e){
         }
         else goto bad;
     } else if(!strcmp(mmod,"game")){
-        if(!strcmp(fn,"clear")){ if(n!=0) goto bad; rt=RT_GAME_CLEAR; g->console_used=1; }
+        if(!strcmp(fn,"color")){
+            if(n!=1 && n!=2) goto bad;
+            if(n==1){
+                L1();
+                store_r64(g,5,0xD8,1);
+                b8(&g->text,0xB9); b32(&g->text,0xFFFFFFFF);
+                call_rt(g,RT_INT);
+                mov_r64(g,2,0);
+                load_r64(g,1,5,0xD8);
+            } else L2();
+            rt=RT_GAME_COLOR; g->console_used=1;
+        }
+        else if(!strcmp(fn,"size")){ if(n!=0) goto bad; rt=RT_GAME_SIZE; g->console_used=1; }
+        else if(!strcmp(fn,"clear")){ if(n!=0) goto bad; rt=RT_GAME_CLEAR; g->console_used=1; }
         else if(!strcmp(fn,"goto")){ if(n!=2) goto bad; L2(); rt=RT_GAME_GOTO; g->console_used=1; }
         else if(!strcmp(fn,"title")){ if(n!=1) goto bad; L1(); rt=RT_GAME_TITLE; g->console_used=1; }
         else if(!strcmp(fn,"cursor")){ if(n!=1) goto bad; L1(); rt=RT_GAME_CURSOR; g->console_used=1; }
@@ -1390,6 +1407,7 @@ static void c_mod_call(G *g,Node *e){
         else goto bad;
     } else if(!strcmp(mmod,"input")){
         if(!strcmp(fn,"kbhit")){ if(n!=0) goto bad; rt=RT_INPUT_KBHIT; g->console_used=1; }
+        else if(!strcmp(fn,"key")){ if(n!=0) goto bad; rt=RT_INPUT_KEY; g->console_used=1; }
         else goto bad;    } else if(user_mod>=0){
         const char *impmod=g->imp[user_mod].mod;
         int fi=-1;
@@ -4057,6 +4075,182 @@ static void emit_game_wait(G *g){
     store_r64(g,5,0xF8,1);                                   /* [rbp-8] = ms */
     call_iat(g,IAT_SLEEP);
     load_r64(g,1,5,0xF8);
+    call_rt(g,RT_INT);
+    epilogue(g);
+}
+
+/* RT_GAME_COLOR(rcx=fgV*, rdx=bgV*) -> INT(previous attributes); bg == -1 keeps the current background. */
+static void emit_game_color(G *g){
+    g->rt_off[RT_GAME_COLOR]=(int)g->text.len;
+    prologue(g);
+    load_r64(g,8,2,8);
+    load_r64(g,9,1,8);
+    b8(&g->text,0xB9); b32(&g->text,0xFFFFFFF5);
+    call_iat(g,IAT_GETSTDH);
+    store_r64(g,5,0xF8,0);
+    load_r64(g,1,5,0xF8);
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x55);b8(&g->text,0xD8); /* rdx = &csbi at rbp-0x28 */
+    call_iat(g,IAT_GETCSBI);
+    b8(&g->text,0x85);b8(&g->text,0xC0);                      /* test eax,eax */
+    int j_noc=jcc_rel(g,0x84);                                /* jz: no console, keep 7 */
+    b8(&g->text,0x49);b8(&g->text,0x83);b8(&g->text,0xF8);b8(&g->text,0xFF); /* cmp r8,-1 */
+    int j_cur=jcc_rel(g,0x84);
+    mov_r64(g,2,8);
+    b8(&g->text,0x48);b8(&g->text,0xC1);b8(&g->text,0xE2);b8(&g->text,0x04); /* shl rdx,4 */
+    int j_join=emit_jmp_placeholder(g);
+    patch_here(g,j_cur);
+    b8(&g->text,0x0F);b8(&g->text,0xB7);b8(&g->text,0x45);b8(&g->text,0xE0); /* movzx eax,word[csbi+8] */
+    b8(&g->text,0x25); b32(&g->text,0x000000F0);
+    mov_r64(g,2,0);
+    patch_here(g,j_join);
+    b8(&g->text,0x48);b8(&g->text,0x81);b8(&g->text,0xE2); b32(&g->text,0x000000F0);
+    b8(&g->text,0x49);b8(&g->text,0x89);b8(&g->text,0xD3);    /* r11 = background part */
+    b8(&g->text,0x4D);b8(&g->text,0x09);b8(&g->text,0xCB);    /* r11 |= fg */
+    b8(&g->text,0x0F);b8(&g->text,0xB7);b8(&g->text,0x45);b8(&g->text,0xE0); /* movzx eax,word[csbi+8] */
+    store_r64(g,5,0xF0,0);
+    load_r64(g,1,5,0xF8);
+    mov_r64(g,2,11);
+    call_iat(g,IAT_SETATTR);
+    load_r64(g,1,5,0xF0);
+    call_rt(g,RT_INT);
+    epilogue(g);
+    patch_here(g,j_noc);
+    b8(&g->text,0xB9); b32(&g->text,7);
+    call_rt(g,RT_INT);
+    epilogue(g);
+}
+
+/* RT_GAME_SIZE() -> MAP{cols,rows}. */
+static void emit_game_size(G *g){
+    int kcols=add_string(g,"cols",4), krows=add_string(g,"rows",4);
+    g->rt_off[RT_GAME_SIZE]=(int)g->text.len;
+    prologue(g);
+    b8(&g->text,0xB9); b32(&g->text,0xFFFFFFF5);
+    call_iat(g,IAT_GETSTDH);
+    mov_r64(g,1,0);
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x55);b8(&g->text,0xD8);
+    call_iat(g,IAT_GETCSBI);
+    b8(&g->text,0x85);b8(&g->text,0xC0);                      /* test eax,eax */
+    int j_have=jcc_rel(g,0x85);                               /* jnz: real console */
+    b8(&g->text,0x66);b8(&g->text,0xC7);b8(&g->text,0x45);b8(&g->text,0xD8);b16(&g->text,80);
+    b8(&g->text,0x66);b8(&g->text,0xC7);b8(&g->text,0x45);b8(&g->text,0xDA);b16(&g->text,25);
+    patch_here(g,j_have);
+    call_rt(g,RT_MAP_NEW);
+    store_r64(g,5,0xF8,0);
+    lea_rcx_data(g,kcols);
+    b8(&g->text,0xBA); b32(&g->text,4);
+    call_rt(g,RT_STR_NEW);
+    store_r64(g,5,0xF0,0);
+    b8(&g->text,0x0F);b8(&g->text,0xB7);b8(&g->text,0x4D);b8(&g->text,0xD8); /* cols */
+    call_rt(g,RT_INT);
+    mov_r64(g,8,0);
+    load_r64(g,1,5,0xF8);
+    load_r64(g,2,5,0xF0);
+    call_rt(g,RT_MAP_SET);
+    lea_rcx_data(g,krows);
+    b8(&g->text,0xBA); b32(&g->text,4);
+    call_rt(g,RT_STR_NEW);
+    store_r64(g,5,0xF0,0);
+    b8(&g->text,0x0F);b8(&g->text,0xB7);b8(&g->text,0x4D);b8(&g->text,0xDA); /* rows */
+    call_rt(g,RT_INT);
+    mov_r64(g,8,0);
+    load_r64(g,1,5,0xF8);
+    load_r64(g,2,5,0xF0);
+    call_rt(g,RT_MAP_SET);
+    load_r64(g,0,5,0xF8);
+    epilogue(g);
+}
+
+/* RT_INPUT_KEY() -> STR. Extended keys arrive as 0x00/0xE0 plus a scan code;
+ * an unknown scan code yields "". */
+static void emit_input_key(G *g){
+    static const struct { int code; const char *nm; int len; } simple[] = {
+        {13,"enter",5}, {27,"esc",3}, {9,"tab",3}, {8,"backspace",9}, {32,"space",5}
+    };
+    static const struct { int code; const char *nm; int len; } ext[] = {
+        {72,"up",2}, {80,"down",4}, {75,"left",4}, {77,"right",5},
+        {71,"home",4}, {79,"end",3}, {73,"pgup",4}, {81,"pgdn",4},
+        {82,"insert",6}, {83,"delete",6}
+    };
+    int done[40]; int nd=0;
+    g->rt_off[RT_INPUT_KEY]=(int)g->text.len;
+    prologue(g);
+    call_iat(g,IAT_KBHIT);
+    b8(&g->text,0x85);b8(&g->text,0xC0);
+    int j_none=jcc_rel(g,0x84);
+    call_iat(g,IAT_GETCH);
+    b8(&g->text,0x88);b8(&g->text,0x45);b8(&g->text,0xE8);    /* [rbp-0x18] = ch */
+    b8(&g->text,0x3C);b8(&g->text,0x00);
+    int j_e1=jcc_rel(g,0x84);
+    b8(&g->text,0x3C);b8(&g->text,0xE0);
+    int j_e2=jcc_rel(g,0x84);
+    for(size_t i=0;i<sizeof simple/sizeof simple[0];i++){
+        int dr=add_string(g,simple[i].nm,(size_t)simple[i].len);
+        b8(&g->text,0x3C);b8(&g->text,(unsigned char)simple[i].code);
+        int jn=jcc_rel(g,0x85);
+        lea_rcx_data(g,dr);
+        b8(&g->text,0xBA); b32(&g->text,(uint32_t)simple[i].len);
+        call_rt(g,RT_STR_NEW);
+        done[nd++]=emit_jmp_placeholder(g);
+        patch_here(g,jn);
+    }
+    b8(&g->text,0x8A);b8(&g->text,0x45);b8(&g->text,0xE8);    /* al = ch */
+    b8(&g->text,0x88);b8(&g->text,0x45);b8(&g->text,0xE0);    /* [rbp-0x20] = al */
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x4D);b8(&g->text,0xE0);
+    b8(&g->text,0xBA); b32(&g->text,1);
+    call_rt(g,RT_STR_NEW);
+    for(int i=0;i<nd;i++) patch_here(g,done[i]);
+    nd=0;
+    epilogue(g);
+    patch_here(g,j_e1);
+    patch_here(g,j_e2);
+    call_iat(g,IAT_GETCH);                                    /* scan code in eax */
+    for(size_t i=0;i<sizeof ext/sizeof ext[0];i++){
+        int dr=add_string(g,ext[i].nm,(size_t)ext[i].len);
+        b8(&g->text,0x3C);b8(&g->text,(unsigned char)ext[i].code);
+        int jn=jcc_rel(g,0x85);
+        lea_rcx_data(g,dr);
+        b8(&g->text,0xBA); b32(&g->text,(uint32_t)ext[i].len);
+        call_rt(g,RT_STR_NEW);
+        done[nd++]=emit_jmp_placeholder(g);
+        patch_here(g,jn);
+    }
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x4D);b8(&g->text,0xE0);
+    b8(&g->text,0xBA); b32(&g->text,0);
+    call_rt(g,RT_STR_NEW);
+    for(int i=0;i<nd;i++) patch_here(g,done[i]);
+    epilogue(g);
+    patch_here(g,j_none);
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x4D);b8(&g->text,0xE0);
+    b8(&g->text,0xBA); b32(&g->text,0);
+    call_rt(g,RT_STR_NEW);
+    epilogue(g);
+}
+
+/* RT_OS_ARCH / RT_OS_PLATFORM -> STR; RT_OS_PID -> INT. */
+static void emit_os_arch(G *g){
+    int dr=add_string(g,"x86_64",6);
+    g->rt_off[RT_OS_ARCH]=(int)g->text.len;
+    prologue(g);
+    lea_rcx_data(g,dr);
+    b8(&g->text,0xBA); b32(&g->text,6);
+    call_rt(g,RT_STR_NEW);
+    epilogue(g);
+}
+static void emit_os_platform(G *g){
+    int dr=add_string(g,"windows",7);
+    g->rt_off[RT_OS_PLATFORM]=(int)g->text.len;
+    prologue(g);
+    lea_rcx_data(g,dr);
+    b8(&g->text,0xBA); b32(&g->text,7);
+    call_rt(g,RT_STR_NEW);
+    epilogue(g);
+}
+static void emit_os_pid(G *g){
+    g->rt_off[RT_OS_PID]=(int)g->text.len;
+    prologue(g);
+    call_iat(g,IAT_CURPID);
+    b8(&g->text,0x89);b8(&g->text,0xC1);                      /* ecx = pid */
     call_rt(g,RT_INT);
     epilogue(g);
 }
@@ -7555,8 +7749,8 @@ static void emit_user_fn(G *g,Node *fn){
     g->in_main=1;   /* back in the main body */
 }
 
-static const char *ms_names[IAT_MS_N]={"printf","_setmode","malloc","_snprintf","strtod","strlen","memcpy","exit","_write","pow","sqrt","memcmp","fread","fopen","fwrite","fclose","getenv","_getcwd","_read","realloc","remove","free","_kbhit"};
-static const char *k32_names[IAT_N-IAT_MS_N]={"GetTickCount64","Sleep","FindFirstFileW","FindNextFileW","FindClose","WideCharToMultiByte","GetSystemTimeAsFileTime","QueryPerformanceCounter","QueryPerformanceFrequency","FileTimeToSystemTime","MultiByteToWideChar","GetFullPathNameW","GetCommandLineW","GetLastError","CreateProcessA","WaitForSingleObject","GetExitCodeProcess","CloseHandle","CreateFileA","GetStdHandle","SetHandleInformation","CreateProcessW","Beep","SetConsoleCursorPosition","FillConsoleOutputCharacterA","SetConsoleTitleA","GetConsoleScreenBufferInfo","GetConsoleCursorInfo","SetConsoleCursorInfo"};
+static const char *ms_names[IAT_MS_N]={"printf","_setmode","malloc","_snprintf","strtod","strlen","memcpy","exit","_write","pow","sqrt","memcmp","fread","fopen","fwrite","fclose","getenv","_getcwd","_read","realloc","remove","free","_kbhit","_getch"};
+static const char *k32_names[IAT_N-IAT_MS_N]={"GetTickCount64","Sleep","FindFirstFileW","FindNextFileW","FindClose","WideCharToMultiByte","GetSystemTimeAsFileTime","QueryPerformanceCounter","QueryPerformanceFrequency","FileTimeToSystemTime","MultiByteToWideChar","GetFullPathNameW","GetCommandLineW","GetLastError","CreateProcessA","WaitForSingleObject","GetExitCodeProcess","CloseHandle","CreateFileA","GetStdHandle","SetHandleInformation","CreateProcessW","Beep","SetConsoleCursorPosition","FillConsoleOutputCharacterA","SetConsoleTitleA","GetConsoleScreenBufferInfo","GetConsoleCursorInfo","SetConsoleCursorInfo","SetConsoleTextAttribute","GetCurrentProcessId"};
 static unsigned char *build_idata(uint32_t idata_rva,uint32_t out_iat[IAT_N],size_t *out_len){
     Buf b; b.p=NULL;b.len=0;b.cap=0;
     int MS=IAT_MS_N, KS=IAT_N-IAT_MS_N;
@@ -7944,7 +8138,10 @@ bool siu_native_build(const char *entry_path,DiagList *diags,const char *out_exe
         emit_audio_beep(&g);
         emit_game_clear(&g); emit_game_goto(&g); emit_game_title(&g);
         emit_game_cursor(&g); emit_game_wait(&g);
-        emit_input_kbhit(&g);
+        emit_input_kbhit(&g); emit_game_color(&g); emit_game_size(&g); emit_input_key(&g);
+    }
+    if(g.misc_used){
+        emit_os_arch(&g); emit_os_platform(&g); emit_os_pid(&g);
     }
     /* Append the regex engine block to the end of .text only when the program really references re.* (does not count toward the gate's 32KB criterion) */
     if(g.re_used){
