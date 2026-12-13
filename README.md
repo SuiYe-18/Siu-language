@@ -70,8 +70,11 @@ Windows x64. Put `siu.exe` somewhere on `PATH` (or in `bin\`).
 
 ```
 siu examples\hello.siu -o hello --pc=nat
-hello.exe
+dists\hello\dist\hello.exe
 ```
+
+A build with a bare output name lands in `dists\<source stem>\dist\`, created automatically; pass
+`-o build\cli\hello` if you want an explicit path instead.
 
 
 

@@ -31,6 +31,8 @@ scripts and the acceptance gates keep running, but they are no longer documented
 
 `--pc=both` is still accepted as a legacy value and writes `<base>.exe` and `<base>.sgi` together.
 
+Output layout: a bare name (or no `-o` at all) writes into `dists\<source stem>\dist\`, which the CLI creates automatically — a successful build never leaves files loose next to the source. An `-o` value that contains a path separator (`build\cli\tool`) is honoured verbatim, which is what the gate scripts rely on.
+
 Flags accepted anywhere: `--json` (diagnostics as JSON lines on stderr), `--no-warn`, `--max-errors=N`, `--max-steps=N`, `--trace`, `--color=auto|always|never`, `--source-root=DIR`.
 
 ## The three ways out

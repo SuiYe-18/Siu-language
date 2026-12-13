@@ -25,8 +25,10 @@ siu hello.siu -o hello --pc=nat
 Run it:
 
 ```bat
-hello.exe
+dists\hello\dist\hello.exe
 ```
+
+A bare output name is placed in `dists\<source stem>\dist\` and that directory is created for you.
 
 ```
 hello, Siu

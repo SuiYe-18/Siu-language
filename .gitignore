@@ -1,9 +1,11 @@
 # Build output and artifacts
 /build/
+/dists/
 /_ab/
 build/*.exe
 *.exe
 *.siuc
+*.sgi
 *.o
 *.obj
 *.lib

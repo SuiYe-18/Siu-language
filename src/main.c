@@ -17,6 +17,9 @@
 #else
 #include <unistd.h>
 #include <strings.h>   /* strcasecmp */
+#include <errno.h>
+#include <sys/stat.h>  /* mkdir */
+#include <sys/types.h>
 #endif
 
 #include "siu/version.h"
@@ -46,9 +49,11 @@
 #ifdef _WIN32
 #define siu_stricmp _stricmp
 #define SIU_PATH_BUF MAX_PATH
+#define SIU_SEP '\\'
 #else
 #define siu_stricmp strcasecmp
 #define SIU_PATH_BUF 4096
+#define SIU_SEP '/'
 #endif
 
 /* Camera-ready suffix test used by the CLI to tell a source file from a bytecode image. */
@@ -59,6 +64,53 @@ static bool has_suffix_ci(const char *s, const char *suffix) {
     lf = strlen(suffix);
     if (ls < lf) return false;
     return siu_stricmp(s + ls - lf, suffix) == 0;
+}
+
+/* Create one directory and every parent it needs; succeeds when the directory already exists. */
+static bool ensure_dir(const char *path) {
+#ifdef _WIN32
+    char buf[MAX_PATH];
+    size_t i, len;
+    if (path == NULL || strlen(path) >= MAX_PATH) return false;
+    snprintf(buf, sizeof buf, "%s", path);
+    len = strlen(buf);
+    for (i = 1; i <= len; i++) {
+        if (buf[i] == '\\' || buf[i] == '/' || buf[i] == '\0') {
+            char saved = buf[i];
+            buf[i] = '\0';
+            if (!CreateDirectoryA(buf, NULL)) {
+                DWORD e = GetLastError();
+                if (e != ERROR_ALREADY_EXISTS) {
+                    DWORD attr = GetFileAttributesA(buf);
+                    if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+                        buf[i] = saved;
+                        return false;
+                    }
+                }
+            }
+            buf[i] = saved;
+        }
+    }
+    return true;
+#else
+    char buf[4096];
+    size_t i, len;
+    if (path == NULL || strlen(path) >= sizeof buf) return false;
+    snprintf(buf, sizeof buf, "%s", path);
+    len = strlen(buf);
+    for (i = 1; i <= len; i++) {
+        if (buf[i] == '/' || buf[i] == '\0') {
+            char saved = buf[i];
+            buf[i] = '\0';
+            if (mkdir(buf, 0777) != 0 && errno != EEXIST) {
+                buf[i] = saved;
+                return false;
+            }
+            buf[i] = saved;
+        }
+    }
+    return true;
+#endif
 }
 
 typedef struct Opts {
@@ -174,7 +226,8 @@ static void print_usage(FILE *out) {
         "  --source-root=DIR           locate sources when running a .sgi image\n"
         "  --max-steps=N               VM instruction step limit, 0 = unlimited\n"
         "  --trace                     print locals on a runtime error\n"
-        "  -o <base>                   output base name (.sgi/.exe suffix optional)\n");
+        "  -o <base>                   output base name (.sgi/.exe suffix optional)\n"
+        "                              a bare name lands in dists\\<source stem>\\dist (created for you)\n");
 }
 
 static void print_usage_for(const char *cmd, FILE *out) {
@@ -634,6 +687,8 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
     int i;
     const char *err = NULL;
     char base[1024];
+    char stem[256];
+    char out_dir[1024];
     char siuc_path[1100];
     char exe_path[1100];
     char tmp_siuc[1120];
@@ -701,7 +756,22 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
         return EXIT_USAGE;
     }
 
-    /* Compute the output base name */
+    /* Compute the output base name and directory.
+       Default layout: dists<SEP><stem><SEP>dist<SEP><stem>.{sgi,exe}, so a successful build never
+       drops files loose next to the source (or wherever the shell happened to be).
+       -o with a path separator keeps that explicit path; -o with a bare name lands in dists/<stem>/dist. */
+    {
+        const char *p = file;
+        const char *q;
+        size_t len;
+        for (q = file; *q; q++) if (*q == '/' || *q == '\\') p = q + 1;
+        len = strlen(p);
+        if (len > 4 && siu_stricmp(p + len - 4, ".siu") == 0) len -= 4;
+        if (len >= 256) len = 255;
+        memcpy(stem, p, len);
+        stem[len] = '\0';
+    }
+
     if (o->out_path != NULL) {
         size_t len = strlen(o->out_path);
         if (len >= sizeof(base) - 1) len = sizeof(base) - 2;
@@ -711,19 +781,30 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
         if (blen > 4 && siu_stricmp(base + blen - 4, ".sgi") == 0) base[blen - 4] = '\0';
         else if (blen > 5 && siu_stricmp(base + blen - 5, ".siuc") == 0) base[blen - 5] = '\0';
         else if (blen > 4 && siu_stricmp(base + blen - 4, ".exe") == 0) base[blen - 4] = '\0';
-    } else {
-        size_t len = strlen(file);
-        if (len > 4 && siu_stricmp(file + len - 4, ".siu") == 0) {
-            if (len >= sizeof(base) - 1) len = sizeof(base) - 2;
-            memcpy(base, file, len - 4);
-            base[len - 4] = '\0';
+        if (strchr(base, '/') == NULL && strchr(base, '\\') == NULL) {
+            snprintf(out_dir, sizeof(out_dir), "dists%c%s%cdist", SIU_SEP, stem, SIU_SEP);
         } else {
-            snprintf(base, sizeof(base), "%s", file);
+            out_dir[0] = '\0';
         }
+    } else {
+        snprintf(out_dir, sizeof(out_dir), "dists%c%s%cdist", SIU_SEP, stem, SIU_SEP);
+        snprintf(base, sizeof(base), "%s", stem);
     }
-    snprintf(siuc_path, sizeof(siuc_path), "%s.sgi", base);
-    snprintf(exe_path, sizeof(exe_path), "%s.exe", base);
-    snprintf(tmp_siuc, sizeof(tmp_siuc), "%s.wsgi.tmp", base);
+
+    if (out_dir[0] != '\0' && !ensure_dir(out_dir)) {
+        fprintf(stderr, "siu: cannot create the output directory '%s'\n", out_dir);
+        return EXIT_IO;
+    }
+
+    if (out_dir[0] != '\0') {
+        snprintf(siuc_path, sizeof(siuc_path), "%s%c%s.sgi", out_dir, SIU_SEP, base);
+        snprintf(exe_path, sizeof(exe_path), "%s%c%s.exe", out_dir, SIU_SEP, base);
+        snprintf(tmp_siuc, sizeof(tmp_siuc), "%s%c%s.wsgi.tmp", out_dir, SIU_SEP, base);
+    } else {
+        snprintf(siuc_path, sizeof(siuc_path), "%s.sgi", base);
+        snprintf(exe_path, sizeof(exe_path), "%s.exe", base);
+        snprintf(tmp_siuc, sizeof(tmp_siuc), "%s.wsgi.tmp", base);
+    }
 
     want_siuc = (strcmp(o->emit, "siuc") == 0 || strcmp(o->emit, "both") == 0);
     want_exe = (strcmp(o->emit, "exe") == 0 || strcmp(o->emit, "both") == 0);
@@ -736,7 +817,6 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
         DiagList nd;
         RenderOpts rn;
         dl_init(&nd);
-        snprintf(exe_path, sizeof(exe_path), "%s.exe", base);
         if (o->source_root != NULL) ss_set_root(sources, o->source_root);
         bool ok = siu_native_build(file, &nd, exe_path, sources);
         fill_render_opts(&rn, o, sources);
