@@ -52,7 +52,7 @@ The native backend wires the globals and most of the standard library. As of the
 | Not supported | whole modules: `test`, `diag` |
 | Not supported | `fs`: `exists`, `is_file`, `is_dir`, `mkdir`, `remove`, `rename`, `append_text`, `write_bytes`, `size`, `disk_free`, `disk_total` |
 | Not supported | `list`: `all`, `any`, `clear`, `concat`, `contains`, `each`, `flatten`, `index_of`, `insert`, `pop`, `remove_at`, `reverse`, `slice`, `sort_by` |
-| Not supported | `map`: `clear`, `entries`, `remove`, `values`; `math`: `atan2`, `ceil`, `cos`, `exp`, `floor`, `hypot`, `ln`, `log10`, `log2`, `max`, `round`, `sign`, `sin`, `tan`, `trunc` |
+| Not supported | `map`: `clear`, `entries`, `remove`, `values` |
 | Not supported | `str`: `chars`, `chr`, `contains`, `ord`, `pad_end`, `pad_start`, `parse_int`, `repeat`, `replace`, `rfind`, `starts_with`, `substring`; `fmt`: `bin`, `format`, `hex`, `oct` |
 | Not supported | console: `audio.play`, `audio.stop`, `input.mouse` |
 | Not supported | empty map literals: `let m = {}` |
