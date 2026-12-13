@@ -142,7 +142,7 @@ static void print_usage(FILE *out) {
         "\n"
         "用法:\n"
         "  siu run   <file.siu | --bc file.siuc> [程序参数...]\n"
-        "  siu build <file.siu> [-o <base>] [--emit=exe|siuc|both]\n"
+        "  siu build <file.siu> [-o <base>] [--emit=exe|siuc|both|native]\n"
         "  siu check <file.siu>\n"
         "  siu tokens <file.siu> [--json]\n"
         "  siu stdlib list [--json] [--verify]\n"
@@ -159,7 +159,8 @@ static void print_usage(FILE *out) {
         "  --max-steps=N               VM 指令步数上限，0=不限\n"
         "  --trace                     运行期错误打印局部变量\n"
         "build 选项:\n"
-        "  --emit=exe|siuc|both        默认 both(Windows): 同时产 <base>.exe 与 <base>.siuc\n"
+        "  --emit=exe|siuc|both|native 默认 both(Windows)：同时产 <base>.exe 与 <base>.siuc\n"
+        "                              native：AST 直接生成 x64 机器码、手写 PE（体积小，不内嵌解释器镜像）\n"
         "  -o <base>                   输出基名(可省略 .exe/.siuc 后缀)\n");
 }
 
@@ -168,7 +169,7 @@ static void print_usage_for(const char *cmd, FILE *out) {
         fprintf(out, "用法: siu run <file.siu | --bc file.siuc> [程序参数...]\n"
                      "选项: --json --no-warn --max-errors=N --source-root=DIR --max-steps=N --trace --color=...\n");
     } else if (strcmp(cmd, "build") == 0) {
-        fprintf(out, "用法: siu build <file.siu> [-o <base>] [--emit=exe|siuc|both]\n"
+        fprintf(out, "用法: siu build <file.siu> [-o <base>] [--emit=exe|siuc|both|native]\n"
                      "选项: --json --no-warn --max-errors=N --color=...\n");
     } else if (strcmp(cmd, "check") == 0) {
         fprintf(out, "用法: siu check <file.siu>\n"
