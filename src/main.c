@@ -519,16 +519,25 @@ static unsigned char *read_file_alloc(const char *path, size_t *out_len)
     return b;
 }
 
+/* 路径可读即可，读完立刻关闭（原来用 fopen 探测会漏句柄）。 */
+static int file_ok(const char *p)
+{
+    FILE *f = fopen(p, "rb");
+    if (!f) return 0;
+    fclose(f);
+    return 1;
+}
+
 /* 定位运行时镜像 runtime/siurt_image.bin。写入 buf 并返回 buf；找不到返回 NULL。 */
 static const char *locate_runtime_image(char *buf, size_t cap)
 {
     const char *env = getenv("SIU_RUNTIME_IMAGE");
-    if (env && env[0] && fopen(env, "rb")) {
+    if (env && env[0] && file_ok(env)) {
         snprintf(buf, cap, "%s", env);
         return buf;
     }
     snprintf(buf, cap, "runtime%csiurt_image.bin", '/');
-    if (fopen(buf, "rb")) return buf;
+    if (file_ok(buf)) return buf;
 #ifdef _WIN32
     char self[MAX_PATH];
     DWORD n = GetModuleFileNameA(NULL, self, MAX_PATH);
@@ -539,7 +548,7 @@ static const char *locate_runtime_image(char *buf, size_t cap)
             int used = snprintf(buf, cap, "%s", self);
             if (used > 0 && (size_t)used + 24 < cap) {
                 memcpy(buf + used, "runtime\\siurt_image.bin", 24);
-                if (fopen(buf, "rb")) return buf;
+                if (file_ok(buf)) return buf;
             }
             /* exe 放在 build\ 这类子目录里时，再退一级找 <parent>\runtime\...，
              * 这样在 build 目录下直接跑 .\siu.exe 也能构建原生。 */
@@ -552,7 +561,7 @@ static const char *locate_runtime_image(char *buf, size_t cap)
                 if (s2 && s2 > up) {
                     *(s2 + 1) = '\0';
                     int used2 = snprintf(buf, cap, "%sruntime\\siurt_image.bin", up);
-                    if (used2 > 0 && (size_t)used2 < cap && fopen(buf, "rb")) return buf;
+                    if (used2 > 0 && (size_t)used2 < cap && file_ok(buf)) return buf;
                 }
             }
         }
@@ -784,7 +793,10 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
         }
         srcpkg = collect_source_package(prog, sources, &srcpkg_len);
         if (!locate_runtime_image(imgbuf, sizeof(imgbuf))) {
-            fprintf(stderr, "siu: 找不到运行时镜像 runtime%csiurt_image.bin\n", '/');
+            fprintf(stderr,
+                    "siu: 找不到运行时镜像 runtime%csiurt_image.bin\n"
+                    "     已尝试：当前目录、siu.exe 所在目录、siu.exe 的上一级目录\n"
+                    "     可以设环境变量 SIU_RUNTIME_IMAGE 指向该文件\n", '/');
             rc = EXIT_IO; goto publish;
         }
         perr[0] = '\0';
