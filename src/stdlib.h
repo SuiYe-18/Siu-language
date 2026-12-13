@@ -1,5 +1,5 @@
 /* Siu standard library registry interface (docs/04)
- * 146 functions = 12 global builtins + 134 functions in 17 modules.
+ * 163 functions = 12 global builtins + 151 functions in 20 modules.
  * One C function plus one NativeEntry per function; argument checking goes
  * through the nat_get_* helpers.
  */
@@ -47,7 +47,7 @@ const NativeEntry *stdlib_entries(void);              /* 146 entries, sorted by 
 const NativeEntry *stdlib_find(const char *module, const char *name);
 const NativeEntry *stdlib_builtin(int index);          /* 0..11 */
 int                stdlib_builtin_index(const char *name); /* -1 on miss */
-const char *const *stdlib_module_names(size_t *count);     /* 17 built-in modules */
+const char *const *stdlib_module_names(size_t *count);     /* 20 built-in modules */
 bool               stdlib_module_exists(const char *name);
 bool               stdlib_all_have_fn(void);
 
@@ -69,6 +69,7 @@ size_t mod_os_entries(const NativeEntry **out);
 size_t mod_fmt_entries(const NativeEntry **out);
 size_t mod_test_entries(const NativeEntry **out);
 size_t mod_diag_entries(const NativeEntry **out);
+size_t mod_game_entries(const NativeEntry **out);
 
 /* ---- Argument checking (failure raises E0515; message includes module.name, argument index, expected, got) ---- */
 Status nat_get_value(NativeCall *c, int index, Value *out);

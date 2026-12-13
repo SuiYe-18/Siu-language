@@ -6,7 +6,7 @@
 
 A small compiled language for Windows x64. One `.siu` source file goes in, one standalone `.exe` comes out, with no runtime to install on the machine that runs it.
 
-The language is deliberately small: 19 reserved words, 24 statement and expression forms, 146 standard library functions across 17 modules. The grammar fits in one sitting and stays in your head afterwards. That is the whole design goal — you want to produce a real executable, and you do not want to think about a toolchain, a package manager, or a runtime version.
+The language is deliberately small: 19 reserved words, 24 statement and expression forms, 163 standard library functions across 20 modules. The grammar fits in one sitting and stays in your head afterwards. That is the whole design goal — you want to produce a real executable, and you do not want to think about a toolchain, a package manager, or a runtime version.
 
 Types are dynamic. There are no type declarations, no generics, no threads, no async. Variables hold whatever you put in them, and the compiler checks names and shapes rather than types.
 

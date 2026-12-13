@@ -48,9 +48,13 @@ The native backend wires the globals and most of the standard library. As of the
 
 | State | Coverage |
 | --- | --- |
-| Supported | the 12 globals; `str`, `list`, `map`, `math`, `os`, `json`, `fs`, `fmt` — all but the entries below |
-| Not supported | whole modules: `time`, `rand`, `hash`, `re`, `env`, `path` |
-| Not supported | individual functions: `list.push`, `map.from_entries`, `str.lines`, `fs.list_dir`, `fs.size`, `fs.disk_free`, `fs.disk_total` |
+| Supported | the 12 globals; `io`, `time`, `rand`, `env`, `hash`, `re`, `path`, `json`, `fmt.fixed`, `os.run`, `os.exit`, plus every `str`/`list`/`map`/`math`/`fs` entry not listed below |
+| Not supported | whole modules: `test`, `diag` |
+| Not supported | `fs`: `exists`, `is_file`, `is_dir`, `mkdir`, `remove`, `rename`, `append_text`, `write_bytes`, `size`, `disk_free`, `disk_total` |
+| Not supported | `list`: `all`, `any`, `clear`, `concat`, `contains`, `each`, `flatten`, `index_of`, `insert`, `pop`, `remove_at`, `reverse`, `slice`, `sort_by` |
+| Not supported | `map`: `clear`, `entries`, `remove`, `values`; `math`: `atan2`, `ceil`, `cos`, `exp`, `floor`, `hypot`, `ln`, `log10`, `log2`, `max`, `round`, `sign`, `sin`, `tan`, `trunc`; `os`: `arch`, `pid`, `platform` |
+| Not supported | `str`: `chars`, `chr`, `contains`, `ord`, `pad_end`, `pad_start`, `parse_int`, `repeat`, `replace`, `rfind`, `starts_with`, `substring`; `fmt`: `bin`, `format`, `hex`, `oct` |
+| Not supported | console: `audio.play`, `audio.stop`, `game.color`, `game.size`, `input.key`, `input.mouse` |
 | Not supported | empty map literals: `let m = {}` |
 
 Calling any of those with `--emit=native` fails at **build time** with `SIU-E0405`. It does not silently produce a binary that crashes later. That failure mode is deliberate: a build error you can read beats a runtime surprise you have to debug.
@@ -92,7 +96,7 @@ siu stdlib list --json
 siu stdlib list --verify
 ```
 
-149 functions across 17 modules, plus 12 globals. `--json` is for tooling; `--verify` cross-checks the listed signatures against the implementations.
+163 functions across 20 modules, plus 12 globals. `--json` is for tooling; `--verify` cross-checks the listed signatures against the implementations.
 
 A few call patterns that come up constantly:
 
@@ -128,6 +132,53 @@ println(fmt.fixed(pi, 2))              // 3.14
 
 Use `fmt.fixed` when a float needs to look like a number. Converting a float with `str()` can produce scientific notation — `290.0` renders as `2.9e+02` — which is correct but rarely what you want in output meant for people.
 
+## Console and games
+
+Three modules talk to the Windows console directly:
+
+| Call | Result |
+| --- | --- |
+| `audio.beep(freq[, ms])` | tone through the PC speaker, 37..32767 Hz |
+| `audio.play(path[, loop])` | play a .wav asynchronously (`audio.stop()` ends it) |
+| `input.kbhit()` | true when a key or a mouse event is pending |
+| `input.key()` | next key as a name: `up`, `down`, `left`, `right`, `enter`, `esc`, `space`, `a`, `f1` |
+| `input.mouse()` | `{x,y,button,event}` or nil; `event` is `move`, `down`, `up`, `wheel_up`, `wheel_down` |
+| `input.flush()` | drop pending input |
+| `game.clear()` | blank the screen and home the cursor |
+| `game.goto(x, y)` | zero-based cursor position |
+| `game.color(fg[, bg])` | 0..15 colours, returns the previous attributes |
+| `game.size()` | `{cols, rows}` of the console buffer |
+| `game.title(s)` | window title |
+| `game.cursor(show)` | show or hide the cursor |
+| `game.wait(ms)` | sleep, returns the milliseconds waited |
+
+`input.key` and `input.mouse` need a real console: under a redirected stdin they return `""` and `nil`, so a batch run never blocks. `_kbhit`/`_getch` are used for keys, `ReadConsoleInputW` for mouse events; the console input mode is saved and restored around the mouse peek so `io.read_line` keeps working.
+
+One limit shapes every game written in Siu today: input arrives a whole line at a time through `io.read_line`. Key polling gives you `input.key()`, so a real-time game must redraw in a loop and poll, rather than block on a line.
+
+```siu
+import game
+import input
+import time
+
+game.clear()
+game.cursor(false)
+let x = 10
+let y = 5
+let running = true
+while running {
+    let k = input.key()
+    if k == "up" { y = y - 1 }
+    if k == "down" { y = y + 1 }
+    if k == "left" { x = x - 1 }
+    if k == "right" { x = x + 1 }
+    if k == "esc" { running = false }
+    game.goto(x, y)
+    print("@")
+    time.sleep_ms(50)
+}
+game.cursor(true)
+```
 ## Writing tests
 
 There is a `test` module and no test runner. The pattern is the ordinary one: a script that calls `test.assert_eq`, prints on mismatch, and exits non-zero.

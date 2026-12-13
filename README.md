@@ -22,7 +22,7 @@ Practical advice: write small tools with it. Things you can rewrite in an aftern
 
 ## What it is
 
-Siu is deliberately small. The whole language is 19 keywords and 24 statement/expression forms. The standard library is 146 functions across 17 modules. You can read the grammar in one sitting and keep it in your head afterwards.
+Siu is deliberately small. The whole language is 19 keywords and 24 statement/expression forms. The standard library is 163 functions across 20 modules. You can read the grammar in one sitting and keep it in your head afterwards.
 
 That's the point. Plenty of languages are large; this one isn't. It's aimed at the kind of work where you want a real executable at the end of it and you don't want to think about a toolchain, a package manager, or a runtime version.
 
@@ -264,7 +264,7 @@ println(json.pretty(data))
 
 ## Standard library
 
-146 functions, 17 modules, 12 globals.
+163 functions, 20 modules, 12 globals.
 
 
 

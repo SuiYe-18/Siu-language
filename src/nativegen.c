@@ -51,7 +51,7 @@ enum {
     IAT_POW, IAT_SQRT, IAT_MEMCMP,
     IAT_FREAD,
     IAT_FOPEN, IAT_FWRITE, IAT_FCLOSE,
-    IAT_GETENV, IAT_GETCWD, IAT_READ, IAT_REALLOC, IAT_REMOVE, IAT_FREE, IAT_MS_N,
+    IAT_GETENV, IAT_GETCWD, IAT_READ, IAT_REALLOC, IAT_REMOVE, IAT_FREE, IAT_KBHIT, IAT_MS_N,
     IAT_GETTICK64 = IAT_MS_N, IAT_SLEEP, IAT_FINDFIRSTW, IAT_FINDNEXTW,
     IAT_FINDCLOSE, IAT_W2M,
     IAT_GETSYSFT, IAT_QPC, IAT_QPF, IAT_FT2ST,
@@ -59,6 +59,8 @@ enum {
     IAT_CREATEPROC, IAT_WAITOBJ, IAT_GETEXITCODE, IAT_CLOSEHANDLE,
     IAT_CREATEFILE, IAT_GETSTDH, IAT_SETHINFO,
     IAT_CREATEPROCW,
+    IAT_BEEP, IAT_SETCURPOS, IAT_FILLCHARA, IAT_SETTITLEA,
+    IAT_GETCSBI, IAT_GETCURINFO, IAT_SETCURINFO,
     IAT_N
 };
 
@@ -93,6 +95,8 @@ enum {
     RT_RE_TEST, RT_RE_MATCH, RT_RE_FIND_ALL, RT_RE_REPLACE, RT_RE_INIT, RT_RE_FAIL,
     RT_IO_READ_LINE, RT_IO_READ_ALL, RT_TYPE, RT_VEQ,
     RT_VALLOC, RT_RDALL, RT_VREL,
+    RT_AUDIO_BEEP, RT_GAME_CLEAR, RT_GAME_GOTO, RT_GAME_TITLE, RT_GAME_CURSOR, RT_GAME_WAIT,
+    RT_INPUT_KBHIT,
     RT_N
 };
 
@@ -121,7 +125,9 @@ static const char *rt_names[RT_N] = {
     "RT_RAND_SEED","RT_RAND_INT","RT_RAND_FLOAT","RT_RAND_CHOICE","RT_RAND_SHUFFLE",
     "RT_RE_TEST","RT_RE_MATCH","RT_RE_FIND_ALL","RT_RE_REPLACE","RT_RE_INIT","RT_RE_FAIL",
     "RT_IO_READ_LINE","RT_IO_READ_ALL","RT_TYPE","RT_VEQ",
-    "RT_VALLOC","RT_RDALL","RT_VREL"
+    "RT_VALLOC","RT_RDALL","RT_VREL",
+    "RT_AUDIO_BEEP","RT_GAME_CLEAR","RT_GAME_GOTO","RT_GAME_TITLE","RT_GAME_CURSOR","RT_GAME_WAIT",
+    "RT_INPUT_KBHIT"
 };
 
 /* ---- data ref ids (fixup kind 2). Named refs 0..6; fmtg table 7..23; then bases. ---- */
@@ -192,6 +198,7 @@ typedef struct {
      * a closure upvalue on the main frame; behaviour is identical. */
     int in_main;
     int re_used;               /* set to 1 when the program references re.*: only then is the engine block appended to .text */
+    int console_used;          /* set to 1 when the program references audio/game/input: only then are those helpers emitted */
     int re_tbl_off;            /* offset of the 12*8 byte api table in .data */
     int re_base;               /* start offset of the engine block inside .text */
     int vbump_off, vend_off;   /* .data: bump / end pointers of the slab allocator (8B each) */
@@ -1359,7 +1366,31 @@ static void c_mod_call(G *g,Node *e){
             L1();
             rt=RT_JSON_PARSE;
         } else goto bad;
-    } else if(user_mod>=0){
+    } else if(!strcmp(mmod,"audio")){
+        if(!strcmp(fn,"beep")){
+            if(n!=1 && n!=2) goto bad;
+            if(n==1){
+                /* beep(freq): default the duration to 200 ms, the same default the VM uses. */
+                L1();
+                store_r64(g,5,0xD8,1);                       /* [rbp-0x28] = freqV */
+                mov_imm64(g,1,200);
+                call_rt(g,RT_INT);                           /* rax = 200V */
+                mov_r64(g,2,0);                              /* rdx = 200V */
+                load_r64(g,1,5,0xD8);                        /* rcx = freqV */
+            } else L2();
+            rt=RT_AUDIO_BEEP; g->console_used=1;
+        }
+        else goto bad;
+    } else if(!strcmp(mmod,"game")){
+        if(!strcmp(fn,"clear")){ if(n!=0) goto bad; rt=RT_GAME_CLEAR; g->console_used=1; }
+        else if(!strcmp(fn,"goto")){ if(n!=2) goto bad; L2(); rt=RT_GAME_GOTO; g->console_used=1; }
+        else if(!strcmp(fn,"title")){ if(n!=1) goto bad; L1(); rt=RT_GAME_TITLE; g->console_used=1; }
+        else if(!strcmp(fn,"cursor")){ if(n!=1) goto bad; L1(); rt=RT_GAME_CURSOR; g->console_used=1; }
+        else if(!strcmp(fn,"wait")){ if(n!=1) goto bad; L1(); rt=RT_GAME_WAIT; g->console_used=1; }
+        else goto bad;
+    } else if(!strcmp(mmod,"input")){
+        if(!strcmp(fn,"kbhit")){ if(n!=0) goto bad; rt=RT_INPUT_KBHIT; g->console_used=1; }
+        else goto bad;    } else if(user_mod>=0){
         const char *impmod=g->imp[user_mod].mod;
         int fi=-1;
         for(int i=0;i<g->nfns;i++){
@@ -3921,6 +3952,124 @@ static void emit_time_sleep_ms(G *g){
     epilogue(g);
 }
 
+/* ---- audio / input / game helpers (docs/04 rows 150..163) ---- */
+
+/* RT_AUDIO_BEEP(rcx=freqV*, rdx=msV*) -> nil. kernel32 Beep. */
+static void emit_audio_beep(G *g){
+    g->rt_off[RT_AUDIO_BEEP]=(int)g->text.len;
+    prologue(g);
+    load_r64(g,8,2,8);                                       /* r8 = ms */
+    load_r64(g,1,1,8);                                       /* rcx = freq */
+    mov_r64(g,2,8);                                          /* rdx = ms */
+    call_iat(g,IAT_BEEP);
+    emit_nil(g);
+    epilogue(g);
+}
+
+/* RT_GAME_CLEAR() -> nil. Blank the console buffer and home the cursor. */
+static void emit_game_clear(G *g){
+    g->rt_off[RT_GAME_CLEAR]=(int)g->text.len;
+    prologue(g);
+    b8(&g->text,0xB9); b32(&g->text,0xFFFFFFF5);             /* ecx = -11 (STD_OUTPUT_HANDLE) */
+    call_iat(g,IAT_GETSTDH);
+    store_r64(g,5,0xF8,0);                                   /* [rbp-8] = h */
+    load_r64(g,1,5,0xF8);                                    /* rcx = h */
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x55);b8(&g->text,0xD8); /* lea rdx,[rbp-0x28] csbi */
+    call_iat(g,IAT_GETCSBI);
+    b8(&g->text,0x0F);b8(&g->text,0xB7);b8(&g->text,0x45);b8(&g->text,0xD8); /* movzx eax,word[rbp-0x28] cols */
+    b8(&g->text,0x0F);b8(&g->text,0xB7);b8(&g->text,0x4D);b8(&g->text,0xDA); /* movzx ecx,word[rbp-0x26] rows */
+    b8(&g->text,0x0F);b8(&g->text,0xAF);b8(&g->text,0xC1);                    /* imul eax,ecx */
+    store_r64(g,5,0xF0,0);                                   /* [rbp-0x10] = cells */
+    /* FillConsoleOutputCharacterA(h,' ',cells,{0,0},&written): the 5th slot goes on the stack. */
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x30); /* sub rsp,0x30 */
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x45);b8(&g->text,0xC0); /* lea rax,[rbp-0x40] written */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x44);b8(&g->text,0x24);b8(&g->text,0x20); /* [rsp+0x20]=rax */
+    load_r64(g,1,5,0xF8);                                    /* rcx = h */
+    b8(&g->text,0xBA); b32(&g->text,32);                     /* edx = ' ' */
+    load_r64(g,8,5,0xF0);                                    /* r8 = cells */
+    b8(&g->text,0x45);b8(&g->text,0x33);b8(&g->text,0xC9);   /* xor r9d,r9d: COORD {0,0} */
+    call_iat(g,IAT_FILLCHARA);
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC4);b8(&g->text,0x30); /* add rsp,0x30 */
+    load_r64(g,1,5,0xF0);                                    /* rcx = h */
+    b8(&g->text,0x31);b8(&g->text,0xD2);                     /* xor edx,edx: COORD {0,0} */
+    call_iat(g,IAT_SETCURPOS);
+    emit_nil(g);
+    epilogue(g);
+}
+
+/* RT_GAME_GOTO(rcx=xV*, rdx=yV*) -> nil. SetConsoleCursorPosition(h, {x,y}). */
+static void emit_game_goto(G *g){
+    g->rt_off[RT_GAME_GOTO]=(int)g->text.len;
+    prologue(g);
+    load_r64(g,8,1,8);                                       /* r8 = x */
+    load_r64(g,9,2,8);                                       /* r9 = y */
+    mov_r64(g,2,9);                                          /* rdx = y */
+    b8(&g->text,0x48);b8(&g->text,0xC1);b8(&g->text,0xE2);b8(&g->text,0x10); /* shl rdx,16 */
+    b8(&g->text,0x49);b8(&g->text,0x81);b8(&g->text,0xE0); b32(&g->text,0x0000FFFF); /* and r8,0xffff */
+    b8(&g->text,0x4C);b8(&g->text,0x09);b8(&g->text,0xC2);   /* or rdx,r8 */
+    store_r64(g,5,0xF8,2);                                   /* [rbp-8] = coord */
+    b8(&g->text,0xB9); b32(&g->text,0xFFFFFFF5);
+    call_iat(g,IAT_GETSTDH);
+    mov_r64(g,1,0);                                          /* rcx = h */
+    load_r64(g,2,5,0xF8);                                    /* rdx = coord */
+    call_iat(g,IAT_SETCURPOS);
+    emit_nil(g);
+    epilogue(g);
+}
+
+/* RT_GAME_TITLE(rcx=strV*) -> nil. SetConsoleTitleA: the native side keeps the
+ * bytes as-is, so a UTF-8 title shows the same way the ANSI code page does. */
+static void emit_game_title(G *g){
+    g->rt_off[RT_GAME_TITLE]=(int)g->text.len;
+    prologue(g);
+    load_r64(g,1,1,8);                                       /* rcx = data */
+    call_iat(g,IAT_SETTITLEA);
+    emit_nil(g);
+    epilogue(g);
+}
+
+/* RT_GAME_CURSOR(rcx=boolV*) -> nil. GetConsoleCursorInfo + SetConsoleCursorInfo. */
+static void emit_game_cursor(G *g){
+    g->rt_off[RT_GAME_CURSOR]=(int)g->text.len;
+    prologue(g);
+    load_r64(g,8,1,8);                                       /* r8 = 0/1 */
+    store_r64(g,5,0xF0,8);                                   /* [rbp-0x10] = visible */
+    b8(&g->text,0xB9); b32(&g->text,0xFFFFFFF5);
+    call_iat(g,IAT_GETSTDH);
+    store_r64(g,5,0xF8,0);                                   /* [rbp-8] = h */
+    load_r64(g,1,5,0x08);
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x55);b8(&g->text,0xD8); /* lea rdx,[rbp-0x28] cursor info */
+    call_iat(g,IAT_GETCURINFO);
+    load_r64(g,8,5,0xF0);                                    /* r8 = visible */
+    b8(&g->text,0x44);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xDC); /* [rbp-0x24] = bVisible */
+    load_r64(g,1,5,0x08);
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x55);b8(&g->text,0xD8);
+    call_iat(g,IAT_SETCURINFO);
+    emit_nil(g);
+    epilogue(g);
+}
+
+/* RT_GAME_WAIT(rcx=msV*) -> int. Sleep(ms) then report the requested duration. */
+static void emit_game_wait(G *g){
+    g->rt_off[RT_GAME_WAIT]=(int)g->text.len;
+    prologue(g);
+    load_r64(g,1,1,8);                                       /* rcx = ms */
+    store_r64(g,5,0xF8,1);                                   /* [rbp-8] = ms */
+    call_iat(g,IAT_SLEEP);
+    load_r64(g,1,5,0xF8);
+    call_rt(g,RT_INT);
+    epilogue(g);
+}
+
+/* RT_INPUT_KBHIT() -> BOOL. msvcrt _kbhit. */
+static void emit_input_kbhit(G *g){
+    g->rt_off[RT_INPUT_KBHIT]=(int)g->text.len;
+    prologue(g);
+    call_iat(g,IAT_KBHIT);
+    b8(&g->text,0x89);b8(&g->text,0xC1);                     /* ecx = result */
+    call_rt(g,RT_BOOL);
+    epilogue(g);
+}
 /* RT_ENV_GET(rcx=name STR V*) -> STR V* | NIL. msvcrt getenv; NULL -> nil (contract). */
 static void emit_env_get(G *g){
     g->rt_off[RT_ENV_GET]=(int)g->text.len;
@@ -7406,8 +7555,8 @@ static void emit_user_fn(G *g,Node *fn){
     g->in_main=1;   /* back in the main body */
 }
 
-static const char *ms_names[IAT_MS_N]={"printf","_setmode","malloc","_snprintf","strtod","strlen","memcpy","exit","_write","pow","sqrt","memcmp","fread","fopen","fwrite","fclose","getenv","_getcwd","_read","realloc","remove","free"};
-static const char *k32_names[IAT_N-IAT_MS_N]={"GetTickCount64","Sleep","FindFirstFileW","FindNextFileW","FindClose","WideCharToMultiByte","GetSystemTimeAsFileTime","QueryPerformanceCounter","QueryPerformanceFrequency","FileTimeToSystemTime","MultiByteToWideChar","GetFullPathNameW","GetCommandLineW","GetLastError","CreateProcessA","WaitForSingleObject","GetExitCodeProcess","CloseHandle","CreateFileA","GetStdHandle","SetHandleInformation","CreateProcessW"};
+static const char *ms_names[IAT_MS_N]={"printf","_setmode","malloc","_snprintf","strtod","strlen","memcpy","exit","_write","pow","sqrt","memcmp","fread","fopen","fwrite","fclose","getenv","_getcwd","_read","realloc","remove","free","_kbhit"};
+static const char *k32_names[IAT_N-IAT_MS_N]={"GetTickCount64","Sleep","FindFirstFileW","FindNextFileW","FindClose","WideCharToMultiByte","GetSystemTimeAsFileTime","QueryPerformanceCounter","QueryPerformanceFrequency","FileTimeToSystemTime","MultiByteToWideChar","GetFullPathNameW","GetCommandLineW","GetLastError","CreateProcessA","WaitForSingleObject","GetExitCodeProcess","CloseHandle","CreateFileA","GetStdHandle","SetHandleInformation","CreateProcessW","Beep","SetConsoleCursorPosition","FillConsoleOutputCharacterA","SetConsoleTitleA","GetConsoleScreenBufferInfo","GetConsoleCursorInfo","SetConsoleCursorInfo"};
 static unsigned char *build_idata(uint32_t idata_rva,uint32_t out_iat[IAT_N],size_t *out_len){
     Buf b; b.p=NULL;b.len=0;b.cap=0;
     int MS=IAT_MS_N, KS=IAT_N-IAT_MS_N;
@@ -7791,6 +7940,12 @@ bool siu_native_build(const char *entry_path,DiagList *diags,const char *out_exe
     b8(&g.text,0x48);b8(&g.text,0x89);b8(&g.text,0xEC); b8(&g.text,0x5D); b8(&g.text,0xC3);
 
     if(g.fail){ module_graph_free(mg); return false; }
+    if(g.console_used){
+        emit_audio_beep(&g);
+        emit_game_clear(&g); emit_game_goto(&g); emit_game_title(&g);
+        emit_game_cursor(&g); emit_game_wait(&g);
+        emit_input_kbhit(&g);
+    }
     /* Append the regex engine block to the end of .text only when the program really references re.* (does not count toward the gate's 32KB criterion) */
     if(g.re_used){
         while(g.text.len%16) b8(&g.text,0);

@@ -18,7 +18,7 @@ if errorlevel 1 (
 set "CFLAGS=-std=c11 -Wall -Wextra -Werror -O2 -I include"
 
 set "CORE=array ast bytecode common compiler diag errors hashmap json_internal lexer main nativegen parser resolver stdlib strbuf tokens platform_win utf8 value vm pe"
-set "MODS=mod_math mod_str mod_list mod_map mod_io mod_fs mod_path mod_json mod_time mod_rand mod_env mod_hash mod_re mod_os mod_fmt mod_test mod_diag"
+set "MODS=mod_math mod_str mod_list mod_map mod_io mod_fs mod_path mod_json mod_time mod_rand mod_env mod_hash mod_re mod_os mod_fmt mod_test mod_diag mod_game"
 
 echo [build] compiler:
 %CC% --version
@@ -47,10 +47,10 @@ for %%n in (%CORE% %MODS%) do (
 )
 
 echo [build] linking build\siu.exe
-%CC% -static -o build\siu.exe !OBJS!
+%CC% -static -o build\siu.exe !OBJS! -lwinmm
 if errorlevel 1 (
     echo [build] WARN: static link failed, retrying dynamic
-    %CC% -o build\siu.exe !OBJS!
+    %CC% -o build\siu.exe !OBJS! -lwinmm
     if errorlevel 1 (
         echo [build] ERROR: link failed: build\siu.exe
         exit /b 1
@@ -68,10 +68,10 @@ if /i "%1"=="test-hooks" (
         )
         set "TOBJS=!TOBJS! build\th_%%n.o"
     )
-    %CC% -static -o build\siu_test.exe !TOBJS!
+    %CC% -static -o build\siu_test.exe !TOBJS! -lwinmm
     if errorlevel 1 (
         echo [build] WARN: static link failed, retrying dynamic
-        %CC% -o build\siu_test.exe !TOBJS!
+        %CC% -o build\siu_test.exe !TOBJS! -lwinmm
         if errorlevel 1 (
             echo [build] ERROR: link failed: build\siu_test.exe
             exit /b 1

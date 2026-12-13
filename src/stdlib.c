@@ -1,5 +1,5 @@
 /* Siu standard library registry and global builtins (docs/04 hard contract)
- * 146 = 12 global builtins (implemented here) + 134 functions in 17 mod_*.c files.
+ * 163 = 12 global builtins (implemented here) + 151 functions in 20 mod_*.c files.
  * This file only assembles the registry and provides argument-checking
  * helpers; the concrete algorithms live in mod_*.c.
  */
@@ -304,8 +304,9 @@ static const NativeEntry g_builtins[12] = {
     { "global", "error",    g_error,    1,  1, false, "error(msg) -> never",          "never",  "raise:SIU-E0509", false, 12 },
 };
 
-static NativeEntry g_all[160];
+static NativeEntry g_all[200];
 static size_t      g_n = 0;
+static size_t      g_want = 0;
 
 static void ensure_table(void) {
     if (g_n > 0) return;
@@ -314,7 +315,7 @@ static void ensure_table(void) {
     size_t n;
     const NativeEntry *e;
 #define PULL(fn) do { n = (fn)(&e); if (n > 0 && g_n + n <= sizeof g_all / sizeof g_all[0]) { \
-        memcpy(g_all + g_n, e, n * sizeof(NativeEntry)); g_n += n; } } while (0)
+        memcpy(g_all + g_n, e, n * sizeof(NativeEntry)); g_n += n; g_want += n; } } while (0)
     PULL(mod_math_entries);
     PULL(mod_str_entries);
     PULL(mod_list_entries);
@@ -332,6 +333,7 @@ static void ensure_table(void) {
     PULL(mod_fmt_entries);
     PULL(mod_test_entries);
     PULL(mod_diag_entries);
+    PULL(mod_game_entries);
 #undef PULL
     /* sort by doc_row ascending (insertion sort, table is small) */
     for (size_t i = 1; i < g_n; i++) {
@@ -379,19 +381,20 @@ int stdlib_builtin_index(const char *name) {
     return -1;
 }
 
-static const char *g_module_names[17] = {
+static const char *g_module_names[20] = {
     "math", "str", "list", "map", "io", "fs", "path", "json", "time",
-    "rand", "env", "hash", "re", "os", "fmt", "test", "diag"
+    "rand", "env", "hash", "re", "os", "fmt", "test", "diag",
+    "audio", "input", "game"
 };
 
 const char *const *stdlib_module_names(size_t *count) {
-    if (count) *count = 17;
+    if (count) *count = 20;
     return g_module_names;
 }
 
 bool stdlib_module_exists(const char *name) {
     if (!name) return false;
-    for (int i = 0; i < 17; i++) {
+    for (int i = 0; i < 20; i++) {
         if (strcmp(g_module_names[i], name) == 0) return true;
     }
     return false;
@@ -399,7 +402,7 @@ bool stdlib_module_exists(const char *name) {
 
 bool stdlib_all_have_fn(void) {
     ensure_table();
-    if (g_n != 146) return false;
+    if (g_n != g_want) return false;
     for (size_t i = 0; i < g_n; i++) {
         if (!g_all[i].fn) return false;
         if (!g_all[i].module || !g_all[i].name) return false;
