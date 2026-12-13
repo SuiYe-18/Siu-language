@@ -50,7 +50,7 @@ The native backend wires the globals and most of the standard library. As of the
 | --- | --- |
 | Supported | the 12 globals; `str`, `list`, `map`, `math`, `os`, `json`, `fs`, `fmt` — all but the entries below |
 | Not supported | whole modules: `time`, `rand`, `hash`, `re`, `env`, `path` |
-| Not supported | individual functions: `list.push`, `map.from_entries`, `str.lines`, `fs.list_dir` |
+| Not supported | individual functions: `list.push`, `map.from_entries`, `str.lines`, `fs.list_dir`, `fs.size`, `fs.disk_free`, `fs.disk_total` |
 | Not supported | empty map literals: `let m = {}` |
 
 Calling any of those with `--emit=native` fails at **build time** with `SIU-E0405`. It does not silently produce a binary that crashes later. That failure mode is deliberate: a build error you can read beats a runtime surprise you have to debug.
@@ -82,6 +82,8 @@ Runtime reports carry the stack, so a failure inside a closure tells you which c
 
 ## Working with the standard library
 
+`fs.size`, `fs.disk_free` and `fs.disk_total` report file bytes and volume space; they raise on a directory and need the interpreter (the native backend has no implementation for them).
+
 Do not guess function names. Ask the binary:
 
 ```bat
@@ -90,7 +92,7 @@ siu stdlib list --json
 siu stdlib list --verify
 ```
 
-146 functions across 17 modules, plus 12 globals. `--json` is for tooling; `--verify` cross-checks the listed signatures against the implementations.
+149 functions across 17 modules, plus 12 globals. `--json` is for tooling; `--verify` cross-checks the listed signatures against the implementations.
 
 A few call patterns that come up constantly:
 

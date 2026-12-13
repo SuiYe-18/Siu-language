@@ -304,7 +304,7 @@ static const NativeEntry g_builtins[12] = {
     { "global", "error",    g_error,    1,  1, false, "error(msg) -> never",          "never",  "raise:SIU-E0509", false, 12 },
 };
 
-static NativeEntry g_all[146];
+static NativeEntry g_all[160];
 static size_t      g_n = 0;
 
 static void ensure_table(void) {
@@ -313,7 +313,7 @@ static void ensure_table(void) {
     g_n = 12;
     size_t n;
     const NativeEntry *e;
-#define PULL(fn) do { n = (fn)(&e); if (n > 0 && g_n + n <= 146) { \
+#define PULL(fn) do { n = (fn)(&e); if (n > 0 && g_n + n <= sizeof g_all / sizeof g_all[0]) { \
         memcpy(g_all + g_n, e, n * sizeof(NativeEntry)); g_n += n; } } while (0)
     PULL(mod_math_entries);
     PULL(mod_str_entries);
@@ -333,7 +333,7 @@ static void ensure_table(void) {
     PULL(mod_test_entries);
     PULL(mod_diag_entries);
 #undef PULL
-    /* sort by doc_row ascending (insertion sort, n=146) */
+    /* sort by doc_row ascending (insertion sort, table is small) */
     for (size_t i = 1; i < g_n; i++) {
         NativeEntry k = g_all[i];
         size_t j = i;

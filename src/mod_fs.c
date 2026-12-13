@@ -28,6 +28,7 @@
 #include <wchar.h>
 #else
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <dirent.h>
 #include <unistd.h>
 #endif
@@ -788,6 +789,116 @@ static Status fn_fs_write_bytes(NativeCall *c) {
     return SIU_OK;
 }
 
+/* ------------------------------------------------------------------ */
+/* 147 size / 148 disk_free / 149 disk_total                          */
+/* ------------------------------------------------------------------ */
+
+/* Disk usage of the volume that holds path; a file path resolves to its parent. */
+static Status fs_disk_usage(NativeCall *c, const char *path, const Str *sp, int64_t *total, int64_t *free_bytes) {
+#ifdef _WIN32
+    wchar_t *w = utf8_to_w(path);
+    if (!w) return nat_raise(c, SIU_E0604, "path '%s' is unusable: not valid UTF-8", path);
+    bool is_dir = false;
+    DWORD se = 0;
+    int st = fs_stat(path, &is_dir, &se);
+    if (st == 0) { siu_free(w); return raise_path_err(c, path, se); }
+    if (st < 0) { siu_free(w); return raise_path_err(c, path, se); }
+    if (!is_dir) {
+        /* GetDiskFreeSpaceExW takes a directory; cut the last separator off the file path. */
+        size_t n = wcslen(w);
+        while (n > 0 && w[n - 1] != L'\\' && w[n - 1] != L'/') n--;
+        while (n > 0 && (w[n - 1] == L'\\' || w[n - 1] == L'/')) n--;
+        if (n > 0) w[n] = L'\0';
+    }
+    ULARGE_INTEGER avail, tot, totfree;
+    if (!GetDiskFreeSpaceExW(w, &avail, &tot, &totfree)) {
+        DWORD e = GetLastError();
+        siu_free(w);
+        return raise_path_err(c, path, e);
+    }
+    siu_free(w);
+    *total = (int64_t)tot.QuadPart;
+    *free_bytes = (int64_t)avail.QuadPart;
+    (void)sp;
+    return SIU_OK;
+#else
+    char dir[4096];
+    size_t plen = strlen(path);
+    if (plen >= sizeof dir) plen = sizeof dir - 1;
+    memcpy(dir, path, plen);
+    dir[plen] = '\0';
+    struct stat st;
+    if (stat(dir, &st) == 0 && !S_ISDIR(st.st_mode)) {
+        size_t n = strlen(dir);
+        while (n > 0 && dir[n - 1] != '/') n--;
+        while (n > 0 && dir[n - 1] == '/') n--;
+        if (n > 0) dir[n] = '\0';
+    }
+    struct statvfs vfs;
+    if (statvfs(dir, &vfs) != 0) {
+        return nat_raise(c, SIU_E0604, "path '%s' is unusable: %s", path, strerror(errno));
+    }
+    *total = (int64_t)vfs.f_blocks * (int64_t)vfs.f_frsize;
+    *free_bytes = (int64_t)vfs.f_bavail * (int64_t)vfs.f_frsize;
+    (void)sp;
+    return SIU_OK;
+#endif
+}
+
+static Status fn_fs_size(NativeCall *c) {
+    if (nat_check_arity(c, 1, 1) != SIU_OK) return SIU_ERR;
+    Str *sp;
+    if (nat_get_str(c, 0, &sp) != SIU_OK) return SIU_ERR;
+    const char *path = sp->data;
+
+#ifdef _WIN32
+    wchar_t *w = utf8_to_w(path);
+    if (!w) return nat_raise(c, SIU_E0604, "path '%s' is unusable: not valid UTF-8", path);
+    WIN32_FILE_ATTRIBUTE_DATA fa;
+    if (!GetFileAttributesExW(w, GetFileExInfoStandard, &fa)) {
+        DWORD e = GetLastError();
+        siu_free(w);
+        return raise_path_err(c, path, e);
+    }
+    siu_free(w);
+    if ((fa.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+        return nat_raise(c, SIU_E0604, "path '%s' is unusable: it is a directory, size applies to files", path);
+    }
+    int64_t size = ((int64_t)fa.nFileSizeHigh << 32) | (int64_t)fa.nFileSizeLow;
+    nat_return(c, v_int(size));
+    return SIU_OK;
+#else
+    struct stat st;
+    if (stat(path, &st) != 0) return nat_raise(c, SIU_E0604, "path '%s' is unusable: %s", path, strerror(errno));
+    if (S_ISDIR(st.st_mode)) {
+        return nat_raise(c, SIU_E0604, "path '%s' is unusable: it is a directory, size applies to files", path);
+    }
+    nat_return(c, v_int((int64_t)st.st_size));
+    return SIU_OK;
+#endif
+}
+
+static Status fn_fs_disk_free(NativeCall *c) {
+    if (nat_check_arity(c, 1, 1) != SIU_OK) return SIU_ERR;
+    Str *sp;
+    if (nat_get_str(c, 0, &sp) != SIU_OK) return SIU_ERR;
+    int64_t total = 0, avail = 0;
+    Status r = fs_disk_usage(c, sp->data, sp, &total, &avail);
+    if (r != SIU_OK) return r;
+    nat_return(c, v_int(avail));
+    return SIU_OK;
+}
+
+static Status fn_fs_disk_total(NativeCall *c) {
+    if (nat_check_arity(c, 1, 1) != SIU_OK) return SIU_ERR;
+    Str *sp;
+    if (nat_get_str(c, 0, &sp) != SIU_OK) return SIU_ERR;
+    int64_t total = 0, avail = 0;
+    Status r = fs_disk_usage(c, sp->data, sp, &total, &avail);
+    if (r != SIU_OK) return r;
+    nat_return(c, v_int(total));
+    return SIU_OK;
+}
 static const NativeEntry entries[] = {
     { "fs", "read_text",  fn_fs_read_text,  1, 1, false, "read_text(path) -> str",        "str",     "raise:SIU-E0601", false, 85 },
     { "fs", "write_text", fn_fs_write_text, 2, 2, false, "write_text(path, s) -> nil",    "nil",     "raise:SIU-E0603", false, 86 },
@@ -800,6 +911,9 @@ static const NativeEntry entries[] = {
     { "fs", "remove",     fn_fs_remove,     1, 1, false, "remove(path) -> nil",           "nil",     "raise:SIU-E0604", false, 93 },
     { "fs", "rename",     fn_fs_rename,     2, 2, false, "rename(old, new) -> nil",       "nil",     "raise:SIU-E0604", false, 94 },
     { "fs", "write_bytes",fn_fs_write_bytes, 2, 2, false, "write_bytes(path, bytes) -> nil","nil",    "raise:SIU-E0313/E0604", false, 144 },
+    { "fs", "size",       fn_fs_size,      1, 1, false, "size(path) -> int",           "int",    "raise:SIU-E0604", false, 147 },
+    { "fs", "disk_free",  fn_fs_disk_free, 1, 1, false, "disk_free(path) -> int",      "int",    "raise:SIU-E0604", false, 148 },
+    { "fs", "disk_total", fn_fs_disk_total,1, 1, false, "disk_total(path) -> int",     "int",    "raise:SIU-E0604", false, 149 },
 };
 
 size_t mod_fs_entries(const NativeEntry **out) {
