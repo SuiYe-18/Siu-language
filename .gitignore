@@ -15,6 +15,7 @@ build/*.exe
 
 # Kept locally, not published
 /tests/
+/AGENTS.md
 
 # Backups and step snapshots
 *.bak
