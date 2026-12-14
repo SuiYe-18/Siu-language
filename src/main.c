@@ -116,6 +116,7 @@ static bool ensure_dir(const char *path) {
 typedef struct Opts {
     bool        json;
     bool        no_warn;
+    bool        quiet;
     bool        trace;
     bool        verify;
     int         max_errors;
@@ -130,6 +131,7 @@ typedef struct Opts {
 static void opts_init(Opts *o) {
     o->json = false;
     o->no_warn = false;
+    o->quiet = false;
     o->trace = false;
     o->verify = false;
     o->max_errors = SIU_DEFAULT_MAX_ERRORS;
@@ -190,6 +192,7 @@ static void fill_render_opts(RenderOpts *ro, const Opts *o, SourceSet *sources) 
     ro->color = resolve_color(o->color);
     ro->json = o->json;
     ro->no_warn = o->no_warn;
+    ro->quiet = o->quiet;
     ro->trace = o->trace;
     ro->max_errors = o->max_errors;
     ro->source_root = o->source_root;
@@ -198,7 +201,7 @@ static void fill_render_opts(RenderOpts *ro, const Opts *o, SourceSet *sources) 
 
 static void print_usage(FILE *out) {
     fprintf(out,
-        "Siu 0.2.0 - a lightweight compiled language (by SuiYe_TR)\n"
+        "Siu 0.2.1 - a lightweight compiled language (by SuiYe_TR)\n"
         "\n"
         "Usage:\n"
         "  siu <file.siu>                      run through the VM\n"
@@ -208,6 +211,8 @@ static void print_usage(FILE *out) {
         "  siu <file.siu> -o <base> [--pc=exe|nat|sgi]\n"
         "                                      compile; default sgi (bytecode image)\n"
         "  siu -stdlib [--json] [--verify]     list every library function with a signature\n"
+        "  siu -repl                           interactive session; :help lists the commands\n"
+        "  siu -dump <file.sgi>                decode the container and print header + payload JSON\n"
         "  siu -explain <code> | -explain --list\n"
         "                                      explain one diagnostic code\n"
         "  siu --help\n"
@@ -595,7 +600,28 @@ static int file_ok(const char *p)
     return 1;
 }
 
-/* Locate the runtime image runtime/siurt_image.bin. Writes into buf and returns buf; returns NULL when not found. */
+/* Copy a file byte by byte; returns 1 on success. Used to put a stray runtime image back where siu expects it. */
+static int copy_bytes(const char *src, const char *dst)
+{
+    FILE *in = fopen(src, "rb");
+    if (!in) return 0;
+    FILE *out = fopen(dst, "wb");
+    if (!out) { fclose(in); return 0; }
+    char tmp[8192];
+    size_t got;
+    int ok = 1;
+    while ((got = fread(tmp, 1, sizeof tmp, in)) > 0) {
+        if (fwrite(tmp, 1, got, out) != got) { ok = 0; break; }
+    }
+    if (ferror(in)) ok = 0;
+    fclose(in);
+    if (fclose(out) != 0) ok = 0;
+    return ok;
+}
+
+/* Locate the runtime image runtime/siurt_image.bin. Writes into buf and returns buf; returns NULL when not found.
+ * If a copy turns up somewhere else (beside siu.exe, one level up, or a sibling runtime\ folder), put it back
+ * into <siu.exe dir>\runtime\ so the next build does not have to search again. */
 static const char *locate_runtime_image(char *buf, size_t cap)
 {
     const char *env = getenv("SIU_RUNTIME_IMAGE");
@@ -603,6 +629,10 @@ static const char *locate_runtime_image(char *buf, size_t cap)
         snprintf(buf, cap, "%s", env);
         return buf;
     }
+    snprintf(buf, cap, "bin%crun-time%cexepc_runtime.bin", '/', '/');
+    if (file_ok(buf)) return buf;
+    snprintf(buf, cap, "run-time%cexepc_runtime.bin", '/');
+    if (file_ok(buf)) return buf;
     snprintf(buf, cap, "runtime%csiurt_image.bin", '/');
     if (file_ok(buf)) return buf;
 #ifdef _WIN32
@@ -613,9 +643,39 @@ static const char *locate_runtime_image(char *buf, size_t cap)
         if (slash) {
             *(slash + 1) = '\0';
             int used = snprintf(buf, cap, "%s", self);
+            if (used > 0 && (size_t)used + 32 < cap) {
+                memcpy(buf + used, "run-time\\exepc_runtime.bin", 27);
+                if (file_ok(buf)) return buf;
+                memcpy(buf + used, "bin\\run-time\\exepc_runtime.bin", 31);
+                if (file_ok(buf)) return buf;
+            }
             if (used > 0 && (size_t)used + 24 < cap) {
                 memcpy(buf + used, "runtime\\siurt_image.bin", 24);
                 if (file_ok(buf)) return buf;
+            }
+            /* Where a displaced copy may still be lying around. */
+            char cand[MAX_PATH * 2];
+            snprintf(cand, sizeof cand, "%sexepc_runtime.bin", self);
+            if (file_ok(cand)) {
+                char dir[MAX_PATH * 2];
+                snprintf(dir, sizeof dir, "%srun-time", self);
+                CreateDirectoryA(dir, NULL);
+                if (used > 0 && (size_t)used + 27 < cap) {
+                    memcpy(buf + used, "run-time\\exepc_runtime.bin", 27);
+                    if (copy_bytes(cand, buf)) return buf;
+                }
+                { size_t cl = strlen(cand); if (cl >= cap) cl = cap - 1; memcpy(buf, cand, cl); buf[cl] = 0; }
+                return buf;
+            }
+            snprintf(cand, sizeof cand, "%ssiurt_image.bin", self);
+            if (file_ok(cand)) {
+                char dir[MAX_PATH * 2];
+                snprintf(dir, sizeof dir, "%sruntime", self);
+                CreateDirectoryA(dir, NULL);
+                if (used > 0 && (size_t)used + 24 < cap &&
+                    copy_bytes(cand, buf)) return buf;
+                { size_t cl = strlen(cand); if (cl >= cap) cl = cap - 1; memcpy(buf, cand, cl); buf[cl] = 0; }
+                return buf;
             }
             /* When the exe sits in a subdirectory such as build\, walk one level up for <parent>\runtime\...,
              * so running .\siu.exe from inside build can still build native programs. */
@@ -627,8 +687,25 @@ static const char *locate_runtime_image(char *buf, size_t cap)
                 char *s2 = strrchr(up, '\\');
                 if (s2 && s2 > up) {
                     *(s2 + 1) = '\0';
+                    {
+                        int ul = (int)strlen(up);
+                        if (ul > 0 && (size_t)ul + 31 < cap) {
+                            memcpy(buf, up, ul);
+                            memcpy(buf + ul, "bin\\run-time\\exepc_runtime.bin", 31);
+                            if (file_ok(buf)) return buf;
+                        }
+                    }
                     int used2 = snprintf(buf, cap, "%sruntime\\siurt_image.bin", up);
                     if (used2 > 0 && (size_t)used2 < cap && file_ok(buf)) return buf;
+                    /* A copy dropped straight into the parent folder. */
+                    snprintf(cand, sizeof cand, "%ssiurt_image.bin", up);
+                    if (file_ok(cand)) {
+                        char dir[MAX_PATH * 2];
+                        snprintf(dir, sizeof dir, "%sruntime", self);
+                        CreateDirectoryA(dir, NULL);
+                        if (!copy_bytes(cand, buf)) { size_t cl = strlen(cand); if (cl >= cap) cl = cap - 1; memcpy(buf, cand, cl); buf[cl] = 0; }
+                        return buf;
+                    }
                 }
             }
         }
@@ -897,9 +974,10 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
         srcpkg = collect_source_package(prog, sources, &srcpkg_len);
         if (!locate_runtime_image(imgbuf, sizeof(imgbuf))) {
             fprintf(stderr,
-                    "siu: cannot find the runtime image runtime%csiurt_image.bin\n"
-                    "     tried: the current directory, the directory of siu.exe, and the parent of siu.exe\n"
-                    "     set the environment variable SIU_RUNTIME_IMAGE to point at that file\n", '/');
+                    "siu: cannot find the runtime image bin%crun-time%cexepc_runtime.bin\n"
+                    "     --pc=exe needs it; put it at bin%crun-time%cexepc_runtime.bin\n"
+                    "     downloads: the runtime image has its own entry on the Siu site\n"
+                    "     or set the environment variable SIU_RUNTIME_IMAGE to point at a copy\n", '/', '/', '/', '/');
             rc = EXIT_IO; goto publish;
         }
         perr[0] = '\0';
@@ -1230,6 +1308,528 @@ static int cmd_run(int argc, char **argv, Opts *o, SourceSet *sources) {
     }
 }
 
+/* ---- REPL ---- */
+
+/* The REPL keeps a small session: imports at the top, then declarations and
+ * assignments that already ran. Every new input is compiled as
+ * imports + body + input, so `let` bindings and functions survive between
+ * lines while earlier print/expression statements do not run again. */
+
+typedef struct {
+    char  *data;
+    size_t len;
+    size_t cap;
+} ReplBuf;
+
+static bool repl_grow(ReplBuf *b, size_t need) {
+    char *p;
+    size_t cap;
+    if (b->len + need + 1 <= b->cap) return true;
+    cap = b->cap ? b->cap * 2 : 256;
+    while (cap < b->len + need + 1) cap *= 2;
+    p = (char *)realloc(b->data, cap);
+    if (p == NULL) return false;
+    b->data = p;
+    b->cap = cap;
+    return true;
+}
+
+static bool repl_add(ReplBuf *b, const char *s) {
+    size_t n = strlen(s);
+    if (!repl_grow(b, n)) return false;
+    memcpy(b->data + b->len, s, n);
+    b->len += n;
+    b->data[b->len] = '\0';
+    return true;
+}
+
+static void repl_rstrip(ReplBuf *b) {
+    while (b->len > 0) {
+        char c = b->data[b->len - 1];
+        if (c != ' ' && c != '\t' && c != '\r' && c != '\n') break;
+        b->len--;
+    }
+    if (b->data != NULL) b->data[b->len] = '\0';
+}
+
+static void repl_clear(ReplBuf *b) {
+    b->len = 0;
+    if (b->data != NULL) b->data[0] = '\0';
+}
+
+static void repl_free(ReplBuf *b) {
+    free(b->data);
+    b->data = NULL;
+    b->len = 0;
+    b->cap = 0;
+}
+
+static void repl_trim_copy(const char *s, char *out, size_t cap) {
+    const char *p = s;
+    size_t n;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+    n = strlen(p);
+    while (n > 0 && (p[n - 1] == ' ' || p[n - 1] == '\t' || p[n - 1] == '\r' || p[n - 1] == '\n')) n--;
+    if (n >= cap) n = cap - 1;
+    memcpy(out, p, n);
+    out[n] = '\0';
+}
+
+static void repl_word(const char *s, char *out, size_t cap) {
+    size_t i = 0;
+    while (*s == ' ' || *s == '\t') s++;
+    while ((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || (*s >= '0' && *s <= '9') || *s == '_') {
+        if (i + 1 < cap) out[i++] = *s;
+        s++;
+    }
+    out[i] = '\0';
+}
+
+static bool repl_keyword(const char *w) {
+    static const char *kws[] = {
+        "let", "fn", "if", "else", "while", "for", "in", "return", "break",
+        "continue", "import", "export", "as", "and", "or", "not", "true", "false", "nil"
+    };
+    size_t i;
+    for (i = 0; i < sizeof kws / sizeof kws[0]; i++) {
+        if (strcmp(w, kws[i]) == 0) return true;
+    }
+    return false;
+}
+
+/* Bracket depth outside strings and comments; > 0 means keep reading. */
+static int repl_depth(const char *s) {
+    int depth = 0;
+    bool instr = false, esc = false, line_comment = false, block_comment = false;
+    for (; *s; s++) {
+        if (line_comment) {
+            if (*s == '\n') line_comment = false;
+            continue;
+        }
+        if (block_comment) {
+            if (*s == '*' && s[1] == '/') { block_comment = false; s++; }
+            continue;
+        }
+        if (instr) {
+            if (esc) esc = false;
+            else if (*s == '\\') esc = true;
+            else if (*s == '"') instr = false;
+            continue;
+        }
+        if (*s == '/' && s[1] == '/') { line_comment = true; s++; continue; }
+        if (*s == '/' && s[1] == '*') { block_comment = true; s++; continue; }
+        if (*s == '"') { instr = true; continue; }
+        if (*s == '(' || *s == '[' || *s == '{') depth++;
+        else if (*s == ')' || *s == ']' || *s == '}') depth--;
+    }
+    return depth;
+}
+
+/* A top-level '=' that is not part of ==, <=, >=, != or a compound operator. */
+static bool repl_top_assign(const char *s) {
+    int depth = 0;
+    bool instr = false, esc = false;
+    char prev = '\0';
+    for (; *s; s++) {
+        if (instr) {
+            if (esc) esc = false;
+            else if (*s == '\\') esc = true;
+            else if (*s == '"') instr = false;
+            prev = *s;
+            continue;
+        }
+        if (*s == '"') { instr = true; prev = *s; continue; }
+        if (*s == '(' || *s == '[' || *s == '{') { depth++; prev = *s; continue; }
+        if (*s == ')' || *s == ']' || *s == '}') { depth--; prev = *s; continue; }
+        if (*s == '=' && depth == 0) {
+            if (s[1] == '=') { s++; prev = '='; continue; }
+            if (prev == '<' || prev == '>' || prev == '!' || prev == '=' ||
+                prev == '+' || prev == '-' || prev == '*' || prev == '/' ||
+                prev == '%' || prev == '&' || prev == '|' || prev == '^') {
+                prev = '=';
+                continue;
+            }
+            return true;
+        }
+        prev = *s;
+    }
+    return false;
+}
+
+/* Only these chunks go into the session; anything that prints is one-shot. */
+static bool repl_keepable(const char *chunk) {
+    char t[512];
+    char w[32];
+    size_t n;
+    repl_trim_copy(chunk, t, sizeof t);
+    if (t[0] == '\0') return false;
+    repl_word(t, w, sizeof w);
+    if (strcmp(w, "import") == 0 || strcmp(w, "export") == 0) {
+        return strchr(t, '\n') == NULL;
+    }
+    if (strcmp(w, "fn") == 0) {
+        n = strlen(t);
+        return n > 0 && t[n - 1] == '}';
+    }
+    if (strcmp(w, "let") == 0 || strcmp(w, "const") == 0) {
+        return strchr(t, '\n') == NULL;
+    }
+    return strchr(t, '\n') == NULL && repl_top_assign(t);
+}
+
+static bool repl_starts(const char *t, const char *pre) {
+    while (*t == ' ' || *t == '\t') t++;
+    return strncmp(t, pre, strlen(pre)) == 0;
+}
+
+static bool repl_echoable(const char *chunk) {
+    char t[512];
+    char w[32];
+    repl_trim_copy(chunk, t, sizeof t);
+    if (t[0] == '\0' || strchr(t, '\n') != NULL) return false;
+    if (repl_keepable(t)) return false;
+    /* Calls that already print must not be wrapped a second time. */
+    if (repl_starts(t, "println(") || repl_starts(t, "print(") ||
+        repl_starts(t, "os.exit(") || repl_starts(t, "assert(")) {
+        return false;
+    }
+    if ((t[0] >= '0' && t[0] <= '9') || t[0] == '"' || t[0] == '(' ||
+        t[0] == '[' || t[0] == '-' || t[0] == '!') {
+        return true;
+    }
+    repl_word(t, w, sizeof w);
+    if (w[0] == '\0') return false;
+    if (strcmp(w, "true") == 0 || strcmp(w, "false") == 0 ||
+        strcmp(w, "nil") == 0 || strcmp(w, "not") == 0) {
+        return true;
+    }
+    if (repl_keyword(w)) return false;
+    return true;
+}
+
+static char g_repl_path[SIU_PATH_BUF + 128];
+static char g_repl_base[SIU_PATH_BUF + 64];
+static unsigned long g_repl_seq;
+
+static bool repl_make_path(void) {
+#ifdef _WIN32
+    char dir[MAX_PATH];
+    if (GetTempPathA(MAX_PATH, dir) == 0) return false;
+    snprintf(g_repl_base, sizeof g_repl_base, "%ssiu_repl_%lu", dir,
+             (unsigned long)GetCurrentProcessId());
+#else
+    snprintf(g_repl_base, sizeof g_repl_base, "/tmp/siu_repl_%ld", (long)getpid());
+#endif
+    g_repl_seq = 0;
+    return true;
+}
+
+static bool repl_write_file(const char *path, const char *text) {
+    FILE *f = fopen(path, "wb");
+    bool ok;
+    if (f == NULL) return false;
+    ok = fwrite(text, 1, strlen(text), f) == strlen(text);
+    fclose(f);
+    return ok;
+}
+
+/* Compile and run one file. 0 = ran, 1 = compile error, 2 = runtime error,
+ * 3 = os.exit called. The caller owns the file. */
+static int repl_exec_file(const char *path, Opts *o, SourceSet *sources, int *exit_out) {
+    DiagList diags;
+    RenderOpts ro;
+    Program *prog;
+    VM *vm;
+    Value result;
+    Status st;
+
+    dl_init(&diags);
+    prog = compile_with_report(path, o, &diags, sources, &ro);
+    if (prog == NULL) {
+        dl_free(&diags);
+        return 1;
+    }
+    vm = vm_new(prog, o->max_steps, o->trace);
+    if (vm == NULL) {
+        fprintf(stderr, "siu: out of memory; cannot create the virtual machine\n");
+        program_free(prog);
+        dl_free(&diags);
+        return 2;
+    }
+    vm_set_sources(vm, sources);
+    vm_set_no_warn(vm, o->no_warn);
+    result = v_nil();
+    st = vm_run(vm, &result);
+    value_release(result);
+    if (vm_exited(vm)) {
+        *exit_out = vm_exit_code(vm);
+        vm_free(vm);
+        program_free(prog);
+        dl_free(&diags);
+        return 3;
+    }
+    if (st != SIU_OK) {
+        report_runtime_error(vm_error(vm), o, sources);
+        vm_free(vm);
+        program_free(prog);
+        dl_free(&diags);
+        return 2;
+    }
+    vm_free(vm);
+    program_free(prog);
+    dl_free(&diags);
+    return 0;
+}
+
+/* 0 = ran, 1 = compile error, 2 = runtime error, 3 = os.exit called */
+static int repl_eval(ReplBuf *imports, ReplBuf *body, const char *chunk, bool echo,
+                     Opts *o, SourceSet *sources, int *exit_out) {
+    ReplBuf src;
+    int rc;
+    bool ok = true;
+
+    src.data = NULL;
+    src.len = 0;
+    src.cap = 0;
+    if (imports->data != NULL) ok = ok && repl_add(&src, imports->data);
+    if (body->data != NULL) ok = ok && repl_add(&src, body->data);
+    if (echo) {
+        char t[512];
+        repl_trim_copy(chunk, t, sizeof t);
+        if (strcmp(t, "nil") == 0) {
+            ok = ok && repl_add(&src, "println(nil)\n");
+        } else {
+            /* Bind first, then print only a non-nil value: a void call such as
+             * greet() must not add a spurious "nil" line after its own output. */
+            ok = ok && repl_add(&src, "let __siu_repl_v = ");
+            ok = ok && repl_add(&src, t);
+            ok = ok && repl_add(&src, "\nif __siu_repl_v != nil { println(__siu_repl_v) }\n");
+        }
+    } else {
+        ok = ok && repl_add(&src, chunk);
+        ok = ok && repl_add(&src, "\n");
+    }
+    if (!ok) {
+        repl_free(&src);
+        fprintf(stderr, "siu: out of memory in the REPL\n");
+        return 1;
+    }
+    snprintf(g_repl_path, sizeof g_repl_path, "%s_%lu.siu", g_repl_base, g_repl_seq++);
+    if (!repl_write_file(g_repl_path, src.data)) {
+        repl_free(&src);
+        fprintf(stderr, "siu: cannot write the REPL buffer\n");
+        return 1;
+    }
+    repl_free(&src);
+
+    rc = repl_exec_file(g_repl_path, o, sources, exit_out);
+    remove(g_repl_path);
+    return rc;
+}
+
+/* A line that ends in an operator will not parse on its own; join the next
+ * line with a space so the parser still sees one logical line. */
+static bool repl_needs_more(const char *chunk) {
+    char t[512];
+    size_t n;
+    repl_trim_copy(chunk, t, sizeof t);
+    n = strlen(t);
+    if (n == 0) return false;
+    if (strchr("=+-*/%&|^,.<", t[n - 1]) != NULL) return true;
+    if (n >= 3 && strcmp(t + n - 3, "and") == 0) return true;
+    if (n >= 2 && strcmp(t + n - 2, "or") == 0) return true;
+    if (n >= 3 && strcmp(t + n - 3, "not") == 0) return true;
+    if (n >= 2 && strcmp(t + n - 2, "in") == 0) return true;
+    return false;
+}
+
+static void repl_help(void) {
+    printf("Commands:\n"
+           "  :help            this text\n"
+           "  :load FILE       compile and run FILE (does not join the session)\n"
+           "  :reset           forget every binding\n"
+           "  :show            print the session kept so far\n"
+           "  :q, :quit        leave the REPL\n"
+           "A line is compiled as soon as its brackets close. let/fn/import lines and\n"
+           "assignments stay in the session; print statements run once. A bare\n"
+           "expression such as 1+2 is echoed.\n");
+}
+
+static int cmd_repl(int argc, char **argv, Opts *o, SourceSet *sources) {
+    ReplBuf imports, body, chunk;
+    char line[4096];
+    bool tty;
+    bool join_next = false;
+    (void)argc;
+    (void)argv;
+
+    imports.data = body.data = chunk.data = NULL;
+    imports.len = imports.cap = body.len = body.cap = chunk.len = chunk.cap = 0;
+    /* A REPL re-runs declarations on every line; unused-binding warnings are noise. */
+    o->no_warn = true;
+    o->quiet = true;
+
+    if (!repl_make_path()) {
+        fprintf(stderr, "siu: cannot locate a temporary directory for the REPL\n");
+        return EXIT_IO;
+    }
+
+    tty =
+#ifdef _WIN32
+        _isatty(_fileno(stdin)) != 0;
+#else
+        isatty(STDIN_FILENO) != 0;
+#endif
+
+    if (tty) {
+        printf("Siu 0.2.1 REPL - :help for commands, :q to quit\n");
+        fflush(stdout);
+    }
+
+    for (;;) {
+        int depth;
+        int rc;
+        bool echo;
+        bool eof = false;
+        int exit_code = 0;
+
+        if (tty) {
+            fputs(chunk.len > 0 ? "... " : "siu> ", stdout);
+            fflush(stdout);
+        }
+        if (fgets(line, sizeof line, stdin) == NULL) {
+            if (chunk.len > 0) {
+                line[0] = '\0';
+                eof = true;
+            } else {
+                break;
+            }
+        }
+
+        if (chunk.len == 0 && line[0] == ':') {
+            char cmd[64];
+            repl_trim_copy(line, cmd, sizeof cmd);
+            if (strcmp(cmd, ":q") == 0 || strcmp(cmd, ":quit") == 0 || strcmp(cmd, ":exit") == 0) {
+                break;
+            }
+            if (strcmp(cmd, ":help") == 0) { repl_help(); continue; }
+            if (strcmp(cmd, ":reset") == 0) {
+                repl_clear(&imports);
+                repl_clear(&body);
+                printf("session cleared\n");
+                continue;
+            }
+            if (strcmp(cmd, ":show") == 0) {
+                if (imports.data) fputs(imports.data, stdout);
+                if (body.data) fputs(body.data, stdout);
+                continue;
+            }
+            if (strncmp(cmd, ":load ", 6) == 0) {
+                const char *path = cmd + 6;
+                char file[SIU_PATH_BUF];
+                size_t n;
+                while (*path == ' ' || *path == '\t') path++;
+                n = strlen(path);
+                if (n >= 2 && path[0] == '"' && path[n - 1] == '"') {
+                    path++;
+                    n -= 2;
+                }
+                if (n == 0 || n >= sizeof file) {
+                    fprintf(stderr, "siu: :load needs a file path\n");
+                    continue;
+                }
+                memcpy(file, path, n);
+                file[n] = '\0';
+                rc = repl_exec_file(file, o, sources, &exit_code);
+                if (rc == 3) {
+                    repl_free(&chunk);
+                    repl_free(&imports);
+                    repl_free(&body);
+                    return exit_code;
+                }
+                continue;
+            }
+            fprintf(stderr, "siu: unknown REPL command, try :help\n");
+            continue;
+        }
+
+        if (join_next) {
+            char tmp[4096];
+            repl_trim_copy(line, tmp, sizeof tmp);
+            if (!repl_add(&chunk, " ") || !repl_add(&chunk, tmp)) {
+                fprintf(stderr, "siu: out of memory in the REPL\n");
+                break;
+            }
+            join_next = false;
+        } else if (!repl_add(&chunk, line)) {
+            fprintf(stderr, "siu: out of memory in the REPL\n");
+            break;
+        }
+        depth = repl_depth(chunk.data);
+        if (!eof && depth > 0 && line[0] != '\0') continue;
+        if (!eof && depth == 0 && repl_needs_more(chunk.data) && line[0] != '\n') {
+            repl_rstrip(&chunk);
+            join_next = true;
+            continue;
+        }
+        {
+            char t[512];
+            repl_trim_copy(chunk.data, t, sizeof t);
+            if (t[0] == '\0') {
+                repl_clear(&chunk);
+                continue;
+            }
+        }
+
+        echo = repl_echoable(chunk.data);
+        rc = repl_eval(&imports, &body, chunk.data, echo, o, sources, &exit_code);
+        if (rc == 3) {
+            repl_clear(&chunk);
+            repl_free(&chunk);
+            repl_free(&imports);
+            repl_free(&body);
+            remove(g_repl_path);
+            return exit_code;
+        }
+        if (rc == 0) {
+            char t[512];
+            char w[32];
+            repl_trim_copy(chunk.data, t, sizeof t);
+            repl_word(t, w, sizeof w);
+            if (strcmp(w, "import") == 0 && strchr(t, '\n') == NULL) {
+                if (!repl_add(&imports, t) || !repl_add(&imports, "\n")) {
+                    fprintf(stderr, "siu: out of memory in the REPL\n");
+                    break;
+                }
+            } else if (repl_keepable(t)) {
+                if (!repl_add(&body, t) || !repl_add(&body, "\n")) {
+                    fprintf(stderr, "siu: out of memory in the REPL\n");
+                    break;
+                }
+            }
+        }
+        repl_clear(&chunk);
+    }
+
+    repl_free(&chunk);
+    repl_free(&imports);
+    repl_free(&body);
+    remove(g_repl_path);
+    return EXIT_OK;
+}
+
+/* ---- bytecode dump (decoder, not a decompiler) ---- */
+
+static int cmd_dump(const char *path) {
+    char err[256];
+    err[0] = '\0';
+    if (!siu_bc_dump(path, stdout, err, sizeof err)) {
+        fprintf(stderr, "siu: dump: %s\n", err);
+        return EXIT_COMPILE;
+    }
+    return EXIT_OK;
+}
+
 /* ---- tokens (docs/08 §3: machine-readable token stream) ---- */
 
 static int cmd_tokens(int argc, char **argv, const Opts *o, SourceSet *sources) {
@@ -1338,7 +1938,21 @@ int main(int argc, char **argv) {
         goto done;
     }
 
-    /* Tool commands: siu -stdlib / siu -explain CODE */
+    /* Tool commands: siu -stdlib / siu -explain CODE / siu -repl */
+    if (strcmp(argv[1], "-repl") == 0 || strcmp(argv[1], "repl") == 0) {
+        code = cmd_repl(argc, argv, &o, sources);
+        goto done;
+    }
+    if (strcmp(argv[1], "-dump") == 0) {
+        if (argc < 3) {
+            fprintf(stderr, "siu: -dump needs a .sgi file\n");
+            print_usage(stderr);
+            code = EXIT_USAGE;
+        } else {
+            code = cmd_dump(argv[2]);
+        }
+        goto done;
+    }
     if (strcmp(argv[1], "-stdlib") == 0) {
         fwd[0] = argv[0];
         fwd[1] = (char *)"stdlib";

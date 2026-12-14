@@ -37,6 +37,7 @@
 #include "value.h"
 #include "lexer.h"
 #include "nre_blob.h"
+#include "nsl_blob.h"
 
 #define IMAGE_BASE   0x400000ULL
 #define TEXT_RVA     0x1000u
@@ -61,6 +62,8 @@ enum {
     IAT_CREATEPROCW,
     IAT_BEEP, IAT_SETCURPOS, IAT_FILLCHARA, IAT_SETTITLEA,
     IAT_GETCSBI, IAT_GETCURINFO, IAT_SETCURINFO, IAT_SETATTR, IAT_CURPID,
+    IAT_GETFILEATTRSA, IAT_CREATEDIRA, IAT_DELETEFILEA, IAT_REMOVEDIRA,
+    IAT_MOVEFILEA, IAT_FINDFIRSTA,
     IAT_N
 };
 
@@ -77,7 +80,7 @@ enum {
     RT_M_EXP, RT_M_LN, RT_M_LOG10, RT_M_LOG2, RT_M_SIN, RT_M_COS, RT_M_TAN,
     RT_M_ATAN2, RT_M_HYPOT, RT_M_FLOOR, RT_M_CEIL, RT_M_ROUND, RT_M_TRUNC, RT_M_MAX, RT_M_SIGN,
     RT_S_UPPER, RT_S_TRIM, RT_S_FIND, RT_S_SPLIT, RT_S_JOIN,
-    RT_S_LOWER, RT_S_LINES, RT_S_ENDS,
+    RT_S_LOWER, RT_S_LINES, RT_S_ENDS, RT_S_RFIND, RT_S_CPIDX,
     /* list / map / iteration (hand-emitted x64) */
     RT_LIST_NEW, RT_LIST_PUSH, RT_MAP_NEW, RT_MAP_SET,
     RT_COUNT, RT_NEXT, RT_IDX_GET,
@@ -99,6 +102,7 @@ enum {
     RT_VALLOC, RT_RDALL, RT_VREL,
     RT_AUDIO_BEEP, RT_GAME_CLEAR, RT_GAME_GOTO, RT_GAME_TITLE, RT_GAME_CURSOR, RT_GAME_WAIT,
     RT_INPUT_KBHIT, RT_GAME_COLOR, RT_GAME_SIZE, RT_INPUT_KEY, RT_OS_ARCH, RT_OS_PLATFORM, RT_OS_PID,
+    RT_NSL_INIT, RT_CALL_CLOSURE,
     RT_N
 };
 
@@ -114,7 +118,7 @@ static const char *rt_names[RT_N] = {
     "RT_M_EXP","RT_M_LN","RT_M_LOG10","RT_M_LOG2","RT_M_SIN","RT_M_COS","RT_M_TAN",
     "RT_M_ATAN2","RT_M_HYPOT","RT_M_FLOOR","RT_M_CEIL","RT_M_ROUND","RT_M_TRUNC","RT_M_MAX","RT_M_SIGN",
     "RT_S_UPPER","RT_S_TRIM","RT_S_FIND","RT_S_SPLIT","RT_S_JOIN",
-    "RT_S_LOWER","RT_S_LINES","RT_S_ENDS",
+    "RT_S_LOWER","RT_S_LINES","RT_S_ENDS","RT_S_RFIND","RT_S_CPIDX",
     "RT_LIST_NEW","RT_LIST_PUSH","RT_MAP_NEW","RT_MAP_SET",
     "RT_COUNT","RT_NEXT","RT_IDX_GET",
     "RT_LIST_TO_STR","RT_OS_RUN","RT_FMT_FIXED",
@@ -131,7 +135,8 @@ static const char *rt_names[RT_N] = {
     "RT_IO_READ_LINE","RT_IO_READ_ALL","RT_TYPE","RT_VEQ",
     "RT_VALLOC","RT_RDALL","RT_VREL",
     "RT_AUDIO_BEEP","RT_GAME_CLEAR","RT_GAME_GOTO","RT_GAME_TITLE","RT_GAME_CURSOR","RT_GAME_WAIT",
-    "RT_INPUT_KBHIT","RT_GAME_COLOR","RT_GAME_SIZE","RT_INPUT_KEY","RT_OS_ARCH","RT_OS_PLATFORM","RT_OS_PID"
+    "RT_INPUT_KBHIT","RT_GAME_COLOR","RT_GAME_SIZE","RT_INPUT_KEY","RT_OS_ARCH","RT_OS_PLATFORM","RT_OS_PID",
+    "RT_NSL_INIT","RT_CALL_CLOSURE"
 };
 
 /* ---- data ref ids (fixup kind 2). Named refs 0..6; fmtg table 7..23; then bases. ---- */
@@ -207,6 +212,9 @@ typedef struct {
     int math_mask;             /* one bit per math function that needs a helper */
     int re_tbl_off;            /* offset of the 12*8 byte api table in .data */
     int re_base;               /* start offset of the engine block inside .text */
+    int nsl_used;              /* set to 1 when a list/map function is served from the nsl block */
+    int nsl_tbl_off;           /* offset of the 12*8 byte api table in .data */
+    int nsl_base;              /* start offset of the nsl block inside .text */
     int vbump_off, vend_off;   /* .data: bump / end pointers of the slab allocator (8B each) */
     int vfree_off;             /* .data: head of the free list of returned 32B V slots (8B, 0 = empty) */
     const char **gnames; int *goffs; int nglb, cglb;
@@ -537,6 +545,7 @@ static void c_expr(G *g,Node *e);
 static void c_stmt(G *g,Node *s);
 static void cond_test(G *g,int vrel);
 static void c_mod_call(G *g,Node *e);
+static void emit_nsl_call(G *g,Node *e,int off,int n);
 
 /* emit a "nil V*" into rax (inline malloc) */
 static void emit_nil(G *g){
@@ -1184,10 +1193,58 @@ static void c_mod_call(G *g,Node *e){
         else if(!strcmp(fn,"lower")){ if(n!=1) goto bad; L1(); rt=RT_S_LOWER; }
         else if(!strcmp(fn,"lines")){ if(n!=1) goto bad; L1(); rt=RT_S_LINES; }
         else if(!strcmp(fn,"trim")){ if(n!=1) goto bad; L1(); rt=RT_S_TRIM; }
-        else if(!strcmp(fn,"find")){ if(n!=2) goto bad; L2(); rt=RT_S_FIND; }
+        else if(!strcmp(fn,"find")){
+            if(n!=2) goto bad;
+            c_expr(g,e->items[0]); b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xD8); /* hay -> [rbp-0x28] */
+            c_expr(g,e->items[1]); b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC2);                   /* rdx=needle */
+            b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xD8);                        /* rcx=hay */
+            call_rt(g,RT_S_FIND);
+            b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x50);b8(&g->text,0x08);                        /* rdx=byte index */
+            b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xD8);                        /* rcx=hay */
+            call_rt(g,RT_S_CPIDX); return;
+        }
+        else if(!strcmp(fn,"rfind")){
+            if(n!=2) goto bad;
+            c_expr(g,e->items[0]); b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xD8);
+            c_expr(g,e->items[1]); b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC2);
+            b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xD8);
+            call_rt(g,RT_S_RFIND);
+            b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x50);b8(&g->text,0x08);
+            b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xD8);
+            call_rt(g,RT_S_CPIDX); return;
+        }
+        else if(!strcmp(fn,"replace")){ if(n!=3) goto bad; emit_nsl_call(g,e,NSL_OFF_SREPLACE,3); return; }
+        else if(!strcmp(fn,"substring")){ if(n<2||n>3) goto bad; emit_nsl_call(g,e,NSL_OFF_SSUBSTR,n); return; }
+        else if(!strcmp(fn,"chars")){ if(n!=1) goto bad; emit_nsl_call(g,e,NSL_OFF_SCHARS,1); return; }
+        else if(!strcmp(fn,"chr")){ if(n!=1) goto bad; emit_nsl_call(g,e,NSL_OFF_SCHR,1); return; }
+        else if(!strcmp(fn,"ord")){ if(n<1||n>2) goto bad; emit_nsl_call(g,e,NSL_OFF_SORD,n); return; }
+        else if(!strcmp(fn,"repeat")){ if(n!=2) goto bad; emit_nsl_call(g,e,NSL_OFF_SREPEAT,2); return; }
+        else if(!strcmp(fn,"pad_start")){ if(n<2||n>3) goto bad; emit_nsl_call(g,e,NSL_OFF_SPADSTART,n); return; }
+        else if(!strcmp(fn,"pad_end")){ if(n<2||n>3) goto bad; emit_nsl_call(g,e,NSL_OFF_SPADEND,n); return; }
+        else if(!strcmp(fn,"parse_int")){ if(n!=1) goto bad; emit_nsl_call(g,e,NSL_OFF_SPARSEINT,1); return; }
         else if(!strcmp(fn,"split")){ if(n!=2) goto bad; L2(); rt=RT_S_SPLIT; }
         else if(!strcmp(fn,"join")){ if(n!=2) goto bad; L2(); rt=RT_S_JOIN; }
         else if(!strcmp(fn,"ends_with")){ if(n!=2) goto bad; L2(); rt=RT_S_ENDS; }
+        else if(!strcmp(fn,"contains")){
+            if(n!=2) goto bad;
+            L2(); call_rt(g,RT_S_FIND);
+            /* rax=V* index; bool = index != -1 */
+            b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x48);b8(&g->text,0x08); /* rcx=[rax+8] */
+            b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xF9);b8(&g->text,0xFF); /* cmp rcx,-1 */
+            b8(&g->text,0x0F);b8(&g->text,0x95);b8(&g->text,0xC1);                   /* setne cl */
+            b8(&g->text,0x48);b8(&g->text,0x0F);b8(&g->text,0xB6);b8(&g->text,0xC9); /* movzx rcx,cl */
+            call_rt(g,RT_BOOL); return;
+        }
+        else if(!strcmp(fn,"starts_with")){
+            if(n!=2) goto bad;
+            L2(); call_rt(g,RT_S_FIND);
+            /* rax=V* index; bool = index == 0 */
+            b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x48);b8(&g->text,0x08);
+            b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC9);                   /* test rcx,rcx */
+            b8(&g->text,0x0F);b8(&g->text,0x94);b8(&g->text,0xC1);                   /* sete cl */
+            b8(&g->text,0x48);b8(&g->text,0x0F);b8(&g->text,0xB6);b8(&g->text,0xC9);
+            call_rt(g,RT_BOOL); return;
+        }
         else goto bad;
     } else if(!strcmp(mmod,"time")){
         if(!strcmp(fn,"now_ms")){ if(n!=0) goto bad; rt=RT_TIME_NOW_MS; }
@@ -1218,9 +1275,25 @@ static void c_mod_call(G *g,Node *e){
         else goto bad;
     } else if(!strcmp(mmod,"fmt")){
         if(!strcmp(fn,"fixed")){ if(n!=2) goto bad; L2(); rt=RT_FMT_FIXED; }
+        else if(!strcmp(fn,"bin")){ if(n!=1) goto bad; emit_nsl_call(g,e,NSL_OFF_FMTBIN,1); return; }
+        else if(!strcmp(fn,"oct")){ if(n!=1) goto bad; emit_nsl_call(g,e,NSL_OFF_FMTOCT,1); return; }
+        else if(!strcmp(fn,"hex")){ if(n!=1) goto bad; emit_nsl_call(g,e,NSL_OFF_FMTHEX,1); return; }
         else goto bad;
     } else if(!strcmp(mmod,"list")){
         if(!strcmp(fn,"push")){ if(n!=2) goto bad; L2(); rt=RT_LIST_PUSH; }
+        else if(!strcmp(fn,"pop")){ if(n!=1) goto bad; emit_nsl_call(g,e,NSL_OFF_POP,1); return; }
+        else if(!strcmp(fn,"insert")){ if(n!=3) goto bad; emit_nsl_call(g,e,NSL_OFF_INSERT,3); return; }
+        else if(!strcmp(fn,"remove_at")){ if(n!=2) goto bad; emit_nsl_call(g,e,NSL_OFF_REMOVEAT,2); return; }
+        else if(!strcmp(fn,"clear")){ if(n!=1) goto bad; emit_nsl_call(g,e,NSL_OFF_CLEAR,1); return; }
+        else if(!strcmp(fn,"all")){ if(n!=2) goto bad; emit_nsl_call(g,e,NSL_OFF_ALL,2); return; }
+        else if(!strcmp(fn,"any")){ if(n!=2) goto bad; emit_nsl_call(g,e,NSL_OFF_ANY,2); return; }
+        else if(!strcmp(fn,"each")){ if(n!=2) goto bad; emit_nsl_call(g,e,NSL_OFF_EACH,2); return; }
+        else if(!strcmp(fn,"index_of")){ if(n!=2) goto bad; emit_nsl_call(g,e,NSL_OFF_INDEXOF,2); return; }
+        else if(!strcmp(fn,"contains")){ if(n!=2) goto bad; emit_nsl_call(g,e,NSL_OFF_CONTAINS,2); return; }
+        else if(!strcmp(fn,"slice")){ if(n<2||n>3) goto bad; emit_nsl_call(g,e,NSL_OFF_SLICE,n); return; }
+        else if(!strcmp(fn,"concat")){ if(n!=2) goto bad; emit_nsl_call(g,e,NSL_OFF_CONCAT,2); return; }
+        else if(!strcmp(fn,"reverse")){ if(n!=1) goto bad; emit_nsl_call(g,e,NSL_OFF_REVERSE,1); return; }
+        else if(!strcmp(fn,"flatten")){ if(n!=1) goto bad; emit_nsl_call(g,e,NSL_OFF_FLATTEN,1); return; }
         else if(!strcmp(fn,"sort")){ if(n!=1) goto bad; L1(); rt=RT_LST_SORT; }
         else if(!strcmp(fn,"unique")){ if(n!=1) goto bad; L1(); rt=RT_LST_UNIQ; }
         else if(!strcmp(fn,"map")){ if(n!=2) goto bad;
@@ -1243,6 +1316,10 @@ static void c_mod_call(G *g,Node *e){
         else goto bad;
     } else if(!strcmp(mmod,"map")){
         if(!strcmp(fn,"keys")){ if(n!=1) goto bad; L1(); rt=RT_MAP_KEYS; }
+        else if(!strcmp(fn,"values")){ if(n!=1) goto bad; emit_nsl_call(g,e,NSL_OFF_VALUES,1); return; }
+        else if(!strcmp(fn,"entries")){ if(n!=1) goto bad; emit_nsl_call(g,e,NSL_OFF_ENTRIES,1); return; }
+        else if(!strcmp(fn,"remove")){ if(n!=2) goto bad; emit_nsl_call(g,e,NSL_OFF_REMOVE,2); return; }
+        else if(!strcmp(fn,"clear")){ if(n!=1) goto bad; emit_nsl_call(g,e,NSL_OFF_MCLEAR,1); return; }
         else if(!strcmp(fn,"has")){ if(n!=2) goto bad; L2(); rt=RT_MAP_HAS; }
         else if(!strcmp(fn,"merge")){ if(n!=2) goto bad; L2(); rt=RT_MAP_MERGE; }
         else if(!strcmp(fn,"get")){ if(n!=2) goto bad; L2(); rt=RT_IDX_GET; }
@@ -1258,6 +1335,13 @@ static void c_mod_call(G *g,Node *e){
         if(!strcmp(fn,"write_text")){ if(n!=2) goto bad; L2(); rt=RT_FS_WRITE; }
         else if(!strcmp(fn,"read_text")){ if(n!=1) goto bad; L1(); rt=RT_FS_READ; }
         else if(!strcmp(fn,"list_dir")){ if(n!=1) goto bad; L1(); rt=RT_FS_LIST_DIR; }
+        else if(!strcmp(fn,"exists")){ if(n!=1) goto bad; emit_nsl_call(g,e,NSL_OFF_FSEXISTS,1); return; }
+        else if(!strcmp(fn,"is_file")){ if(n!=1) goto bad; emit_nsl_call(g,e,NSL_OFF_FSISFILE,1); return; }
+        else if(!strcmp(fn,"is_dir")){ if(n!=1) goto bad; emit_nsl_call(g,e,NSL_OFF_FSISDIR,1); return; }
+        else if(!strcmp(fn,"mkdir")){ if(n!=1) goto bad; emit_nsl_call(g,e,NSL_OFF_FSMKDIR,1); return; }
+        else if(!strcmp(fn,"remove")){ if(n!=1) goto bad; emit_nsl_call(g,e,NSL_OFF_FSREMOVE,1); return; }
+        else if(!strcmp(fn,"rename")){ if(n!=2) goto bad; emit_nsl_call(g,e,NSL_OFF_FSRENAME,2); return; }
+        else if(!strcmp(fn,"size")){ if(n!=1) goto bad; emit_nsl_call(g,e,NSL_OFF_FSSIZE,1); return; }
         else goto bad;
     } else if(!strcmp(mmod,"io")){
         /* io.write(...values) / io.writeln(...values): same shape as the global print/println.
@@ -3496,6 +3580,83 @@ static void emit_s_split(G *g){
     epilogue(g);
 }
 
+/* RT_S_CPIDX(rcx=strV*, rdx=byte index) -> intV* codepoint index (counts UTF-8
+ * lead bytes before the byte offset; -1 stays -1). */
+static void emit_s_cpidx(G *g){
+    g->rt_off[RT_S_CPIDX]=(int)g->text.len;
+    prologue(g);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x4D);b8(&g->text,0xF8); /* [rbp-8]=hayV */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x55);b8(&g->text,0xF0); /* [rbp-16]=byte idx */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x71);b8(&g->text,0x08); /* rsi=hay data */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xD1);                   /* rcx=idx */
+    b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC9);                   /* test rcx,rcx */
+    int jneg=jcc_rel(g,0x88);
+    b8(&g->text,0x4D);b8(&g->text,0x31);b8(&g->text,0xC0);                   /* xor r8,r8 i */
+    b8(&g->text,0x4D);b8(&g->text,0x31);b8(&g->text,0xC9);                   /* xor r9,r9 count */
+    int lp=(int)g->text.len;
+    b8(&g->text,0x4C);b8(&g->text,0x3B);b8(&g->text,0x45);b8(&g->text,0xF0); /* cmp r8,[rbp-16] */
+    int jdone=jcc_rel(g,0x8D);
+    b8(&g->text,0x42);b8(&g->text,0x0F);b8(&g->text,0xB6);b8(&g->text,0x04);b8(&g->text,0x06); /* movzx eax,[rsi+r8] */
+    b8(&g->text,0x25); b32(&g->text,0xC0);                                    /* and eax,0xC0 */
+    b8(&g->text,0x3D); b32(&g->text,0x80);                                    /* cmp eax,0x80 */
+    int jskip=jcc_rel(g,0x84);
+    b8(&g->text,0x49);b8(&g->text,0xFF);b8(&g->text,0xC1);                   /* inc r9 */
+    patch_here(g,jskip);
+    b8(&g->text,0x49);b8(&g->text,0xFF);b8(&g->text,0xC0);                   /* inc r8 */
+    emit_jmp_to(g,lp);
+    patch_here(g,jdone);
+    b8(&g->text,0x4C);b8(&g->text,0x89);b8(&g->text,0xC9);                   /* rcx=r9 */
+    call_rt(g,RT_INT); epilogue(g);
+    patch_here(g,jneg);
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,(uint32_t)-1u);
+    call_rt(g,RT_INT); epilogue(g);
+}
+
+/* RT_S_RFIND(rcx=hayV*, rdx=needleV*) -> intV* byte index of the last match, or -1.
+ * Empty needle returns 0 (matches cp_find in mod_str.c). */
+static void emit_s_rfind(G *g){
+    g->rt_off[RT_S_RFIND]=(int)g->text.len;
+    prologue(g);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x41);b8(&g->text,0x08);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xF8); /* [rbp-8]=haydata */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x41);b8(&g->text,0x10);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xF0); /* [rbp-16]=hlen */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x42);b8(&g->text,0x08);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xE8); /* [rbp-24]=ndata */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x42);b8(&g->text,0x10);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xE0); /* [rbp-32]=nlen */
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0x7D);b8(&g->text,0xE0); b8(&g->text,0x00); /* cmp qword[rbp-32],0 */
+    int jzero=jcc_rel(g,0x84);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xE0); /* rax=nlen */
+    b8(&g->text,0x48);b8(&g->text,0x3B);b8(&g->text,0x45);b8(&g->text,0xF0); /* cmp rax,hlen */
+    int jbig=jcc_rel(g,0x8F);                                                 /* jg notfound */
+    b8(&g->text,0x4C);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xF0); /* r9=hlen */
+    b8(&g->text,0x4C);b8(&g->text,0x2B);b8(&g->text,0x4D);b8(&g->text,0xE0); /* r9-=nlen */
+    b8(&g->text,0x4C);b8(&g->text,0x89);b8(&g->text,0x4D);b8(&g->text,0xD8); /* [rbp-40]=i */
+    int lp=(int)g->text.len;
+    b8(&g->text,0x4C);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xD8); /* r9=i */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x75);b8(&g->text,0xF8); /* rsi=haydata */
+    b8(&g->text,0x4A);b8(&g->text,0x8D);b8(&g->text,0x0C);b8(&g->text,0x0E); /* rcx=[rsi+r9] */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xE8); /* rdx=ndata */
+    b8(&g->text,0x4C);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xE0); /* r8=nlen */
+    call_iat(g,IAT_MEMCMP);
+    b8(&g->text,0x85);b8(&g->text,0xC0);                                       /* test eax,eax */
+    int jfound=jcc_rel(g,0x84);
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0x7D);b8(&g->text,0xD8); b8(&g->text,0x00);
+    int jnone=jcc_rel(g,0x84);
+    b8(&g->text,0x48);b8(&g->text,0xFF);b8(&g->text,0x4D);b8(&g->text,0xD8);
+    emit_jmp_to(g,lp);
+    patch_here(g,jfound);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x4D);b8(&g->text,0xD8);
+    call_rt(g,RT_INT); epilogue(g);
+    patch_here(g,jzero);
+    b8(&g->text,0x48);b8(&g->text,0x31);b8(&g->text,0xC9);                   /* xor rcx,rcx */
+    call_rt(g,RT_INT); epilogue(g);
+    patch_here(g,jbig); patch_here(g,jnone);
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,(uint32_t)-1u);
+    call_rt(g,RT_INT); epilogue(g);
+}
+
 static void emit_s_find(G *g){
     g->rt_off[RT_S_FIND]=(int)g->text.len;
     prologue(g);
@@ -4568,7 +4729,11 @@ static void emit_mov_rdx_iat(G *g,int slot){
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x15); rip_ref32(g,1,slot);
 }
 static void emit_store_rax_rdx(G *g,int disp){
-    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x50); b8(&g->text,(unsigned char)(disp&0xFF));
+    if(disp>127 || disp<-128){
+        b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x90); b32(&g->text,(uint32_t)disp);
+    } else {
+        b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x50); b8(&g->text,(unsigned char)(disp&0xFF));
+    }
 }
 /* lea rcx,[rip+raw .data offset] (fixup kind 5) */
 static void lea_rcx_dataoff(G *g,int off){
@@ -4655,6 +4820,84 @@ static void emit_re(G *g){
     emit_re_entry(g,RT_RE_MATCH,     NRE_OFF_MATCH,   2);
     emit_re_entry(g,RT_RE_FIND_ALL,  NRE_OFF_FINDALL, 0);
     emit_re_entry(g,RT_RE_REPLACE,   NRE_OFF_REPLACE, 0);
+}
+
+/* ---- nsl block (runtime/nsl/nsl.c) ----
+ * Same external contract as nre: rcx=api table, and here rdx=argc, r8=argv (V**).
+ * The table has 21 slots: 0 malloc 1 realloc 2 str_new 3 list_new 4 list_push
+ * 5 map_new 6 map_set 7 int_new 8 bool_new 9 veq 10 fail 11 nil 12 call
+ * 13 GetFileAttributesA 14 CreateDirectoryA 15 DeleteFileA 16 RemoveDirectoryA
+ * 17 MoveFileA 18 FindFirstFileA 19 FindClose 20 GetLastError. */
+
+/* RT_CALL_CLOSURE(rcx=closureV*, rdx=argV*) -> whatever the closure returns in rax.
+ * Closure record layout matches RT_LST_MAP: [8]=env, [16]=code address. */
+static void emit_call_closure(G *g){
+    g->rt_off[RT_CALL_CLOSURE]=(int)g->text.len;
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC8);                   /* rax=closure */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x48);b8(&g->text,0x08); /* rcx=[rax+8] env */
+    b8(&g->text,0x4C);b8(&g->text,0x8B);b8(&g->text,0x40);b8(&g->text,0x10); /* r8=[rax+16] code */
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x28); /* sub rsp,0x28 */
+    b8(&g->text,0x41);b8(&g->text,0xFF);b8(&g->text,0xD0);                   /* call r8 */
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC4);b8(&g->text,0x28); /* add rsp,0x28 */
+    b8(&g->text,0xC3);                                                       /* ret */
+}
+
+/* RT_NSL_INIT: lazily fill the table in .data once, then return the table pointer in rax. */
+static void emit_nsl_init(G *g){
+    g->rt_off[RT_NSL_INIT]=(int)g->text.len;
+    prologue(g);
+    lea_rax_data(g,g->nsl_tbl_off);
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0x38);b8(&g->text,0x00); /* cmp qword[rax],0 */
+    int jnz=jcc_rel(g,0x85);
+    emit_mov_rdx_iat(g,IAT_MALLOC);    emit_store_rax_rdx(g,0);
+    emit_mov_rdx_iat(g,IAT_REALLOC);   emit_store_rax_rdx(g,8);
+    emit_lea_reg_rt(g,2,RT_STR_NEW);    emit_store_rax_rdx(g,16);
+    emit_lea_reg_rt(g,2,RT_LIST_NEW);   emit_store_rax_rdx(g,24);
+    emit_lea_reg_rt(g,2,RT_LIST_PUSH);  emit_store_rax_rdx(g,32);
+    emit_lea_reg_rt(g,2,RT_MAP_NEW);    emit_store_rax_rdx(g,40);
+    emit_lea_reg_rt(g,2,RT_MAP_SET);    emit_store_rax_rdx(g,48);
+    emit_lea_reg_rt(g,2,RT_INT);        emit_store_rax_rdx(g,56);
+    emit_lea_reg_rt(g,2,RT_BOOL);       emit_store_rax_rdx(g,64);
+    emit_lea_reg_rt(g,2,RT_VEQ);        emit_store_rax_rdx(g,72);
+    emit_lea_reg_rt(g,2,RT_RE_FAIL);    emit_store_rax_rdx(g,80);
+    lea_rdx_data(g,DREF_NIL);           emit_store_rax_rdx(g,88);
+    emit_lea_reg_rt(g,2,RT_CALL_CLOSURE); emit_store_rax_rdx(g,96);
+    emit_mov_rdx_iat(g,IAT_GETFILEATTRSA); emit_store_rax_rdx(g,104);
+    emit_mov_rdx_iat(g,IAT_CREATEDIRA);    emit_store_rax_rdx(g,112);
+    emit_mov_rdx_iat(g,IAT_DELETEFILEA);   emit_store_rax_rdx(g,120);
+    emit_mov_rdx_iat(g,IAT_REMOVEDIRA);    emit_store_rax_rdx(g,128);
+    emit_mov_rdx_iat(g,IAT_MOVEFILEA);     emit_store_rax_rdx(g,136);
+    emit_mov_rdx_iat(g,IAT_FINDFIRSTA);    emit_store_rax_rdx(g,144);
+    emit_mov_rdx_iat(g,IAT_FINDCLOSE);     emit_store_rax_rdx(g,152);
+    emit_mov_rdx_iat(g,IAT_GETLASTERR);    emit_store_rax_rdx(g,160);
+    patch_here(g,jnz);
+    lea_rax_data(g,g->nsl_tbl_off);
+    epilogue(g);
+}
+
+static void emit_nsl(G *g){
+    while(g->data.len%8) b8(&g->data,0);
+    g->nsl_tbl_off=(int)g->data.len;
+    for(int i=0;i<21*8;i++) b8(&g->data,0);
+    emit_call_closure(g);
+    emit_nsl_init(g);
+}
+
+/* call rcx=api, rdx=argc, r8=argv[0..n) into the nsl block; leaves the V* result in rax. */
+static void emit_nsl_call(G *g,Node *e,int off,int n){
+    g->nsl_used=1;
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x60); /* sub rsp,0x60 */
+    for(int i=0;i<n;i++){
+        c_expr(g,e->items[i]);
+        b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x84);b8(&g->text,0x24);
+        b32(&g->text,(uint32_t)(0x20+8*i));                                   /* mov [rsp+0x20+8i],rax */
+    }
+    call_rt(g,RT_NSL_INIT);                                                   /* rax=api */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);                   /* rcx=api */
+    b8(&g->text,0xBA); b32(&g->text,(uint32_t)n);                             /* mov edx,n */
+    b8(&g->text,0x4C);b8(&g->text,0x8D);b8(&g->text,0x44);b8(&g->text,0x24);b8(&g->text,0x20); /* lea r8,[rsp+0x20] */
+    b8(&g->text,0xE8); rip_ref32(g,7,off);                                    /* call blob */
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC4);b8(&g->text,0x60);  /* add rsp,0x60 */
 }
 
 /* ---- path helpers. Separator set: '/' (0x2F) and '\' (0x5C), matching mod_path.c.
@@ -6414,6 +6657,7 @@ static void emit_list_push(G *g){
     b8(&g->text,0x4C);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xF0); /* r8=elem */
     b8(&g->text,0x4C);b8(&g->text,0x89);b8(&g->text,0x04);b8(&g->text,0xD0); /* [rax+rdx*8]=elem */
     b8(&g->text,0x48);b8(&g->text,0xFF);b8(&g->text,0x41);b8(&g->text,0x10); /* inc qword[list+16] */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xF8); /* rax=list V*: the call site turns this into the new length */
     epilogue(g);
 }
 static void emit_map_new(G *g){
@@ -7225,6 +7469,8 @@ static void emit_fs_list_dir(G *g){
 static void emit_list_to_str(G *g){
     g->rt_off[RT_LIST_TO_STR]=(int)g->text.len;
     prologue(g);
+    dump_push(g);   /* nested list/map elements re-enter this same helper */
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x08); /* keep rsp 16-byte aligned */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x41);b8(&g->text,0x08); /* rax=[rcx+8] items */
     b8(&g->text,0x49);b8(&g->text,0x89);b8(&g->text,0xC6);                   /* r14=items */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x41);b8(&g->text,0x10); /* rax=[rcx+16] count */
@@ -7292,6 +7538,8 @@ static void emit_list_to_str(G *g){
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xD9);                   /* rcx=rbx buf */
     b8(&g->text,0x4C);b8(&g->text,0x89);b8(&g->text,0xFA);                   /* rdx=r15 total */
     call_rt(g,RT_STR_NEW);
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC4);b8(&g->text,0x08); /* drop alignment pad */
+    dump_pop(g);
     epilogue(g);
 }
 
@@ -7304,6 +7552,8 @@ static void emit_list_to_str(G *g){
 static void emit_map_to_str(G *g){
     g->rt_off[RT_MAP_TO_STR]=(int)g->text.len;
     prologue(g);
+    dump_push(g);   /* nested list/map values re-enter this same helper */
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x08); /* keep rsp 16-byte aligned */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x41);b8(&g->text,0x08); /* rax=entries */
     b8(&g->text,0x49);b8(&g->text,0x89);b8(&g->text,0xC6);                   /* r14=entries */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x41);b8(&g->text,0x10); /* rax=count */
@@ -7400,6 +7650,8 @@ static void emit_map_to_str(G *g){
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xD9);
     b8(&g->text,0x4C);b8(&g->text,0x89);b8(&g->text,0xFA);
     call_rt(g,RT_STR_NEW);
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC4);b8(&g->text,0x08); /* drop alignment pad */
+    dump_pop(g);
     epilogue(g);
 }
 
@@ -7977,7 +8229,7 @@ static void emit_user_fn(G *g,Node *fn){
 }
 
 static const char *ms_names[IAT_MS_N]={"printf","_setmode","malloc","_snprintf","strtod","strlen","memcpy","exit","_write","pow","sqrt","memcmp","fread","fopen","fwrite","fclose","getenv","_getcwd","_read","realloc","remove","free","_kbhit","_getch","exp","log","log10","sin","cos","tan","atan2","floor","ceil","strcmp"};
-static const char *k32_names[IAT_N-IAT_MS_N]={"GetTickCount64","Sleep","FindFirstFileW","FindNextFileW","FindClose","WideCharToMultiByte","GetSystemTimeAsFileTime","QueryPerformanceCounter","QueryPerformanceFrequency","FileTimeToSystemTime","MultiByteToWideChar","GetFullPathNameW","GetCommandLineW","GetLastError","CreateProcessA","WaitForSingleObject","GetExitCodeProcess","CloseHandle","CreateFileA","GetStdHandle","SetHandleInformation","CreateProcessW","Beep","SetConsoleCursorPosition","FillConsoleOutputCharacterA","SetConsoleTitleA","GetConsoleScreenBufferInfo","GetConsoleCursorInfo","SetConsoleCursorInfo","SetConsoleTextAttribute","GetCurrentProcessId"};
+static const char *k32_names[IAT_N-IAT_MS_N]={"GetTickCount64","Sleep","FindFirstFileW","FindNextFileW","FindClose","WideCharToMultiByte","GetSystemTimeAsFileTime","QueryPerformanceCounter","QueryPerformanceFrequency","FileTimeToSystemTime","MultiByteToWideChar","GetFullPathNameW","GetCommandLineW","GetLastError","CreateProcessA","WaitForSingleObject","GetExitCodeProcess","CloseHandle","CreateFileA","GetStdHandle","SetHandleInformation","CreateProcessW","Beep","SetConsoleCursorPosition","FillConsoleOutputCharacterA","SetConsoleTitleA","GetConsoleScreenBufferInfo","GetConsoleCursorInfo","SetConsoleCursorInfo","SetConsoleTextAttribute","GetCurrentProcessId","GetFileAttributesA","CreateDirectoryA","DeleteFileA","RemoveDirectoryA","MoveFileA","FindFirstFileA"};
 static unsigned char *build_idata(uint32_t idata_rva,uint32_t out_iat[IAT_N],size_t *out_len){
     Buf b; b.p=NULL;b.len=0;b.cap=0;
     int MS=IAT_MS_N, KS=IAT_N-IAT_MS_N;
@@ -8045,6 +8297,7 @@ static void resolve_fixup(G *g,uint32_t text_rva,uint32_t data_rva,uint32_t iat[
         case 4: tgt=text_rva+(uint32_t)g->root_off; break;
         case 5: tgt=data_rva+(uint32_t)f->target; break;
         case 6: tgt=text_rva+(uint32_t)(g->re_base+f->target); break;
+        case 7: tgt=text_rva+(uint32_t)(g->nsl_base+f->target); break;
         case 2:{
             int dr=f->target;
             if(dr>=DREF_DBL_BASE){ tgt=data_rva+(uint32_t)g->dbl_doff[dr-DREF_DBL_BASE]; }
@@ -8084,6 +8337,7 @@ static bool write_pe(const char *path,G *g){
     uint32_t text_rva=TEXT_RVA;
     uint32_t data_rva=text_rva+(uint32_t)align_up(text_len,SECT_ALIGN);
     uint32_t idata_rva=data_rva+(uint32_t)align_up(data_len,SECT_ALIGN);
+    uint32_t reloc_rva;
     uint32_t iat[IAT_N]; size_t idata_len=0;
     unsigned char *idata=build_idata(idata_rva,iat,&idata_len);
     resolve_fixup(g,text_rva,data_rva,iat);
@@ -8091,29 +8345,34 @@ static bool write_pe(const char *path,G *g){
     size_t text_rs=align_up(text_len,FILE_ALIGN);
     size_t data_rs=align_up(data_len,FILE_ALIGN);
     size_t idata_rs=align_up(idata_len,FILE_ALIGN);
-    size_t headers=align_up(64+4+20+240+3*40,FILE_ALIGN);
+    size_t reloc_len=12;
+    size_t reloc_rs=align_up(reloc_len,FILE_ALIGN);
+    reloc_rva=idata_rva+(uint32_t)align_up(idata_len,SECT_ALIGN);
+    size_t headers=align_up(64+4+20+240+4*40,FILE_ALIGN);
     size_t text_po=headers, data_po=text_po+text_rs, idata_po=data_po+data_rs;
+    size_t reloc_po=idata_po+idata_rs;
     uint32_t data_vs=(uint32_t)data_len;
     uint32_t idata_vs=(uint32_t)idata_len;
     uint32_t soi=text_rva+(uint32_t)align_up(text_len,SECT_ALIGN);
     { uint32_t e=data_rva+(uint32_t)align_up(data_vs,SECT_ALIGN); if(e>soi)soi=e; }
     { uint32_t e=idata_rva+(uint32_t)align_up(idata_vs,SECT_ALIGN); if(e>soi)soi=e; }
+    { uint32_t e=reloc_rva+(uint32_t)align_up((uint32_t)reloc_len,SECT_ALIGN); if(e>soi)soi=e; }
 
     Buf o; o.p=NULL;o.len=0;o.cap=0;
     unsigned char dos[64]; memset(dos,0,sizeof dos);
     dos[0]='M';dos[1]='Z';dos[0x3C]=0x40;
     bbuf(&o,dos,64);
     b32(&o,0x00004550);
-    b16(&o,0x8664);b16(&o,3);b32(&o,0);b32(&o,0);b32(&o,0);
+    b16(&o,0x8664);b16(&o,4);b32(&o,0);b32(&o,0);b32(&o,0);
     b16(&o,0xF0);b16(&o,0x0022);
     b16(&o,0x20B);b8(&o,0);b8(&o,0);
-    b32(&o,(uint32_t)text_rs);b32(&o,(uint32_t)(data_rs+idata_rs));b32(&o,0);
+    b32(&o,(uint32_t)text_rs);b32(&o,(uint32_t)(data_rs+idata_rs+reloc_rs));b32(&o,0);
     b32(&o,text_rva); b32(&o,text_rva);
     b64(&o,IMAGE_BASE);
     b32(&o,SECT_ALIGN);b32(&o,FILE_ALIGN);
     b16(&o,6);b16(&o,0);b16(&o,0);b16(&o,0);b16(&o,5);b16(&o,0);
     b32(&o,0);b32(&o,soi);b32(&o,(uint32_t)headers);b32(&o,0);
-    b16(&o,3);b16(&o,0x0100);
+    b16(&o,3);b16(&o,0x0160);
     b64(&o,0x1000000);b64(&o,0x1000);b64(&o,0x100000);b64(&o,0x1000);
     b32(&o,0);b32(&o,16);
     size_t dd0=o.len;
@@ -8121,6 +8380,7 @@ static bool write_pe(const char *path,G *g){
     uint32_t *dd=(uint32_t*)(o.p+dd0);
     dd[2]=(uint32_t)(idata_rva+idata_len-60); dd[3]=60;
     dd[24]=iat[0]; dd[25]=(uint32_t)((IAT_N+2)*8);
+    dd[10]=reloc_rva; dd[11]=(uint32_t)reloc_len;
 
     bbuf(&o,".text\0\0\0",8);
     b32(&o,(uint32_t)text_len);b32(&o,text_rva);
@@ -8134,12 +8394,20 @@ static bool write_pe(const char *path,G *g){
     b32(&o,idata_vs);b32(&o,idata_rva);
     b32(&o,(uint32_t)idata_rs);b32(&o,(uint32_t)idata_po);
     b32(&o,0);b32(&o,0);b16(&o,0);b16(&o,0); b32(&o,0xC0000040);
+    bbuf(&o,".reloc\0\0",8);
+    b32(&o,(uint32_t)reloc_len);b32(&o,reloc_rva);
+    b32(&o,(uint32_t)reloc_rs);b32(&o,(uint32_t)reloc_po);
+    b32(&o,0);b32(&o,0);b16(&o,0);b16(&o,0); b32(&o,0x42000040);
 
     while(o.len<headers) b8(&o,0);
     bbuf(&o,g->text.p,text_len); while(o.len<text_po+text_rs) b8(&o,0);
     bbuf(&o,g->data.p,g->data.len);
     while(o.len<data_po+data_rs) b8(&o,0);
     bbuf(&o,idata,idata_len); while(o.len<idata_po+idata_rs) b8(&o,0);
+    while(o.len<reloc_po) b8(&o,0);
+    b32(&o,0x1000); b32(&o,12);
+    b16(&o,0); b16(&o,0);
+    while(o.len<reloc_po+reloc_rs) b8(&o,0);
 
     FILE *f=fopen(path,"wb");
     if(!f){ free(idata);free(o.p); return false; }
@@ -8261,7 +8529,7 @@ bool siu_native_build(const char *entry_path,DiagList *diags,const char *out_exe
       emit_raise(&g,RT_RAISE_E0515,70,dref_b64,(int)sizeof(g_emsg_b64)-1); }
     emit_m_abs(&g); emit_m_min(&g); emit_m_clamp(&g); emit_m_pow(&g); emit_m_sqrt(&g);
     emit_s_upper(&g); emit_s_trim(&g); emit_s_find(&g); emit_s_split(&g); emit_s_join(&g);
-    emit_s_lower(&g); emit_s_ends(&g); emit_s_lines(&g);
+    emit_s_lower(&g); emit_s_ends(&g); emit_s_lines(&g); emit_s_rfind(&g); emit_s_cpidx(&g);
     emit_list_new(&g); emit_list_push(&g); emit_map_new(&g); emit_map_set(&g);
     emit_count(&g); emit_next(&g); emit_idx_get(&g);
     emit_list_to_str(&g);
@@ -8390,6 +8658,12 @@ bool siu_native_build(const char *entry_path,DiagList *diags,const char *out_exe
         while(g.text.len%16) b8(&g.text,0);
         g.re_base=(int)g.text.len;
         bbuf(&g.text,g_nre_blob,(size_t)NRE_BLOB_LEN);
+    }
+    if(g.nsl_used) emit_nsl(&g);
+    if(g.nsl_used){
+        while(g.text.len%16) b8(&g.text,0);
+        g.nsl_base=(int)g.text.len;
+        bbuf(&g.text,g_nsl_blob,(size_t)NSL_BLOB_LEN);
     }
     bool ok=write_pe(out_exe,&g);
     if(ok) write_map(out_exe,&g);

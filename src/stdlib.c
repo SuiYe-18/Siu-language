@@ -1,5 +1,5 @@
 /* Siu standard library registry and global builtins (docs/04 hard contract)
- * 163 = 12 global builtins (implemented here) + 151 functions in 20 mod_*.c files.
+ * 189 = 12 global builtins (implemented here) + 177 functions in 21 mod_*.c files.
  * This file only assembles the registry and provides argument-checking
  * helpers; the concrete algorithms live in mod_*.c.
  */
@@ -312,6 +312,7 @@ static void ensure_table(void) {
     if (g_n > 0) return;
     memcpy(g_all, g_builtins, sizeof g_builtins);
     g_n = 12;
+    g_want = 12;   /* stdlib_all_have_fn compares the full table, builtins included */
     size_t n;
     const NativeEntry *e;
 #define PULL(fn) do { n = (fn)(&e); if (n > 0 && g_n + n <= sizeof g_all / sizeof g_all[0]) { \
@@ -334,6 +335,7 @@ static void ensure_table(void) {
     PULL(mod_test_entries);
     PULL(mod_diag_entries);
     PULL(mod_game_entries);
+    PULL(mod_net_entries);
 #undef PULL
     /* sort by doc_row ascending (insertion sort, table is small) */
     for (size_t i = 1; i < g_n; i++) {
@@ -381,20 +383,20 @@ int stdlib_builtin_index(const char *name) {
     return -1;
 }
 
-static const char *g_module_names[20] = {
+static const char *g_module_names[21] = {
     "math", "str", "list", "map", "io", "fs", "path", "json", "time",
     "rand", "env", "hash", "re", "os", "fmt", "test", "diag",
-    "audio", "input", "game"
+    "audio", "input", "game", "net"
 };
 
 const char *const *stdlib_module_names(size_t *count) {
-    if (count) *count = 20;
+    if (count) *count = 21;
     return g_module_names;
 }
 
 bool stdlib_module_exists(const char *name) {
     if (!name) return false;
-    for (int i = 0; i < 20; i++) {
+    for (int i = 0; i < 21; i++) {
         if (strcmp(g_module_names[i], name) == 0) return true;
     }
     return false;

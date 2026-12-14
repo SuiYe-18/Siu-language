@@ -106,6 +106,7 @@ typedef struct RenderOpts {
     bool        color;        /* already decided from --color/NO_COLOR/TTY */
     bool        json;         /* JSONL output to out */
     bool        no_warn;      /* hide warnings and print "N hidden" */
+    bool        quiet;        /* hide warnings without the "N hidden" note (REPL) */
     bool        trace;        /* runtime frames carry local variables */
     int         max_errors;   /* <=0 uses the default 20 */
     const char *source_root;

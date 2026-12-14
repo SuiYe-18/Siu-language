@@ -1,6 +1,6 @@
 # 04 — Using Siu
 
-> **Siu is experimental.** This is a test build. The commands below work in 0.2.0; the flags and defaults are not frozen.
+> **Siu is experimental.** This is a test build. The commands below work in 0.2.1; the flags and defaults are not frozen.
 
 This page is about operating the thing: which command to run, which backend to pick, how to read a failure, and how to get a program onto a machine that has nothing installed.
 
@@ -14,6 +14,8 @@ This page is about operating the thing: which command to run, which backend to p
 | `siu <file.siu> -tokens [--json]` | Dump the token stream |
 | `siu <file.siu> -o <base> [--pc=exe\|nat\|sgi]` | Produce a bytecode image (default), an embedded-runtime exe, or a native exe |
 | `siu -stdlib [--json] [--verify]` | List every library function with a signature |
+| `siu -repl` | Interactive session; `:help` lists the commands |
+| `siu -dump <file.sgi>` | Decode the container and print header, disassembly and payload JSON |
 | `siu -explain <code>` | Explain one diagnostic code; `-explain --list` prints all of them |
 | `siu --help` | Print usage |
 | `siu --version` | Print the version |
@@ -35,13 +37,73 @@ Output layout: a bare name (or no `-o` at all) writes into `dists\<source stem>\
 
 Flags accepted anywhere: `--json` (diagnostics as JSON lines on stderr), `--no-warn`, `--max-errors=N`, `--max-steps=N`, `--trace`, `--color=auto|always|never`, `--source-root=DIR`.
 
+## Installing
+
+`Siu-0.2.1-win64-setup.exe` is the normal way in: run it, and it installs `siu.exe`,
+`run-time\exepc_runtime.bin`, the licences and a short README into `%LOCALAPPDATA%\Siu`.
+It is per-user — the wizard asks for no administrator rights and writes no services. One task,
+on by default, appends that folder to the **user** PATH; leave it unticked if you prefer to call
+`siu.exe` by full path or manage PATH yourself. Uninstall through Settings → Apps, or
+`%LOCALAPPDATA%\Siu\unins000.exe`; it removes the PATH entry too.
+
+Silent install, useful for scripts and CI:
+
+```
+Siu-0.2.1-win64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=D:\Siu /TASKS=""
+```
+
+`/TASKS="modifypath"` includes the PATH change, `/TASKS=""` skips it. The installer is built from
+`installer\siu.iss` with Inno Setup 6 (`ISCC.exe installer\siu.iss`).
+
+The zip `Siu-0.2.1-win64.zip` is still built for people who want no installer: same two binaries
+plus `install.ps1`/`install.cmd` and `uninstall.ps1`/`uninstall.cmd`. `install.ps1` accepts `-Prefix`,
+`-NoPath` and `-Force`, and `uninstall.ps1` accepts `-KeepPath`.
+
+Rebuild both with `powershell -File bat\package.ps1`; it takes `bin\siu.exe` and
+`bin\run-time\exepc_runtime.bin`, so relink first if the compiler changed, and runs ISCC when it
+finds it.
+
+## The REPL
+
+`siu -repl` opens a session. A line is compiled once its brackets close, so `fn`, `if` and
+literals can span lines; the prompt becomes `... ` while it waits. Only a TTY prints the banner and
+prompts, so piped input stays scriptable and quiet.
+
+The session is source, not a live VM. Each new line is compiled as the imports seen so far, then
+the declarations and assignments that ran, then the new line, and executed in a fresh VM. What
+survives is therefore:
+
+| Kept | Dropped |
+| --- | --- |
+| `import x` / `import x as y` | `println(...)` and other statement lines |
+| `let` | `if`/`while`/`for` blocks |
+| `fn ... }` (multi-line allowed) | expressions that were echoed |
+| `x = ...`, `x[i] = ...`, `x.f = ...` | |
+
+A line ending in an operator (`=`, `+`, `,`, ...) joins the next line with a space, so
+`let y =` followed by `4` becomes one `let`. Brackets still control the other continuations.
+A bare expression is echoed: `1 + 2` prints `3`; `println("hi")` prints once and is not wrapped
+again; a call that returns `nil` prints nothing (the echo is guarded by `!= nil`), while the literal
+`nil` still prints `nil`.
+
+Two limits are deliberate in this version:
+
+- A kept `let` initializer runs again on every later line. `let b = net.get(url)` will refetch on
+  each input; bind the side effect once, use it, then `:reset`, or accept the repeat.
+- Nothing inside a block persists. A `let` created inside an `if` disappears with the block.
+
+Commands: `:help`, `:load FILE` (compile and run a file without touching the session),
+`:show` (print what is being replayed), `:reset` (forget everything), and
+`:q` / `:quit` / `:exit`. End of input also leaves the session. An `os.exit(n)` inside the REPL
+ends the whole process with that code.
+
 ## The three ways out
 
 Choosing a backend is the first real decision, so make it deliberately.
 
-**`--pc=nat`** is the point of the project. The compiler emits x86-64 instructions per operation and then writes the DOS header, PE headers, `.text`/`.data`/`.idata` sections, and the import table by hand. Output is about 25 KB, most of which is the runtime support the compiler includes in every binary. Imports: 20 functions from `msvcrt.dll`, 14 from `kernel32.dll` — both part of Windows, neither shipped with your program. gcc is not involved in producing the binary; it only builds the compiler itself.
+**`--pc=nat`** is the point of the project. The compiler emits x86-64 instructions per operation and then writes the DOS header, PE headers, `.text`/`.data`/`.idata`/`.reloc` sections by hand. Images carry `NX_COMPAT`, `DYNAMIC_BASE` and `HIGH_ENTROPY_VA`; the relocation section has no real fixups because every code reference is RIP-relative, so the loader can rebase the image anywhere. Output is about 25 KB, most of which is the runtime support the compiler includes in every binary. Imports: 20 functions from `msvcrt.dll`, 14 from `kernel32.dll` — both part of Windows, neither shipped with your program. gcc is not involved in producing the binary; it only builds the compiler itself.
 
-**`--pc=sgi`** writes a self-contained bytecode image — entry point plus every imported module bundled in — which the VM executes. It is compact and portable in principle, and plain `siu` runs the source through this path internally every time. The container is binary throughout: both sections are LZ-packed and byte-whitened (flags bits 0 and 1 in the header say which), so paths, module names and constants are not readable text, and a 773-byte text-heavy image shrinks to about 540 bytes.
+**`--pc=sgi`** writes a self-contained bytecode image — entry point plus every imported module bundled in — which the VM executes. It is compact and portable in principle, and plain `siu` runs the source through this path internally every time. The container is binary throughout: both sections are LZ-packed and byte-whitened (flags bits 0 and 1 in the header say which), so paths, module names and constants are not readable text, and a 773-byte text-heavy image shrinks to about 540 bytes. `siu -dump image.sgi` reverses exactly that (CRC check, LZ unpack, de-whiten) and prints the header plus a prototype/constant/instruction listing and the payload JSON; it decodes the container, it does not reconstruct source.
 
 **`--pc=exe`** wraps the program together with an embedded runtime. It exists as an escape hatch for code the native backend has not learned yet. Do not treat a 350 KB artifact as the normal output: if you get one because you asked for it, fine; if you get one when you asked for native, something is wrong.
 
@@ -49,18 +111,20 @@ Practical rule: build native, and fall back to plain `siu` for the parts native 
 
 ## What the native backend supports
 
-The native backend wires the globals and most of the standard library. As of the 0.2.0 test build:
+The native backend wires the globals and most of the standard library. As of the 0.2.1 test build:
 
 | State | Coverage |
 | --- | --- |
-| Supported | the 12 globals; `io`, `time`, `rand`, `env`, `hash`, `re`, `path`, `json`, `fmt.fixed`, `os.run`, `os.exit`, `os.arch`, `os.pid`, `os.platform`, plus every `str`/`list`/`map`/`math`/`fs` entry not listed below |
-| Not supported | whole modules: `test`, `diag` |
-| Not supported | `fs`: `exists`, `is_file`, `is_dir`, `mkdir`, `remove`, `rename`, `append_text`, `write_bytes`, `size`, `disk_free`, `disk_total` |
-| Not supported | `list`: `all`, `any`, `clear`, `concat`, `contains`, `each`, `flatten`, `index_of`, `insert`, `pop`, `remove_at`, `reverse`, `slice`, `sort_by` |
-| Not supported | `map`: `clear`, `entries`, `remove`, `values` |
-| Not supported | `str`: `chars`, `chr`, `contains`, `ord`, `pad_end`, `pad_start`, `parse_int`, `repeat`, `replace`, `rfind`, `starts_with`, `substring`; `fmt`: `bin`, `format`, `hex`, `oct` |
+| Supported | the 12 globals; `io`, `time`, `rand`, `env`, `hash`, `re`, `path`, `json`, all of `str`, `fmt` except `format`, all of `math`, `os.run`, `os.exit`, `os.arch`, `os.pid`, `os.platform`; `fs.read_text`, `fs.write_text`, `fs.list_dir`, `fs.exists`, `fs.is_file`, `fs.is_dir`, `fs.mkdir`, `fs.remove`, `fs.rename`, `fs.size`; `list.all`, `list.any`, `list.each` |
+| Not supported | whole modules: `test`, `diag`, `net` |
+| Not supported | `fs`: `append_text`, `write_bytes`, `disk_free`, `disk_total` |
+| Not supported | `list`: `sort_by` |
 | Not supported | console: `audio.play`, `audio.stop`, `input.mouse` |
 | Not supported | empty map literals: `let m = {}` |
+
+The table was re-checked against the dispatch in `src/nativegen.c` for 0.2.1; several entries that older
+docs listed (`list.pop`, `list.insert`, `map.entries`, `time.now_ms`, `path.join`, …) are wired now.
+When this page and the switch disagree, the switch is right.
 
 Calling any of those with `--pc=nat` fails at **build time** with `SIU-E0405`. It does not silently produce a binary that crashes later. That failure mode is deliberate: a build error you can read beats a runtime surprise you have to debug.
 
@@ -91,7 +155,7 @@ Runtime reports carry the stack, so a failure inside a closure tells you which c
 
 ## Working with the standard library
 
-`fs.size`, `fs.disk_free` and `fs.disk_total` report file bytes and volume space; they raise on a directory and need the interpreter (the native backend has no implementation for them).
+`fs.size` reports file bytes and is wired on both backends; it raises on a directory. `fs.disk_free` and `fs.disk_total` still need the interpreter.
 
 Do not guess function names. Ask the binary:
 
@@ -101,18 +165,18 @@ siu -stdlib --json
 siu -stdlib --verify
 ```
 
-163 functions across 20 modules, plus 12 globals. `--json` is for tooling; `--verify` cross-checks the listed signatures against the implementations.
+189 functions across 21 modules, plus 12 globals. `--json` is for tooling; `--verify` cross-checks the listed signatures against the implementations.
 
 A few call patterns that come up constantly:
 
 ```siu
 import os
-import str
+import str as s
 
 let r = os.run("cmd /c dir /b")
 if r.ok {
-    for line in str.split(str.trim(r.stdout), "\r\n") {
-        if str.len(line) > 0 {
+    for line in s.split(s.trim(r.stdout), "\r\n") {
+        if s.len(line) > 0 {
             println(line)
         }
     }
@@ -136,6 +200,65 @@ println(fmt.fixed(pi, 2))              // 3.14
 ```
 
 Use `fmt.fixed` when a float needs to look like a number. Converting a float with `str()` can produce scientific notation — `290.0` renders as `2.9e+02` — which is correct but rarely what you want in output meant for people.
+
+## Network
+
+`net` needs Winsock, WinINet and WinHTTP, so it runs under plain `siu` and `--pc=exe`; `--pc=nat` rejects it at build time with `SIU-E0405`. HTTP goes through WinINet, which means https works without a bundled TLS stack and the Windows proxy settings apply.
+
+```siu
+import net
+
+let page = net.get("https://example.com")
+println(len(page))
+
+let reply = net.post_json("https://api.example.com/echo", "{\"ok\":true}")
+println(reply)
+
+net.download("https://example.com/index.html", "index.html")
+```
+
+TCP and UDP are blocking sockets behind small int handles (32 at a time). Handles are closed exactly once:
+
+```siu
+import net
+
+let srv = net.tcp_listen(8080, "127.0.0.1")
+let cli = net.tcp_connect("127.0.0.1", 8080)
+let ses = net.tcp_accept(srv)
+println(net.tcp_send(cli, "ping"))     // 4
+println(net.tcp_recv(ses, 64, 2000))   // "ping"
+net.tcp_close(cli)
+net.tcp_close(ses)
+net.tcp_close(srv)
+```
+
+`tcp_recv` returns `""` when the peer closes or the timeout expires, so a read loop can stop on empty text. Payloads with NUL bytes need `hash.base64_encode` first. `net.request(method, url[, body[, headers]])` takes raw `Name: value\r\n` headers when you need a content type or a token. Failures raise `SIU-E1001` .. `SIU-E1005` (`siu -explain E1002`).
+
+Because the body is the only thing `get`/`post`/`request` return, the last response is kept aside for inspection:
+
+```siu
+import net
+
+net.set_timeout(8000)              // per-call timeout, default 30000 ms
+let body = net.get("https://example.com/missing")
+println(net.status())              // 404
+println(net.headers())             // raw CRLF header block, starts with HTTP/1.1 404
+```
+
+`net.set_proxy("host:port")` sends everything through that proxy until you call `net.set_proxy("")`, which goes back to the Windows settings. `net.set_insecure(true)` turns off certificate CN and expiry checks for https — it does not disable TLS itself, and it is meant for local test servers, not for shipping.
+
+WebSocket goes through WinHTTP, so it speaks both `ws://` and `wss://`; `wss://` uses the system TLS stack and the same certificate checks as https, and `net.set_insecure(true)` also relaxes them here. Up to 16 connections stay open at a time, each with its own handle:
+
+```siu
+import net
+
+let ws = net.ws_connect("wss://example.com/chat", "X-Token: abc\r\n")
+println(net.ws_send(ws, "hello"))          // 5
+println(net.ws_recv(ws, 4096, 3000))       // "hello", or "" after the timeout
+net.ws_close(ws)
+```
+
+`ws_send` sends one UTF-8 text message. `ws_recv` joins fragments until a whole message arrives, returns `""` on timeout or after the peer closes, and rejects messages larger than `max_bytes`; a binary frame is returned as its raw bytes. WinHTTP answers ping/pong and heartbeats itself. `net.set_proxy` applies to HTTP only — WebSocket follows the WinHTTP proxy configuration of the system.
 
 ## Console and games
 
@@ -233,9 +356,9 @@ One to two minutes, single-threaded, produces `build\siu.exe`. The build is a pl
 
 ## Acceptance
 
-`build/nativecore/v7\gate.ps1` is the check that settles what works. For each of 23 examples it builds with `--emit=native`, rejects any output over 32 KB, runs the binary, and compares stdout byte for byte against a captured reference in `ctr\`. It prints `PASS=x FAIL=y`.
+`build/nativecore/v7\gate.ps1` is the check that settles what works. For each of 23 examples it builds with `--emit=native`, rejects any output over 64 KB, runs the binary, and compares stdout byte for byte against a captured reference in `ctr\`. It prints `PASS=x FAIL=y`.
 
-The 32 KB ceiling is not decoration: it exists to catch a build that quietly fell back to something fatter.
+The 64 KB ceiling is not decoration: it exists to catch a build that quietly fell back to something fatter.
 
 If you are working on this repo, the rule is that a number from anywhere other than a fresh run of that script is worth nothing. Earlier status documents drifted out of sync more than once; the gate is what ends the argument.
 
@@ -252,7 +375,7 @@ If you are working on this repo, the rule is that a number from anywhere other t
 | Source size | 64 MB |
 | JSON nesting | 200 |
 
-Platform: Windows x64 only. A POSIX platform layer exists in the source tree, but it is not a supported target in 0.2.0 and should not be relied on.
+Platform: Windows x64 only. A POSIX platform layer exists in the source tree, but it is not a supported target in 0.2.1 and should not be relied on.
 
 Not present, and not coming soon: generics, threads, async, a package manager, a module registry, dependency resolution. `import` reaches built-in modules and local files, and stops there.
 

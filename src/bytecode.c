@@ -410,7 +410,7 @@ static void build_header(StrBuf *sb, const Program *p, const WriteInfo *info)
     else
         strcpy(ts, "1970-01-01T00:00:00Z");
 
-    sb_append(sb, "{\"format\":\"siuc\",\"version\":1,\"compiler\":\"siu 0.2.0\",");
+    sb_append(sb, "{\"format\":\"siuc\",\"version\":1,\"compiler\":\"siu 0.2.1\",");
     sb_append(sb, "\"author\":\"SuiYe_TR\",\"created_at_utc\":\"");
     sb_append(sb, ts);
     sb_append(sb, "\",\"entry\":");
@@ -1020,4 +1020,188 @@ const char *program_validate(Program *p)
         }
     }
     return NULL;
+}
+
+/* Readable instruction listing on top of the decoded payload JSON. */
+static void dump_protos(const JVal *payload, FILE *out) {
+    const JVal *protos = jv_obj_get(payload, "protos");
+    int i;
+    if (!protos || protos->kind != J_ARR) return;
+    fprintf(out, "\n--- disassembly (%d prototype(s)) ---\n", protos->nitems);
+    for (i = 0; i < protos->nitems; i++) {
+        const JVal *p = protos->items[i];
+        const JVal *name = jv_obj_get(p, "name");
+        const JVal *arity = jv_obj_get(p, "arity");
+        const JVal *nlocals = jv_obj_get(p, "nlocals");
+        const JVal *consts = jv_obj_get(p, "consts");
+        const JVal *code = jv_obj_get(p, "code");
+        int k;
+        if (!p || p->kind != J_OBJ) continue;
+        fprintf(out, "\nproto %s (arity %lld, locals %lld)\n",
+                (name && name->kind == J_STR) ? name->s : "?",
+                (arity && arity->kind == J_INT) ? (long long)arity->i : 0,
+                (nlocals && nlocals->kind == J_INT) ? (long long)nlocals->i : 0);
+        if (consts && consts->kind == J_ARR) {
+            fprintf(out, "  consts:\n");
+            for (k = 0; k < consts->nitems; k++) {
+                char *s = json_internal_stringify(consts->items[k], 0);
+                fprintf(out, "    [%d] %s\n", k, s ? s : "?");
+                siu_free(s);
+            }
+        }
+        if (code && code->kind == J_ARR) {
+            fprintf(out, "  code:\n");
+            for (k = 0; k < code->nitems; k++) {
+                const JVal *in = code->items[k];
+                const JVal *op = jv_obj_get(in, "op");
+                const JVal *arg = jv_obj_get(in, "arg");
+                long long opv = (op && op->kind == J_INT) ? (long long)op->i : -1;
+                long long argv = (arg && arg->kind == J_INT) ? (long long)arg->i : 0;
+                fprintf(out, "    %04d  %-14s %lld\n", k,
+                        opcode_name((int)opv), argv);
+            }
+        }
+    }
+}
+
+/* Dump the container as readable JSON. This is a decoder, not a decompiler:
+ * it restores what program_write_siuc put in (header + payload), with the same
+ * validation order as the VM reader, and prints both sections indented. */
+
+bool siu_bc_dump(const char *path, FILE *out, char *errbuf, size_t errcap) {
+    FILE *f;
+    unsigned char *raw = NULL;
+    unsigned char *hdec = NULL;
+    unsigned char *pdec = NULL;
+    char *htext = NULL;
+    char *ptext = NULL;
+    JVal *hj = NULL;
+    JVal *pj = NULL;
+    char *hpretty = NULL;
+    char *ppretty = NULL;
+    long sz;
+    uint16_t version, flags;
+    uint32_t hl, pl;
+    size_t hlen, plen;
+    const unsigned char *hsrc;
+    const unsigned char *psrc;
+    bool ok = false;
+
+#ifdef _WIN32
+    wchar_t *wp = to_wide(path);
+    f = wp ? _wfopen(wp, L"rb") : NULL;
+    siu_free(wp);
+#else
+    f = fopen(path, "rb");
+#endif
+    if (!f) {
+        snprintf(errbuf, errcap, "cannot open \"%s\"", path);
+        return false;
+    }
+    fseek(f, 0, SEEK_END);
+    sz = ftell(f);
+    rewind(f);
+    if (sz < 0) {
+        fclose(f);
+        snprintf(errbuf, errcap, "cannot read \"%s\"", path);
+        return false;
+    }
+    raw = siu_malloc((size_t)sz + 1);
+    if (!raw) {
+        fclose(f);
+        snprintf(errbuf, errcap, "out of memory");
+        return false;
+    }
+    if (fread(raw, 1, (size_t)sz, f) != (size_t)sz) {
+        fclose(f);
+        siu_free(raw);
+        snprintf(errbuf, errcap, "cannot read \"%s\"", path);
+        return false;
+    }
+    fclose(f);
+
+#define DUMP_FAIL(msg) do { snprintf(errbuf, errcap, "%s", msg); goto done; } while (0)
+
+    if (sz < 20) { DUMP_FAIL("file too short to be a Siu bytecode image"); }
+    if (memcmp(raw, "SIUC", 4) != 0) { DUMP_FAIL("magic number mismatch (not a Siu bytecode image)"); }
+    version = rd16(raw + 4);
+    if (version != BC_VERSION) { DUMP_FAIL("unsupported bytecode version"); }
+    flags = rd16(raw + 6);
+    if ((flags & 0xFFFCu) != 0) { DUMP_FAIL("unknown container flags"); }
+    if (rd32(raw + (size_t)sz - 4) != siu_crc32(raw, (size_t)sz - 4)) {
+        DUMP_FAIL("CRC32 mismatch (the file is corrupt)");
+    }
+    hl = rd32(raw + 8);
+    pl = rd32(raw + 12 + hl);
+    if (12u + hl + 4u + pl + 4u != (uint32_t)sz) {
+        DUMP_FAIL("length fields do not match the file size");
+    }
+    if (hl > BC_MAX_HEADER || pl > BC_MAX_PAYLOAD) { DUMP_FAIL("section too large"); }
+
+    hsrc = raw + 12;
+    psrc = raw + 12 + hl + 4;
+    hlen = hl;
+    plen = pl;
+    if ((flags & 1u) != 0) {
+        uint32_t plain;
+        if (hl < 5) { DUMP_FAIL("header section is truncated"); }
+        plain = rd32(hsrc);
+        if (plain > BC_MAX_HEADER) { DUMP_FAIL("header section is too large"); }
+        hdec = unpack_section(hsrc, hl, plain);
+        if (!hdec) { DUMP_FAIL("header section cannot be unpacked"); }
+        hsrc = hdec;
+        hlen = plain;
+    }
+    if ((flags & 2u) != 0) {
+        uint32_t plain;
+        if (pl < 5) { DUMP_FAIL("payload section is truncated"); }
+        plain = rd32(psrc);
+        if (plain > BC_MAX_PAYLOAD) { DUMP_FAIL("payload section is too large"); }
+        pdec = unpack_section(psrc, pl, plain);
+        if (!pdec) { DUMP_FAIL("payload section cannot be unpacked"); }
+        psrc = pdec;
+        plen = plain;
+    }
+
+    htext = siu_malloc(hlen + 1);
+    ptext = siu_malloc(plen + 1);
+    if (!htext || !ptext) { DUMP_FAIL("out of memory"); }
+    memcpy(htext, hsrc, hlen);
+    htext[hlen] = '\0';
+    memcpy(ptext, psrc, plen);
+    ptext[plen] = '\0';
+
+    {
+        char jerr[128];
+        int jline = 0, jcol = 0;
+        hj = json_internal_parse(htext, hlen, 200, jerr, sizeof jerr, &jline, &jcol);
+        pj = json_internal_parse(ptext, plen, 200, jerr, sizeof jerr, &jline, &jcol);
+    }
+    if (!hj || !pj) { DUMP_FAIL("section is not valid JSON"); }
+    hpretty = json_internal_stringify(hj, 2);
+    ppretty = json_internal_stringify(pj, 2);
+    if (!hpretty || !ppretty) { DUMP_FAIL("out of memory while formatting JSON"); }
+
+    fprintf(out, "SIUC version %u, flags 0x%04x (header:%s payload:%s), %ld B\n",
+            (unsigned)version, (unsigned)flags,
+            (flags & 1u) ? "packed" : "plain",
+            (flags & 2u) ? "packed" : "plain",
+            sz);
+    fprintf(out, "\n--- header (%zu B on disk, %zu B decoded) ---\n%s\n", (size_t)hl, hlen, hpretty);
+    dump_protos(pj, out);
+    fprintf(out, "\n--- payload (%zu B on disk, %zu B decoded) ---\n%s\n", (size_t)pl, plen, ppretty);
+    ok = true;
+
+done:
+    jv_free(hj);
+    jv_free(pj);
+    siu_free(hpretty);
+    siu_free(ppretty);
+    siu_free(htext);
+    siu_free(ptext);
+    siu_free(hdec);
+    siu_free(pdec);
+    siu_free(raw);
+    return ok;
+#undef DUMP_FAIL
 }

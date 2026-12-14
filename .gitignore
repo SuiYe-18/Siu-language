@@ -12,6 +12,8 @@ build/*.exe
 *.pdb
 *.ilk
 *.raw
+/packaging/*.zip
+/bin-siu/
 
 # Kept locally, not published
 /tests/

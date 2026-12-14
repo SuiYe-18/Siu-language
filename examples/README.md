@@ -1,12 +1,12 @@
 # examples
 
-Two kinds of files live in this folder. Both are real Siu source; they differ in what they are for.
+Two kinds of files live here. Both are real Siu source.
 
 ## 1. Acceptance inputs
 
-These 23 files are the input set for `build/nativecore/v7/gate.ps1`. Each one is built with `--emit=native`, run, and compared byte for byte against a captured reference in `build/nativecore/v7/ctr/`.
-
-Do not edit them. Changing a byte in here invalidates the reference output and the gate stops meaning anything.
+These 23 files are the fixed input set for the native gate. Each one is built,
+run, and compared against a captured reference. Do not edit them: changing a
+byte invalidates the reference.
 
 ```
 hello  ifelse  vars  t_add  t_sub  t_div  t_mod  t_mod2
@@ -15,29 +15,41 @@ bad_type  stack_error  forloop  closure  listmap  jsonrw
 imports  os_run  mathstr
 ```
 
-`bad_type` and `stack_error` are negative tests: they are expected to fail, with exit code 65 and 70 respectively.
+`bad_type` and `stack_error` are negative tests. They are expected to fail,
+with exit code 65 and 70 respectively.
 
-## 2. Examples
+`imports.siu` reads `lib/mathx.siu`, so keep that folder beside it.
 
-These are written to be read, not measured.
+## 2. Runnable examples
 
-| File | What it shows | Builds native |
+| File | What it shows | Native |
 | --- | --- | --- |
+| `tour.siu` | 0.2.1 tour: `str`, `fmt`, `list.all/any/each`, `fs`, `json` | yes |
 | `fizzbuzz.siu` | `while`, `else if`, `str` | yes |
-| `calc.siu` | arithmetic on ints, `fmt.fixed`, cross-type compare | yes |
-| `jsonconfig.siu` | `json.parse` over `fs.read_text`, field access | yes |
-| `wordfreq.siu` | `str.split`, `map.has/get/set`, `for k in map` | no |
-| `csvsum.siu` | `fs.read_text`, `str.lines`, `str.split`, `int()` | no |
-| `retry.siu` | `os.run` status object, `while`, `break` | no |
-| `fibtimer.siu` | recursion plus `time.now_ms` | no |
-| `filelist.siu` | `fs.list_dir`, `str.ends_with` | no |
+| `calc.siu` | int/float arithmetic, `fmt.fixed`, cross-type compare | yes |
+| `jsonconfig.siu` | `fs.read_text`, `json.parse`, field access | yes |
+| `wordfreq.siu` | `str.split`, map insert/update, `for k in map` | yes |
+| `csvsum.siu` | `fs.read_text`, `str.lines`, `str.split`, `int()` | yes |
+| `retry.siu` | `os.run`, status object, `while`, `break` | yes |
+| `fibtimer.siu` | recursion plus `time.now_ms` | yes |
+| `filelist.siu` | `fs.list_dir`, `str.ends_with` | yes |
 
-`jsonconfig.siu` reads `config.json` from this folder.
+`jsonconfig.siu` reads `config.json`; `csvsum.siu` reads `data.csv`.
 
-The "no" entries are not broken code. They use standard library functions the native backend has not wired yet, so they need the bytecode route:
+Run one on the VM:
 
 ```bat
-siu examples\wordfreq.siu
+siu examples\tour.siu
 ```
 
-Native backend coverage today: `print`/`len`/`str`/`int`/`float`/`range`/`type`/`assert`, plus most of `str`, `list`, `map`, `math`, `os`, `json`, `fs`, `fmt`. Still missing on the native route: `list.push`, `map.from_entries`, empty map literals `{}`, `str.lines`, `fs.list_dir`, and all of `time`, `rand`, `hash`, `re`, `env`, `path`.
+Build one as a native PE:
+
+```bat
+siu examples\tour.siu -o tour --pc=nat
+dists\tour\dist\tour.exe
+```
+
+The native backend is the default target for examples that do not need the
+handful of functions still listed in `docs\04-usage.md`. If a build fails with
+`SIU-E0405`, the message names the missing function; plain `siu` still runs it
+through the VM.

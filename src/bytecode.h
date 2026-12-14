@@ -141,6 +141,10 @@ bool program_write_siuc(Program *p, const char *out_path, const WriteInfo *info,
 /* Read and validate; any failure is recorded in diags (E0801..E0804) and returns NULL. */
 Program *program_read_siuc(const char *path, DiagList *diags, SourceSet *sources);
 
+/* Decode a .sgi container (CRC + LZ + whitening) and print header and payload
+ * as indented JSON. Returns false and fills errbuf on a malformed file. */
+bool siu_bc_dump(const char *path, FILE *out, char *errbuf, size_t errcap);
+
 /* Parse in-memory .siuc bytes (used at runtime by rt_main for PE artifacts).
  * label identifies the source in error messages (e.g. "<embedded>"). On failure, writes diags (E0801..E0804) and returns NULL. */
 Program *program_read_siuc_mem(const unsigned char *raw, size_t sz, const char *label,

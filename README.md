@@ -2,7 +2,7 @@
 
 A small compiled language for Windows. One `.siu` file in, one standalone `.exe` out. Nothing to install on the target machine, nothing to ship alongside the binary.
 
-Version 0.2.0 — SuiYe\_TR
+Version 0.2.1 — SuiYe\_TR
 
 
 
@@ -12,7 +12,7 @@ Version 0.2.0 — SuiYe\_TR
 
 **Siu is experimental.** It is a test build, and it is being published as one.
 
-Everything here is real: the compiler compiles, the executables run, the test suite compares output byte for byte. But the surface of the language — keyword set, standard library names, error codes, calling conventions — is still moving. Treat 0.2.0 as a preview of a direction, not as a contract.
+Everything here is real: the compiler compiles, the executables run, the test suite compares output byte for byte. But the surface of the language — keyword set, standard library names, error codes, calling conventions — is still moving. Treat 0.2.1 as a preview of a direction, not as a contract.
 
 Practical advice: write small tools with it. Things you can rewrite in an afternoon if the next release changes something. Don't build anything on Siu that you can't afford to redo.
 
@@ -22,7 +22,7 @@ Practical advice: write small tools with it. Things you can rewrite in an aftern
 
 ## What it is
 
-Siu is deliberately small. The whole language is 19 keywords and 24 statement/expression forms. The standard library is 163 functions across 20 modules. You can read the grammar in one sitting and keep it in your head afterwards.
+Siu is deliberately small. The whole language is 19 keywords and 24 statement/expression forms. The standard library is 189 functions across 21 modules. You can read the grammar in one sitting and keep it in your head afterwards.
 
 That's the point. Plenty of languages are large; this one isn't. It's aimed at the kind of work where you want a real executable at the end of it and you don't want to think about a toolchain, a package manager, or a runtime version.
 
@@ -50,9 +50,9 @@ This is the part worth understanding before anything else, because it's what Siu
 
 **Bytecode.** `siu main.siu -o main` produces a `.sgi` file, which is a compact bytecode image plus a constant pool. `siu main.sgi` executes it on the VM. This is the default output, and plain `siu main.siu` runs the source through this path. The container is binary all the way down: its sections are LZ-packed and whitened, so entry paths, module names and constants do not show up as readable text and the image is smaller than the JSON it is built from.
 
-**Native PE.** `siu main.siu -o main --pc=nat` produces a Windows PE32+ executable directly. No linker is involved and no SDK is needed. `src/nativegen.c` emits x86-64 opcodes for each operation, then assembles the DOS header, PE headers, `.text`/`.data`/`.idata` sections, and the import table by hand. The import table names 20 functions from `msvcrt.dll` and 14 from `kernel32.dll`. Both ship with every Windows installation, so nothing has to be installed, copied, or redistributed alongside the binary.
+**Native PE.** `siu main.siu -o main --pc=nat` produces a Windows PE32+ executable directly. No linker is involved and no SDK is needed. `src/nativegen.c` emits x86-64 opcodes for each operation, then assembles the DOS header, PE headers, `.text`/`.data`/`.idata` sections, and the import table by hand. The import table names only the `msvcrt.dll` and `kernel32.dll` entry points the program actually uses. Both ship with every Windows installation, so nothing has to be installed, copied, or redistributed alongside the binary.
 
-Generated binaries land between 17 and 19 KB. Most of that is fixed cost: the compiler emits roughly 14.8 KB of runtime support into every executable before your own code is counted.
+Generated binaries land between about 30 and 52 KB. Most of that is fixed cost: the compiler emits roughly 30 KB of runtime support into every executable before your own code is counted.
 
 gcc is used for exactly one thing: compiling the compiler itself.
 
@@ -64,7 +64,10 @@ There is also `--pc=exe`, which wraps the program in a self-contained image that
 
 ## Quick start
 
-Windows x64. Put `siu.exe` somewhere on `PATH` (or in `bin\`).
+Windows x64. Run `Siu-0.2.1-win64-setup.exe` and it installs both binaries into `%LOCALAPPDATA%\Siu`,
+offering to add that folder to the user PATH (no admin rights); uninstall from Settings → Apps.
+The zip `Siu-0.2.1-win64.zip` is the no-installer route (`install.cmd`). Or put `siu.exe` anywhere
+on `PATH`, as long as `run-time\exepc_runtime.bin` sits beside it. See `docs/04-usage.md`.
 
 
 
@@ -82,7 +85,7 @@ A build with a bare output name lands in `dists\<source stem>\dist\`, created au
 hello, Siu
 ```
 
-That's it. `hello.exe` is about 25 KB. It links against `msvcrt.dll` and `kernel32.dll`, both already present on any Windows machine, and imports nothing else. The acceptance gate rejects any native output over 32 KB, as a guard against accidentally falling back to something bigger.
+That's it. `hello.exe` is about 30 KB. It links against `msvcrt.dll` and `kernel32.dll`, both already present on any Windows machine, and imports nothing else. The acceptance gate rejects any native output over 64 KB, as a guard against accidentally falling back to something bigger.
 
 Run something straight from source, without building:
 
@@ -100,7 +103,20 @@ Check a file without producing output:
 siu examples\vars.siu -check
 ```
 
+Or open a session and try things line by line:
 
+```
+siu -repl
+siu> 1 + 2
+3
+siu> let name = "Siu"
+siu> name
+Siu
+```
+
+`import`, one-line `let`, `fn` and assignments stay in the session; a bare expression is echoed.
+A kept `let` initializer runs again on every later line, so side effects such as `net.get` repeat —
+see `docs/04-usage.md`. `:help` lists the commands, `:q` leaves.
 
 ***
 
@@ -116,6 +132,8 @@ siu examples\vars.siu -check
 | `siu <file.siu> -tokens [--json]`      | Dump the token stream                                    |
 | `siu <file.siu> -o <base> [--pc=...]`   | Produce a bytecode image (default), an exe, or a native PE |
 | `siu -stdlib [--json] [--verify]`      | List every stdlib function with its signature            |
+| `siu -repl`                            | Interactive session; `:help` lists the commands          |
+| `siu -dump <file.sgi>`                 | Decode the container; header, disassembly, payload JSON   |
 | `siu -explain <code>`                  | Explain an error code; `-explain --list` prints all      |
 | `siu --help`                           | Print usage                                              |
 | `siu --version`                        | Print the version                                        |
@@ -267,7 +285,7 @@ println(json.pretty(data))
 
 ## Standard library
 
-163 functions, 20 modules, 12 globals.
+189 functions, 21 modules, 12 globals.
 
 
 
@@ -318,7 +336,7 @@ Exit codes are stable: `65` for compile errors, `70` for runtime errors, `0` on 
 
 ## The acceptance suite
 
-`build/nativecore/v7/gate.ps1` runs 23 examples from `examples\`. For each one it builds with `--emit=native`, rejects any binary over 32 KB, runs the result, and compares stdout byte for byte against a captured reference in `build/nativecore/v7/ctr\`. It prints a single `PASS=x FAIL=y` line at the end.
+`build/nativecore/v7/gate.ps1` runs 23 examples from `examples\`. For each one it builds with `--emit=native`, rejects any binary over 64 KB, runs the result, and compares stdout byte for byte against a captured reference in `build/nativecore/v7/ctr\`. It prints a single `PASS=x FAIL=y` line at the end.
 
 All 23 pass.
 
@@ -335,15 +353,16 @@ This is the check that matters. A number that comes from anywhere other than a f
 ```
 src\            41 .c files — lexer, parser, checker, bytecode compiler, VM, nativegen, mod_*
 include\siu\    public headers, version constants, hard limits
-examples\       23 acceptance inputs plus 8 runnable examples
+examples\       23 acceptance inputs plus 9 runnable examples
 docs\           language documentation: introduction, syntax, grammar rules, usage
 build\          compiler binary, gate script, captured reference output
-runtime\        image used by --pc=exe
+runtime\nsl     freestanding C helpers linked into native PE output
 pure-native\    plan for a native backend with no CRT dependency (not implemented)
 vscode-siu\     editor extension source
 tests\          test scaffolding — not published in this repository
-tools\          assorted scripts; pe_audit.py validates a generated PE with no dependencies
-bin\            launcher shims
+tools\          assorted scripts
+py\             standalone Python audits, including pe_audit.py
+bin\            runtime image and launcher shims
 assets\, logo\  icons and branding
 ```
 
@@ -389,15 +408,17 @@ Roughly one to two minutes, single-threaded. Produces `build\siu.exe`.
 
 ## Limits
 
-Windows x64 only. There is a platform layer for POSIX but it is not a supported target in 0.2.0 and I would not rely on it.
+Windows x64 only. There is a platform layer for POSIX but it is not a supported target in 0.2.1 and I would not rely on it.
 
 No generics, no threads, no async, no package manager. There is no module registry and no dependency resolution — `import` reaches into the compiler's own modules and stops there.
 
 Hard limits are fixed and documented, not tuned per run: 1000 call depth, 65535 locals per frame, 64 MB source, 200 levels of JSON nesting.
 
+The REPL is source replay, not a live VM: each line is compiled and run fresh, so a kept `let` initializer executes again on every later line (a `net.get` will refetch). Blocks do not persist their locals; only `import`, `let`, `fn` and assignments do. A line ending in an operator joins the next line; `:load FILE` runs a file without touching the session.
+
 Numbers are dynamic. `1 == 1.0` is true, `a / b` produces a float when it doesn't divide evenly. If you want strict numeric behavior, this isn't that language.
 
-The native backend wires a subset of the standard library: the globals, plus most of `str`, `list`, `map`, `math`, `os`, `json`, `fs`, and `fmt`. Not yet on the native route: `time`, `rand`, `hash`, `re`, `env`, `path`, and a few individual functions (`list.push`, `map.from_entries`, `str.lines`, `fs.list_dir`, empty map literals `{}`). Calling any of those with `--pc=nat` fails at build time with `E0405` rather than producing a broken binary — use plain `siu` or `--pc=sgi` for those. See `examples\README.md` for the current per-function boundary.
+The native backend wires the globals plus `str`, `fmt` (except `format`), `list` (except `sort_by`), `map`, `math`, `time`, `rand`, `hash`, `re`, `env`, `path`, `json`, `os`, and the filesystem calls `read_text`, `write_text`, `list_dir`, `exists`, `is_file`, `is_dir`, `mkdir`, `remove`, `rename`, `size`. Still native-only gaps: whole modules `net`, `test`, `diag`; `fs.append_text`, `fs.write_bytes`, `fs.disk_free`, `fs.disk_total`; `list.sort_by`; and `audio.play`, `audio.stop`, `input.mouse`. Calling those with `--pc=nat` fails at build time with `E0405` rather than producing a broken binary — use plain `siu` or `--pc=sgi`. `docs/04-usage.md` is the authoritative table; it is re-checked against `src/nativegen.c`.
 
 
 

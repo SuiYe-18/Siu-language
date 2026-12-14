@@ -1,6 +1,6 @@
 /* Siu PE32+ artifact writer (docs/09 route B).
  *
- * Strategy: the runtime image siurt_image.bin itself is a valid PE32+ produced by gcc/MinGW;
+ * Strategy: the runtime image exepc_runtime.bin itself is a valid PE32+ produced by gcc/MinGW;
  * we keep all its existing sections (.text/.rdata/.data/.idata/.pdata/... and their data directories)
  * and perform only "surgery": NumberOfSections+1, extend SizeOfImage, disable ASLR,
  * and append a .siud section to hold the user bytecode and source package. No existing RVA is relocated,

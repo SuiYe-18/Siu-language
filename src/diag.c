@@ -809,7 +809,7 @@ int diag_render_all(const DiagList *dl, const RenderOpts *ro, FILE *out) {
             diag_render_one(d, ro, out);
             shown++;
         }
-    } else if (dl->warnings > 0) {
+    } else if (dl->warnings > 0 && !ro->quiet) {
         fprintf(out, "siu: %d warning(s) hidden with --no-warn\n", dl->warnings);
     }
     return shown;

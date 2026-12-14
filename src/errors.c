@@ -1,5 +1,5 @@
 /* Siu error catalog (single source of truth, docs/03 §3)
- * 71 SIU-E plus 4 SIU-W, 75 entries in total; sorted ascending by code string
+ * 76 SIU-E plus 4 SIU-W, 80 entries in total; sorted ascending by code string
  * so that `explain --list` stays ordered. This file does no rendering at all;
  * it only provides structured records.
  */
@@ -624,6 +624,51 @@ static const char *e0804_fixes[] = {
 };
 static const char *e0804_related[] = { SIU_E0803, SIU_E0801 };
 
+/* ---- E10xx net ---- */
+static const char *e1001_causes[] = {
+    "The url does not start with http:// or https://, has no host, or Winsock/WinINet could not start",
+};
+static const char *e1001_fixes[] = {
+    "Pass a full url such as \"https://example.com/api\"",
+    "Check that the port in the url is a number in 1..65535",
+};
+static const char *e1001_related[] = { SIU_E1002, SIU_E1003 };
+
+static const char *e1002_causes[] = {
+    "The HTTP request failed: the host is unreachable, TLS was rejected, the timeout expired, or the server returned a status >= 400",
+};
+static const char *e1002_fixes[] = {
+    "Check the host, the path and the request headers",
+    "For a 4xx/5xx response, read the status code in the message",
+};
+static const char *e1002_related[] = { SIU_E1001 };
+
+static const char *e1003_causes[] = {
+    "The TCP connection could not be established, or the port could not be bound or resolved",
+};
+static const char *e1003_fixes[] = {
+    "Check the host name and that the port is listening",
+    "On Windows, check the firewall prompt for this program",
+};
+static const char *e1003_related[] = { SIU_E1004 };
+
+static const char *e1004_causes[] = {
+    "The handle does not name an open socket: it was closed already, belongs to the other protocol, or is out of range",
+};
+static const char *e1004_fixes[] = {
+    "Keep the int returned by tcp_connect / tcp_listen / tcp_accept / udp_bind and close it once",
+};
+static const char *e1004_related[] = { SIU_E1003, SIU_E1005 };
+
+static const char *e1005_causes[] = {
+    "The socket read or write failed, or an argument is out of range (max_bytes, timeout_ms, port)",
+};
+static const char *e1005_fixes[] = {
+    "Check that max_bytes is in 1..4194304 and timeout_ms in 0..3600000",
+    "A closed peer shows up as an empty string from tcp_recv, not this error",
+};
+static const char *e1005_related[] = { SIU_E1003, SIU_E1004 };
+
 /* ---- E9000 internal ---- */
 /* E9000 help_policy = none: this is not a problem in the user's code */
 static const char *e9000_causes[] = {
@@ -670,7 +715,7 @@ static const char *w0901_fixes[] = {
 static const char *w0901_related[] = { SIU_E0509 };
 
 /* ---- Master table: strictly ascending by code string ---- */
-static const ErrorInfo kErrors[76] = {
+static const ErrorInfo kErrors[81] = {
     { SIU_E0101, "lex", "Illegal character",
       "Unrecognized character '{char}' (U+{code})",
       e0101_causes, 1, e0101_fixes, 2, e0101_related, 2, "always" },
@@ -892,6 +937,22 @@ static const ErrorInfo kErrors[76] = {
       "Bytecode structure is corrupted: {detail}",
       e0804_causes, 1, e0804_fixes, 1, e0804_related, 2, "always" },
 
+    { SIU_E1001, "net", "Invalid url or no network stack",
+      "Cannot start the network request: {detail}",
+      e1001_causes, 1, e1001_fixes, 2, e1001_related, 2, "always" },
+    { SIU_E1002, "net", "HTTP request failed",
+      "HTTP request failed: {detail}",
+      e1002_causes, 1, e1002_fixes, 2, e1002_related, 1, "always" },
+    { SIU_E1003, "net", "Connection failed",
+      "Network connection failed: {detail}",
+      e1003_causes, 1, e1003_fixes, 2, e1003_related, 1, "always" },
+    { SIU_E1004, "net", "Bad network handle",
+      "Network handle {handle} is not usable: {detail}",
+      e1004_causes, 1, e1004_fixes, 1, e1004_related, 2, "always" },
+    { SIU_E1005, "net", "Socket input/output failed",
+      "Socket operation failed: {detail}",
+      e1005_causes, 1, e1005_fixes, 2, e1005_related, 2, "always" },
+
     { SIU_E9000, "internal", "Internal error",
       "Siu internal error: {internal_id}",
       e9000_causes, 1, e9000_fixes, 1, e9000_related, 1, "none" },
@@ -912,7 +973,7 @@ static const ErrorInfo kErrors[76] = {
 
 const ErrorInfo *errors_lookup(const char *code) {
     if (code == NULL) return NULL;
-    for (size_t i = 0; i < 75; i++) {
+    for (size_t i = 0; i < 80; i++) {
         if (kErrors[i].code != NULL && strcmp(kErrors[i].code, code) == 0) {
             return &kErrors[i];
         }
@@ -921,10 +982,10 @@ const ErrorInfo *errors_lookup(const char *code) {
 }
 
 size_t errors_count(void) {
-    return 75;
+    return 80;
 }
 
 const ErrorInfo *errors_at(size_t index) {
-    if (index >= 75) return NULL;
+    if (index >= 80) return NULL;
     return &kErrors[index];
 }

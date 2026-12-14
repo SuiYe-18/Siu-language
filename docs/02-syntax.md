@@ -1,6 +1,6 @@
 # 02 — Syntax
 
-> **Siu is experimental.** This is a test build. Everything on this page compiles and runs in 0.2.0, but nothing on this page is a promise about 0.3.0.
+> **Siu is experimental.** This is a test build. Everything on this page compiles and runs in 0.2.1, but nothing on this page is a promise about 0.3.0.
 
 This page is about *how you write things*. The rules that decide what is legal — precedence, type requirements, scoping — are in [03-grammar-rules.md](03-grammar-rules.md).
 
@@ -318,10 +318,10 @@ Rules worth knowing before you write a multi-file project:
 
 ```siu
 // lib/util.siu
-import str
+import str as st
 
 export fn shout(s) {
-    return str.upper(s) .. "!"
+    return st.upper(s) .. "!"
 }
 
 export let version = "1"

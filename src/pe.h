@@ -1,6 +1,6 @@
 /* Siu PE32+ artifact writer and source package (docs/09 route B).
  *
- * Build time (siu build): reads the prebuilt runtime image runtime/siurt_image.bin,
+ * Build time (siu build): reads the prebuilt runtime image bin/run-time/exepc_runtime.bin,
  * copies its existing sections byte for byte, appends a .siud section (embedded .siuc + source package),
  * disables ASLR, and produces a self-contained exe. gcc/link/ld are never invoked.
  *
@@ -15,7 +15,7 @@
 #include "diag.h"   /* SourceSet */
 
 /* Assemble the runtime image + .siuc bytes + source package into a self-contained PE32+ exe.
- * image_path: runtime/siurt_image.bin (a valid PE32+).
+ * image_path: bin/run-time/exepc_runtime.bin (a valid PE32+).
  * siuc/siuc_len: complete .siuc container bytes (embedded in .siud after CRC validation).
  * srcpkg/srcpkg_len: source package produced by pe_pack_sources (may be NULL/0).
  * out_exe: target exe (write .tmp first, then replace atomically).

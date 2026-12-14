@@ -4,7 +4,7 @@
 #ifndef SIU_VERSION_H
 #define SIU_VERSION_H
 
-#define SIU_VERSION        "0.2.0"
+#define SIU_VERSION        "0.2.1"
 #define SIU_AUTHOR         "SuiYe_TR"
 #define SIU_BC_VERSION     1
 

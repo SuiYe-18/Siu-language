@@ -1,5 +1,5 @@
-﻿@echo off
-rem build_runtime.bat - dev-time build of runtime\siurt_image.bin
+@echo off
+rem build_runtime.bat - dev-time build of bin\run-time\exepc_runtime.bin
 rem A legal PE32+ containing VM/value/diag/errors/stdlib/mod_*/bytecode reader/
 rem json_internal/utf8/strbuf/array/hashmap/common + rt_main + pe.
 rem Excludes lexer/parser/resolver/compiler/ast/main.c.
@@ -17,9 +17,9 @@ if errorlevel 1 (
 set "CFLAGS=-std=c11 -Wall -Wextra -Werror -O2 -I include"
 
 set "RTCORE=array common bytecode diag errors hashmap json_internal strbuf utf8 value vm stdlib pe"
-set "MODS=mod_math mod_str mod_list mod_map mod_io mod_fs mod_path mod_json mod_time mod_rand mod_env mod_hash mod_re mod_os mod_fmt mod_test mod_diag mod_game"
+set "MODS=mod_math mod_str mod_list mod_map mod_io mod_fs mod_path mod_json mod_time mod_rand mod_env mod_hash mod_re mod_os mod_fmt mod_test mod_diag mod_game mod_net mod_ws"
 
-if not exist runtime mkdir runtime
+if not exist "bin\run-time" mkdir "bin\run-time"
 if not exist build\rt mkdir build\rt
 
 echo [runtime] compiler:
@@ -43,22 +43,22 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [runtime] linking runtime\siurt_image.exe
-%CC% -static -o "runtime\siurt_image.exe" !OBJS! "build\rt\rt_main.o" -lwinmm
+echo [runtime] linking bin\run-time\exepc_runtime.exe
+%CC% -static -o "bin\run-time\exepc_runtime.exe" !OBJS! "build\rt\rt_main.o" -lwinmm -lwininet -lwinhttp -lws2_32
 if errorlevel 1 (
     echo [runtime] WARN: static link failed, retrying dynamic
-    %CC% -o "runtime\siurt_image.exe" !OBJS! "build\rt\rt_main.o" -lwinmm
+    %CC% -o "bin\run-time\exepc_runtime.exe" !OBJS! "build\rt\rt_main.o" -lwinmm -lwininet -lwinhttp -lws2_32
     if errorlevel 1 (
         echo [runtime] ERROR: link failed
         exit /b 1
     )
 )
 
-copy /y "runtime\siurt_image.exe" "runtime\siurt_image.bin" >nul
+copy /y "bin\run-time\exepc_runtime.exe" "bin\run-time\exepc_runtime.bin" >nul
 if errorlevel 1 (
-    echo [runtime] ERROR: copy to siurt_image.bin failed
+    echo [runtime] ERROR: copy to exepc_runtime.bin failed
     exit /b 1
 )
 
-echo [runtime] OK: runtime\siurt_image.bin
+echo [runtime] OK: bin\run-time\exepc_runtime.bin
 exit /b 0

@@ -1,7 +1,7 @@
 /* Siu native backend (M1): resolved AST -> x64 machine code -> hand-written PE32+ .exe.
  *
  * Pipeline: Siu AST -> x64 machine code -> hand-written PE (no embedded
- *           siurt_image.bin, no .siud section, no interpreter container).
+ *           exepc_runtime.bin, no .siud section, no interpreter container).
  *
  * Only the M1 subset is supported; constructs out of scope are always
  * reported through diags as SEV_ERROR(SIU-E0403), with no silent downgrade.

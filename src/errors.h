@@ -105,6 +105,12 @@ const ErrorInfo *errors_at(size_t index);
 #define SIU_E0803 "SIU-E0803"
 #define SIU_E0804 "SIU-E0804"
 
+#define SIU_E1001 "SIU-E1001"
+#define SIU_E1002 "SIU-E1002"
+#define SIU_E1003 "SIU-E1003"
+#define SIU_E1004 "SIU-E1004"
+#define SIU_E1005 "SIU-E1005"
+
 #define SIU_E9000 "SIU-E9000"
 
 #define SIU_W0301 "SIU-W0301"

@@ -2,7 +2,7 @@
 
 > **Siu is experimental.** This is a test build of a programming language, published as a test build. The keyword set, standard library names, error codes, and calling conventions can still change without notice. Write small things with it.
 
-This directory documents the language as it exists in 0.2.0. Four documents, meant to be read in order:
+This directory documents the language as it exists in 0.2.1. Four documents, meant to be read in order:
 
 | Document | Answers |
 | --- | --- |
@@ -17,4 +17,4 @@ The project overview and installation are in the repository [README](../README.m
 
 ## Version
 
-Siu `0.2.0`, author `SuiYe_TR`, bytecode version `1`. Windows x64 is the only supported target.
+Siu `0.2.1`, author `SuiYe_TR`, bytecode version `1`. Windows x64 is the only supported target.
