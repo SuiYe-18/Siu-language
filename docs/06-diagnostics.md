@@ -18,7 +18,7 @@ Fields:
 |---|---|
 | `schema_version` | Currently `1`. |
 | `severity` | `error` or `warning`. |
-| `phase` | Compiler phase that produced it: `lex`, `parse`, `type`, `lower`, `emit`, `run`. |
+| `phase` | Compiler phase that produced it: `lex`, `parse`, `resolve`, `compile`, `runtime`, `io`, `cli`, `bytecode`, `internal`. |
 | `code` | Stable diagnostic ID, e.g. `SIU-E0101`. |
 | `message` | One-line summary. |
 | `primary` | The main span: `file`, 1-based `line` / `column`, `end_line` / `end_column`, `label`. |
