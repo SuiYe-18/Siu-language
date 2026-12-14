@@ -7926,6 +7926,27 @@ static void jp_inc(G *g){             /* advance curptr + pos */
     b8(&g->text,0x48);b8(&g->text,0xFF);b8(&g->text,0xC3); /* inc rbx */
     b8(&g->text,0x49);b8(&g->text,0xFF);b8(&g->text,0xC5); /* inc r13 */
 }
+/* Skip JSON whitespace at the cursor. Returns the Jcc displacement to patch
+ * against the caller's error label when the cursor hit EOF. Leaves al = the
+ * first non-whitespace byte. */
+static int jp_skip_ws(G *g){
+    int top=(int)g->text.len;
+    b8(&g->text,0x4D);b8(&g->text,0x39);b8(&g->text,0xFD); /* cmp r13,r15 */
+    int eof=jcc_rel(g,0x83);                                /* jae eof */
+    load_byte(g,3);
+    b8(&g->text,0x3C);b8(&g->text,0x20); int j1=jcc_rel(g,0x84);
+    b8(&g->text,0x3C);b8(&g->text,0x09); int j2=jcc_rel(g,0x84);
+    b8(&g->text,0x3C);b8(&g->text,0x0A); int j3=jcc_rel(g,0x84);
+    b8(&g->text,0x3C);b8(&g->text,0x0D); int j4=jcc_rel(g,0x84);
+    int jout=emit_jmp_placeholder(g);
+    int inc=(int)g->text.len;
+    jp_inc(g);
+    emit_jmp_to(g,top);
+    int out=(int)g->text.len;
+    patch_dp(g,j1,inc); patch_dp(g,j2,inc); patch_dp(g,j3,inc); patch_dp(g,j4,inc);
+    patch_dp(g,jout,out);
+    return eof;
+}
 /* persist cursor back to ctx {data,len,pos,cur}; call before every return.
  * ctx kept in r12 (nonvolatile) so rax (returned box) is not clobbered. */
 static void jp_savepos(G *g){
@@ -7950,22 +7971,7 @@ static void emit_json_value(G *g){
     load_r64(g,3,12,24);             /* rbx=cur */
 
     /* ---- skip whitespace ---- */
-    int ws=(int)g->text.len;
-    b8(&g->text,0x4D);b8(&g->text,0x39);b8(&g->text,0xFD); /* cmp r13,r15 */
-    int jae_err=jcc_rel(g,0x83);
-    load_byte(g,3);
-    b8(&g->text,0x3C);b8(&g->text,0x20); int jsp1=jcc_rel(g,0x84);
-    b8(&g->text,0x3C);b8(&g->text,0x09); int jsp2=jcc_rel(g,0x84);
-    b8(&g->text,0x3C);b8(&g->text,0x0A); int jsp3=jcc_rel(g,0x84);
-    b8(&g->text,0x3C);b8(&g->text,0x0D); int jsp4=jcc_rel(g,0x84);
-    int jdisp=emit_jmp_placeholder(g);
-    int wsinc=(int)g->text.len;
-    jp_inc(g);
-    emit_jmp_to(g,ws);
-    int disp=(int)g->text.len;
-    patch_dp(g,jsp1,wsinc); patch_dp(g,jsp2,wsinc);
-    patch_dp(g,jsp3,wsinc); patch_dp(g,jsp4,wsinc);
-    patch_dp(g,jdisp,disp);
+    int jae_err=jp_skip_ws(g);
 
     /* ---- dispatch on al ---- */
     b8(&g->text,0x3C);b8(&g->text,0x7B); int je_obj=jcc_rel(g,0x84);
@@ -8066,9 +8072,7 @@ static void emit_json_value(G *g){
     store_r64(g,5,0xE8,0);            /* cont=[rbp-24]=list */
     int aloop=(int)g->text.len;
     /* skip ws, look at char */
-    b8(&g->text,0x4D);b8(&g->text,0x39);b8(&g->text,0xFD);
-    int a_ae=jcc_rel(g,0x83);
-    load_byte(g,3);
+    int a_ae=jp_skip_ws(g);
     b8(&g->text,0x3C);b8(&g->text,0x5D); int je_adone=jcc_rel(g,0x84);
     /* parse one value; write cursor back before recursion */
     store_r64(g,12,16,13);
@@ -8082,9 +8086,7 @@ static void emit_json_value(G *g){
     mov_r64(g,2,8);                   /* rdx=elem */
     call_rt(g,RT_LIST_PUSH);
     /* skip ws; ',' continues, ']' ends */
-    b8(&g->text,0x4D);b8(&g->text,0x39);b8(&g->text,0xFD);
-    int a2_ae=jcc_rel(g,0x83);
-    load_byte(g,3);
+    int a2_ae=jp_skip_ws(g);
     b8(&g->text,0x3C);b8(&g->text,0x2C); int je_acomma=jcc_rel(g,0x84);
     b8(&g->text,0x3C);b8(&g->text,0x5D); int je_abracket=jcc_rel(g,0x84);
     jp_err(g);
@@ -8110,9 +8112,7 @@ static void emit_json_value(G *g){
     call_rt(g,RT_MAP_NEW);
     store_r64(g,5,0xE8,0);            /* cont=map */
     int oloop=(int)g->text.len;
-    b8(&g->text,0x4D);b8(&g->text,0x39);b8(&g->text,0xFD);
-    int o_ae=jcc_rel(g,0x83);
-    load_byte(g,3);
+    int o_ae=jp_skip_ws(g);
     b8(&g->text,0x3C);b8(&g->text,0x7D); int je_odone=jcc_rel(g,0x84);
     /* key: re-use string parse inline -> returns rax=key STR */
     /* inline string: advance opening quote */
@@ -8134,9 +8134,7 @@ static void emit_json_value(G *g){
     jp_inc(g);
     store_r64(g,5,0xE0,0);            /* key=[rbp-32] */
     /* expect ':' */
-    b8(&g->text,0x4D);b8(&g->text,0x39);b8(&g->text,0xFD);
-    int c_ae=jcc_rel(g,0x83);
-    load_byte(g,3);
+    int c_ae=jp_skip_ws(g);
     b8(&g->text,0x3C);b8(&g->text,0x3A); int je_col=jcc_rel(g,0x84);
     jp_err(g);
     patch_here(g,je_col);
@@ -8152,9 +8150,7 @@ static void emit_json_value(G *g){
     load_r64(g,1,5,0xE8);             /* rcx=map */
     call_rt(g,RT_MAP_SET);
     /* separator */
-    b8(&g->text,0x4D);b8(&g->text,0x39);b8(&g->text,0xFD);
-    int o2_ae=jcc_rel(g,0x83);
-    load_byte(g,3);
+    int o2_ae=jp_skip_ws(g);
     b8(&g->text,0x3C);b8(&g->text,0x2C); int je_ocomma=jcc_rel(g,0x84);
     b8(&g->text,0x3C);b8(&g->text,0x7D); int je_obrace=jcc_rel(g,0x84);
     jp_err(g);

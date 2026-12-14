@@ -44,14 +44,13 @@ println("")
 // ---- fs + json：写盘、读回、再解析 ------------------------------------
 let path = "build/example_tour.json"
 let data = {name: "siu", version: "0.2.1", native: true}
-let compact = json.stringify(data)
 fs.write_text(path, json.pretty(data))
 println("")
 println("file bytes = " .. str(fs.size(path)))
 println("file text  =")
 println(fs.read_text(path))
 
-let back = json.parse(compact)
+let back = json.parse(fs.read_text(path))
 println("parsed     = " .. back.name .. " " .. back.version)
 println("is_file    = " .. str(fs.is_file(path)))
 
