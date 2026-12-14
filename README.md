@@ -72,27 +72,28 @@ on `PATH`, as long as `run-time\exepc_runtime.bin` sits beside it. See `docs/04-
 
 
 ```
-siu examples\hello.siu -o hello --pc=nat
-dists\hello\dist\hello.exe
+siu examples\tour.siu -o tour --pc=nat
+dists\tour\dist\tour.exe
 ```
 
 A build with a bare output name lands in `dists\<source stem>\dist\`, created automatically; pass
-`-o build\cli\hello` if you want an explicit path instead.
+`-o build\cli\tour` if you want an explicit path instead.
 
 
 
 ```
-hello, Siu
+Siu 0.2.1 — native tour
+...
 ```
 
-That's it. `hello.exe` is about 30 KB. It links against `msvcrt.dll` and `kernel32.dll`, both already present on any Windows machine, and imports nothing else. The acceptance gate rejects any native output over 64 KB, as a guard against accidentally falling back to something bigger.
+That's it. `tour.exe` is about 32 KB. It links against `msvcrt.dll` and `kernel32.dll`, both already present on any Windows machine, and imports nothing else. The acceptance gate rejects any native output over 64 KB, as a guard against accidentally falling back to something bigger.
 
 Run something straight from source, without building:
 
 
 
 ```
-siu examples\listmap.siu
+siu examples\wordfreq.siu
 ```
 
 Check a file without producing output:
@@ -100,7 +101,7 @@ Check a file without producing output:
 
 
 ```
-siu examples\vars.siu -check
+siu examples\calc.siu -check
 ```
 
 Or open a session and try things line by line:
@@ -336,7 +337,7 @@ Exit codes are stable: `65` for compile errors, `70` for runtime errors, `0` on 
 
 ## The acceptance suite
 
-`build/nativecore/v7/gate.ps1` runs 23 examples from `examples\`. For each one it builds with `--emit=native`, rejects any binary over 64 KB, runs the result, and compares stdout byte for byte against a captured reference in `build/nativecore/v7/ctr\`. It prints a single `PASS=x FAIL=y` line at the end.
+`build/nativecore/v7/gate.ps1` runs 23 acceptance inputs from `tests\accept\`. For each one it builds with `--emit=native`, rejects any binary over 64 KB, runs the result, and compares stdout byte for byte against a captured reference in `build/nativecore/v7/ctr\`. It prints a single `PASS=x FAIL=y` line at the end.
 
 All 23 pass.
 
@@ -353,13 +354,13 @@ This is the check that matters. A number that comes from anywhere other than a f
 ```
 src\            41 .c files — lexer, parser, checker, bytecode compiler, VM, nativegen, mod_*
 include\siu\    public headers, version constants, hard limits
-examples\       23 acceptance inputs plus 9 runnable examples
+examples\       12 runnable examples
 docs\           language documentation: introduction, syntax, grammar rules, usage
 build\          compiler binary, gate script, captured reference output
 runtime\nsl     freestanding C helpers linked into native PE output
 pure-native\    plan for a native backend with no CRT dependency (not implemented)
 vscode-siu\     editor extension source
-tests\          test scaffolding — not published in this repository
+tests\accept\  23 fixed acceptance inputs for the native gate
 tools\          assorted scripts
 py\             standalone Python audits, including pe_audit.py
 bin\            runtime image and launcher shims

@@ -1,33 +1,20 @@
-// Retry a command until it succeeds, with a cap on attempts.
-import os
-import time
-
-fn run_with_code(n) {
-    return os.run("cmd /c exit " .. str(n))
+// retry.siu — bounded retry with exponential backoff.
+fn wait_ms(attempt) {
+    return 100 * attempt * attempt
 }
 
-let attempt = 0
-let ok = false
-while attempt < 5 {
-    attempt = attempt + 1
-
-    // Pretend the first two attempts fail and the third works.
-    let code = 1
-    if attempt >= 3 {
-        code = 0
-    }
-
-    let r = run_with_code(code)
-    if r.ok {
-        println("succeeded on attempt " .. str(attempt))
-        ok = true
+let attempt = 1
+let done = false
+while attempt <= 5 {
+    if attempt == 4 {
+        println("try " .. str(attempt) .. " ok")
+        done = true
         break
     }
-
-    println("attempt " .. str(attempt) .. " failed, code=" .. str(r.code))
-    time.sleep_ms(300)
+    println("try " .. str(attempt) .. " failed; next wait " .. str(wait_ms(attempt)) .. " ms")
+    attempt = attempt + 1
 }
 
-if not ok {
-    println("gave up after " .. str(attempt) .. " attempts")
+if not done {
+    println("gave up after " .. str(attempt - 1) .. " tries")
 }

@@ -1,16 +1,22 @@
-// fibtimer.siu — recursion plus wall-clock timing.
+// fibtimer.siu — iterative Fibonacci with wall-clock timing.
 import time
 
 fn fib(n) {
-    if n < 2 {
-        return n
+    let a = 0
+    let b = 1
+    let i = 0
+    while i < n {
+        let next = a + b
+        a = b
+        b = next
+        i = i + 1
     }
-    return fib(n - 1) + fib(n - 2)
+    return a
 }
 
 let t0 = time.now_ms()
-let r = fib(22)
+let value = fib(30)
 let t1 = time.now_ms()
 
-println("fib(22) = " .. str(r))
+println("fib(30) = " .. str(value))
 println("elapsed = " .. str(t1 - t0) .. " ms")

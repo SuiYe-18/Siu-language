@@ -1,18 +1,19 @@
-// filelist.siu — walk a directory and count files by extension.
+// filelist.siu — inspect the examples directory and count by extension.
 import fs
 import str as s
 
-let dir = "docs"
+let dir = "examples"
 let all = 0
-let markdown = 0
+let sources = 0
+let data = 0
 
 for name in fs.list_dir(dir) {
     all = all + 1
-    if s.ends_with(name, ".md") {
-        markdown = markdown + 1
-    }
+    if s.ends_with(name, ".siu") { sources = sources + 1 }
+    if s.ends_with(name, ".json") or s.ends_with(name, ".csv") { data = data + 1 }
 }
 
-println("dir = " .. dir)
-println("entries = " .. str(all))
-println("markdown = " .. str(markdown))
+println("dir      = " .. dir)
+println("entries  = " .. str(all))
+println("sources  = " .. str(sources))
+println("data     = " .. str(data))

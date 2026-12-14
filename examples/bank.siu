@@ -1,0 +1,17 @@
+// bank.siu — a tiny ledger backed by a map.
+import map
+
+let accounts = map.from_entries([])
+map.set(accounts, "alice", 120)
+map.set(accounts, "bob", 80)
+map.set(accounts, "carol", 35)
+
+map.set(accounts, "alice", map.get(accounts, "alice") + 45)
+map.set(accounts, "bob", map.get(accounts, "bob") - 30)
+map.set(accounts, "carol", map.get(accounts, "carol") + 10)
+map.set(accounts, "alice", map.get(accounts, "alice") - 25)
+
+println("alice = " .. str(map.get(accounts, "alice")))
+println("bob   = " .. str(map.get(accounts, "bob")))
+println("carol = " .. str(map.get(accounts, "carol")))
+println("total = " .. str(map.get(accounts, "alice") + map.get(accounts, "bob") + map.get(accounts, "carol")))

@@ -1,18 +1,18 @@
-// Count word frequencies and report the most common word.
+// wordfreq.siu — count words, find the most common and the longest.
 import str as s
 import list
 import map
 
-let text = "the quick brown fox jumps over the lazy dog the fox"
+let text = "green tea with mint green tea and lemon green"
 let words = []
 for p in s.split(s.lower(text), " ") {
-    if len(p) > 0 {
-        list.push(words, p)
-    }
+    if len(p) > 0 { list.push(words, p) }
 }
 
 let counts = map.from_entries([])
+let longest = ""
 for w in words {
+    if len(w) > len(longest) { longest = w }
     if map.has(counts, w) {
         map.set(counts, w, map.get(counts, w) + 1)
     } else {
@@ -30,6 +30,7 @@ for k in counts {
     }
 }
 
-println("words = " .. str(len(words)))
+println("words    = " .. str(len(words)))
 println("distinct = " .. str(len(map.keys(counts))))
-println("top = " .. top .. " (" .. str(topn) .. ")")
+println("top      = " .. top .. " (" .. str(topn) .. ")")
+println("longest  = " .. longest .. " (" .. str(len(longest)) .. ")")

@@ -16,7 +16,9 @@ build/*.exe
 /bin-siu/
 
 # Kept locally, not published
-/tests/
+/tests/*
+!/tests/accept/
+!/tests/accept/**
 /AGENTS.md
 
 # Backups and step snapshots

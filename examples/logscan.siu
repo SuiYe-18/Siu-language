@@ -1,0 +1,23 @@
+// logscan.siu — scan in-memory log lines and summarize levels.
+import str as s
+
+let log = "INFO boot\nWARN cache cold\nERROR db timeout\nINFO retry\nERROR disk full"
+
+let lines = 0
+let warnings = 0
+let errors = 0
+let first_error = ""
+
+for line in s.lines(log) {
+    lines = lines + 1
+    if s.starts_with(line, "WARN") { warnings = warnings + 1 }
+    if s.starts_with(line, "ERROR") {
+        errors = errors + 1
+        if first_error == "" { first_error = line }
+    }
+}
+
+println("lines       = " .. str(lines))
+println("warnings    = " .. str(warnings))
+println("errors      = " .. str(errors))
+println("first error = " .. first_error)

@@ -130,7 +130,7 @@ Calling any of those with `--pc=nat` fails at **build time** with `SIU-E0405`. I
 
 The workaround is plain `siu` or `--pc=sgi`, and it is not always a whole-file choice — split the part that needs `time` or `path` into its own module and let the rest build native.
 
-The boundary shrinks with each release. `examples\README.md` carries the current per-file list, and the acceptance gate in `build/nativecore/v7/gate.ps1` is the thing that settles arguments about it.
+The boundary shrinks with each release. `examples\README.md` carries the runnable example list, `tests\accept\README.md` carries the fixed gate inputs, and the acceptance gate in `build/nativecore/v7/gate.ps1` is the thing that settles arguments about it.
 
 ## Reading a failure
 
@@ -138,7 +138,7 @@ Failures come as a code, a location, and a help line.
 
 ```
 error[SIU-E0501]: type mismatch in operator
-  --> examples\bad_type.siu:2:17
+  --> tests\accept\bad_type.siu:2:17
    |
  2 | let total = count + " items"
    |             ^^^^^   ^^^^^^^
@@ -356,7 +356,7 @@ One to two minutes, single-threaded, produces `build\siu.exe`. The build is a pl
 
 ## Acceptance
 
-`build/nativecore/v7\gate.ps1` is the check that settles what works. For each of 23 examples it builds with `--emit=native`, rejects any output over 64 KB, runs the binary, and compares stdout byte for byte against a captured reference in `ctr\`. It prints `PASS=x FAIL=y`.
+`build/nativecore/v7\gate.ps1` is the check that settles what works. For each of the 23 acceptance inputs in `tests\accept\` it builds with `--emit=native`, rejects any output over 64 KB, runs the binary, and compares stdout byte for byte against a captured reference in `ctr\`. It prints `PASS=x FAIL=y`.
 
 The 64 KB ceiling is not decoration: it exists to catch a build that quietly fell back to something fatter.
 

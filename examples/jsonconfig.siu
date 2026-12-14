@@ -1,10 +1,18 @@
-// jsonconfig.siu — read a JSON config file and print a few fields.
+// jsonconfig.siu — parse a JSON config and render its fields.
 import json
 import fs
+import str as s
 
 let cfg = json.parse(fs.read_text("examples/config.json"))
 
-println("app = " .. cfg.app)
-println("port = " .. str(cfg.port))
-println("debug = " .. str(cfg.debug))
-println("tags = " .. str(cfg.tags))
+println("service = " .. cfg.app)
+println("port    = " .. str(cfg.port))
+println("debug   = " .. str(cfg.debug))
+println("tag count = " .. str(len(cfg.tags)))
+
+let label = ""
+for tag in cfg.tags {
+    if len(label) > 0 { label = label .. ", " }
+    label = label .. s.upper(tag)
+}
+println("tags    = " .. label)

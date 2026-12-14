@@ -1,14 +1,13 @@
-// FizzBuzz 1..30
+// fizzbuzz.siu — 1..40 with a helper function and early return.
+fn label(n) {
+    if n % 15 == 0 { return "FizzBuzz" }
+    if n % 3 == 0  { return "Fizz" }
+    if n % 5 == 0  { return "Buzz" }
+    return str(n)
+}
+
 let i = 1
-while i <= 30 {
-    if i % 15 == 0 {
-        println("FizzBuzz")
-    } else if i % 3 == 0 {
-        println("Fizz")
-    } else if i % 5 == 0 {
-        println("Buzz")
-    } else {
-        println(str(i))
-    }
+while i <= 40 {
+    println(label(i))
     i = i + 1
 }

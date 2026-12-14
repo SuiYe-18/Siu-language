@@ -1,0 +1,20 @@
+// matrix.siu — nested lists, row sums and the diagonal trace.
+let rows = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
+
+let i = 0
+let trace = 0
+while i < len(rows) {
+    let row = rows[i]
+    let j = 0
+    let sum = 0
+    while j < len(row) {
+        sum = sum + row[j]
+        if i == j { trace = trace + row[j] }
+        j = j + 1
+    }
+    println("row " .. str(i + 1) .. " sum = " .. str(sum))
+    i = i + 1
+}
+
+println("trace = " .. str(trace))
+println("det   = " .. str(rows[0][0] * rows[1][1] * rows[2][2]))
