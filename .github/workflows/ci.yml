@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows-x64:
+    name: Windows x64 build and test
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up MinGW
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: mingw-w64-x86_64-gcc
+          path-type: inherit
+
+      - name: Check compiler
+        shell: cmd
+        run: gcc --version
+
+      - name: Build siu
+        shell: cmd
+        run: build.bat
+
+      - name: Smoke-test examples
+        shell: pwsh
+        run: ./scripts/ci-smoke.ps1
+
+      - name: Package VS Code extension
+        shell: pwsh
+        run: |
+          Push-Location ./vscode-siu
+          npx --yes @vscode/vsce@latest package --no-dependencies
+          Pop-Location
+
+      - name: Upload build outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: siu-windows-x64-snapshot
+          path: |
+            build/siu.exe
+            bin/run-time/exepc_runtime.bin
+            vscode-siu/*.vsix
+          if-no-files-found: error

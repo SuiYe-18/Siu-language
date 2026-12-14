@@ -1,0 +1,49 @@
+name: Bug report
+description: Something in Siu does not match the documented behavior.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks. Keep it small and reproducible. Do not paste files you cannot share.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `siu --version`
+      placeholder: "0.2.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Backend
+      options:
+        - interpreter
+        - bytecode / sgi
+        - exe (embedded runtime)
+        - native (--pc=nat)
+        - VS Code extension
+        - build / installer
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The command, the output, and the exit code.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: A small `.siu` file or the shortest command sequence.
+      render: text
