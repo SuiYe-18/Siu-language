@@ -3,7 +3,7 @@
   "displayName": "Siu Language",
   "description": "Syntax highlighting, bracket matching, comments, and snippets for the Siu language (.siu)",
   "icon": "icon.png",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "suiye-tr",
   "author": {
     "name": "SuiYe_TR"

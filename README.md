@@ -401,7 +401,7 @@ Roughly one to two minutes, single-threaded. Produces `build\siu.exe`.
 
 ## Editor support
 
-`vscode-siu\` is a VS Code extension, published as `suiye-tr.siu-language` 0.2.0. Syntax highlighting, bracket matching, and file icons for light and dark themes. Install from the `.vsix` in that folder, or from the marketplace once it's up.
+`vscode-siu\` is a VS Code extension, published as `suiye-tr.siu-language` 0.2.1. Syntax highlighting, bracket matching, and file icons for light and dark themes. Install `vscode-siu\siu-language-0.2.1.vsix`, or from the marketplace once it's up.
 
 
 

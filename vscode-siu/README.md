@@ -11,7 +11,7 @@ VSCode syntax extension bundled with the Siu compiler (`D:\Siu`): highlighting f
 - Strings: single/double quotes, escapes (including `\u{XXXX}`), multiline strings
 - Comments: `//`, `#`, `/* ... */`
 - Built-in functions: `print println eprint eprintln len type str int float range assert error`
-- Built-in module names: `math str list map io fs path json time rand env hash re os fmt test diag`
+- Built-in module names: `math str list map io fs path json time rand env hash re os net ws audio input fmt test diag`
 - Distinction between declaration names in `fn`/`let`/`for`, function calls, field access, and map keys
 - Snippets: `fn` `fnx` `let` `if` `ife` `while` `forin` `import` `expfn` `map` `list`
 - Comment toggling, automatic bracket closing, indentation rules
@@ -32,7 +32,7 @@ vscode-siu/
 ### Option 1: VSIX
 
 ```powershell
-code --install-extension D:\Siu\vscode-siu\siu-language-0.2.0.vsix
+code --install-extension D:\Siu\vscode-siu\siu-language-0.2.1.vsix
 ```
 
 ### Option 2: place directly in the extensions directory
@@ -40,7 +40,7 @@ code --install-extension D:\Siu\vscode-siu\siu-language-0.2.0.vsix
 Copy the entire `vscode-siu` folder to:
 
 ```text
-%USERPROFILE%\.vscode\extensions\siu-language-0.2.0
+%USERPROFILE%\.vscode\extensions\siu-language-0.2.1
 ```
 
 Restart VSCode, open any `.siu` file, and the language mode in the lower-right corner should show `Siu`.

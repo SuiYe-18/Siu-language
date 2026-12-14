@@ -1,0 +1,57 @@
+// examples/tour.siu — 0.2.1 原生后端巡览
+//
+// 这一页同时用到 str / fmt / list / fs / json。
+// 跑法：
+//   siu examples\tour.siu
+//   siu examples\tour.siu -o tour --pc=nat && dists\tour\dist\tour.exe
+
+import str as s
+import fmt
+import list
+import fs
+import json
+
+println("Siu 0.2.1 — native tour")
+println("")
+
+// ---- str：按 Unicode 码点工作 -----------------------------------------
+let raw = "  Siu native  "
+println("trim       = [" .. s.trim(raw) .. "]")
+println("upper      = " .. s.upper(s.trim(raw)))
+println("repeat     = " .. s.repeat("ab", 3))
+println("substring  = " .. s.substring("0123456789", 2, 6))
+println("pad_start  = " .. s.pad_start("7", 3, "0"))
+println("chars      = " .. str(s.chars("中")))
+println("ord        = " .. str(s.ord("中")))
+println("parse_int  = " .. str(s.parse_int("-42") + 1))
+
+// ---- fmt：整数进制 -----------------------------------------------------
+println("")
+println("hex(255)   = " .. fmt.hex(255))
+println("oct(64)    = " .. fmt.oct(64))
+println("bin(10)    = " .. fmt.bin(10))
+
+// ---- list：回调聚合 ----------------------------------------------------
+let xs = [3, 1, 2]
+println("")
+println("sorted     = " .. str(list.sort(xs)))
+println("all > 0    = " .. str(list.all(xs, fn (v) { return v > 0 })))
+println("any > 2    = " .. str(list.any(xs, fn (v) { return v > 2 })))
+print("each       = ")
+list.each(xs, fn (v) { print(str(v) .. " ") })
+println("")
+
+// ---- fs + json：写盘、读回、再解析 ------------------------------------
+let path = "build/example_tour.json"
+let data = {name: "siu", version: "0.2.1", native: true}
+fs.write_text(path, json.pretty(data))
+println("")
+println("file bytes = " .. str(fs.size(path)))
+println("file text  =")
+println(fs.read_text(path))
+
+let back = json.parse(fs.read_text(path))
+println("parsed     = " .. back.name .. " " .. back.version)
+println("is_file    = " .. str(fs.is_file(path)))
+
+fs.remove(path)

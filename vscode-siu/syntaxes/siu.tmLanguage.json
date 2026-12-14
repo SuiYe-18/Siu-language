@@ -129,7 +129,7 @@
     "imports": {
       "patterns": [
         {
-          "match": "\\b(import)\\s+(math|str|list|map|io|fs|path|json|time|rand|env|hash|re|os|fmt|test|diag)\\b",
+          "match": "\\b(import)\\s+(math|str|list|map|io|fs|path|json|time|rand|env|hash|re|os|net|ws|audio|input|fmt|test|diag)\\b",
           "captures": {
             "1": {
               "name": "keyword.control.import.siu"

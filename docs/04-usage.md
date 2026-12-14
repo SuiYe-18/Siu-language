@@ -364,7 +364,7 @@ If you are working on this repo, the rule is that a number from anywhere other t
 
 ## Editor
 
-`vscode-siu\` is a VS Code extension (`suiye-tr.siu-language` 0.2.0): syntax highlighting, bracket matching, file icons. Install from the `.vsix` in that folder.
+`vscode-siu\` is a VS Code extension (`suiye-tr.siu-language` 0.2.1): syntax highlighting, bracket matching, file icons. Install `vscode-siu\siu-language-0.2.1.vsix`.
 
 ## Limits to plan around
 
