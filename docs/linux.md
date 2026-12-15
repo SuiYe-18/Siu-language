@@ -95,22 +95,21 @@ diagnostic contract, and builds/runs native ELF artifacts.
 
 Verified on this tree:
 
-- all 12 `examples/*.siu` build with `--pc=elf` and exit 0;
+- all 12 `examples/*.siu` build with `--pc=elf`, exit 0, and print exactly the
+  same stdout as the VM (except the timing-dependent `fibtimer` numbers);
 - `tests/accept` pass as expected, with `bad_type` at 65 and `stack_error` at
-  70; `os_run.siu` still stops at 65 because it calls `cmd /c`;
+  70; every other case, including `os_run.siu`, exits 0 with the same stdout
+  as the VM.
 - `time.iso`, `time.now_ms`, `time.monotonic`, `time.sleep_ms`;
 - `fs.read_text`, `fs.write_text`, `fs.list_dir`, `fs.exists`, `fs.is_file`,
   `fs.is_dir`, `fs.size`, `fs.mkdir`, `fs.remove`, `fs.rename`;
-- `os.arch`, `os.platform` (`linux`), `os.pid`.
+- `os.arch`, `os.platform` (`linux`), `os.pid`;
+- `os.run` (through `/bin/sh -c`, with the Windows `cmd /c ` prefix stripped);
+- `env.args` (read from `/proc/self/cmdline`);
+- `rand.*` (seeded from `clock_gettime`).
 
 ## Current limits
 
-- `os.run` still returns `SIU-E0405`; it needs a POSIX `popen`-based capture
-  path and a Linux version of the acceptance case (the current case calls
-  `cmd /c`).
-- `env.args` is not wired to the initial stack yet.
-- `rand.*` is still gated because its seed path references the Windows
-  `GetSystemTimeAsFileTime` helper.
 - `net`, `audio`, `input`, and `game` are not ported. Their modules are absent
   from `-stdlib --json` on Linux, rather than pretending to work. The Linux
   listing is 149 functions / 4 constants; Windows is 189 functions.

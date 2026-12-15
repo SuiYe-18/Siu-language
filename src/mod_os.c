@@ -270,7 +270,11 @@ static Status fn_os_run(NativeCall *c) {
 
     char *so = NULL, *se = NULL, *serr = NULL;
     int64_t code = -1;
-    int rc = plat_run_capture(cmd->data, &so, &se, &code, &serr);
+    /* Accept the Windows spelling "cmd /c ..." on POSIX too, so a script that
+       was written for Windows still does something sensible under /bin/sh. */
+    const char *cmdline = cmd->data;
+    if (cmdline != NULL && strncmp(cmdline, "cmd /c ", 7) == 0) cmdline += 7;
+    int rc = plat_run_capture(cmdline, &so, &se, &code, &serr);
     if (rc != 0) {
         map_release(m);
         return nat_raise(c, SIU_E9000, "failed to allocate the map");

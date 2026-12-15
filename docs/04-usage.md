@@ -120,8 +120,8 @@ The native backend wires the globals and most of the standard library. As of the
 | State | Coverage |
 | --- | --- |
 | Supported (Windows) | the 12 globals; `io`, `time`, `rand`, `env`, `hash`, `re`, `path`, `json`, all of `str`, `fmt` except `format`, all of `math`, `os.run`, `os.exit`, `os.arch`, `os.pid`, `os.platform`; `fs.read_text`, `fs.write_text`, `fs.list_dir`, `fs.exists`, `fs.is_file`, `fs.is_dir`, `fs.mkdir`, `fs.remove`, `fs.rename`, `fs.size`; `list.all`, `list.any`, `list.each` |
-| Supported (Linux) | the same core plus `time.*`, all of `fs` listed above, `os.arch`, `os.platform`, `os.pid` |
-| Not supported (Linux) | `os.run`, `env.args`, `rand.*`, `net`, `audio`, `input`, `game` |
+| Supported (Linux) | the same core plus `time.*`, all of `fs` listed above, `os.arch`, `os.platform`, `os.pid`, `os.run`, `env.args`, `rand.*` |
+| Not supported (Linux) | `net`, `audio`, `input`, `game` |
 | Not supported | whole modules: `test`, `diag`, `net` |
 | Not supported | `fs`: `append_text`, `write_bytes`, `disk_free`, `disk_total` |
 | Not supported | `list`: `sort_by` |
