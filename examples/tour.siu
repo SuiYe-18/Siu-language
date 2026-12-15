@@ -42,6 +42,9 @@ list.each(xs, fn (v) { print(str(v) .. " ") })
 println("")
 
 // ---- fs + json：写盘、读回、再解析 ------------------------------------
+if !fs.exists("build") {
+    fs.mkdir("build")
+}
 let path = "build/example_tour.json"
 let data = {name: "siu", version: "0.2.1", native: true}
 fs.write_text(path, json.pretty(data))

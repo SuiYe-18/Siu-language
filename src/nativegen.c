@@ -726,7 +726,7 @@ static void c_expr(G *g,Node *e){
             c_expr(g,e->a);
             b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
             call_rt(g,RT_NEG);
-        } else if(e->op==TK_NOT){
+        } else if(e->op==TK_NOT||e->op==TK_BANG){
             c_expr(g,e->a);
             b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);
             call_rt(g,RT_TRUTHY);                 /* rax=0/1 */
