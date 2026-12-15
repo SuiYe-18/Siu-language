@@ -1,6 +1,6 @@
 # Siu
 
-A small compiled language for Windows. One `.siu` file in, one standalone `.exe` out. Nothing to install on the target machine, nothing to ship alongside the binary.
+A small compiled language for Windows and Linux. One `.siu` file in, one standalone `.exe` out on Windows; on Linux the compiler and VM are a native ELF binary, with `.sgi` bytecode as the portable output.
 
 Version 0.2.1 — SuiYe\_TR
 
@@ -68,6 +68,16 @@ Windows x64. Run `Siu-0.2.1-win64-setup.exe` and it installs both binaries into 
 offering to add that folder to the user PATH (no admin rights); uninstall from Settings → Apps.
 The zip `Siu-0.2.1-win64.zip` is the no-installer route (`install.cmd`). Or put `siu.exe` anywhere
 on `PATH`, as long as `run-time\exepc_runtime.bin` sits beside it. See `docs/04-usage.md`.
+
+Linux x64 baseline:
+
+```
+./build-linux.sh
+./bin/siu examples/tour.siu
+./bin/siu examples/fizzbuzz.siu -o /tmp/fizz --pc=sgi
+```
+
+`build-linux.sh` produces `build_linux/siu` and copies it to `bin/siu`. The Linux compiler and VM are ELF; `--pc=sgi` produces portable bytecode, while `--pc=nat`/`--pc=exe` remain Windows-only until a Linux native backend exists. See `docs/linux.md`.
 
 
 
@@ -384,9 +394,7 @@ Documentation in `docs\`:
 
 ## Building from source
 
-Requires mingw64 gcc on `PATH`.
-
-
+Windows requires mingw64 gcc on `PATH`.
 
 ```
 set PATH=D:\mingw64\bin;%PATH%
@@ -394,6 +402,17 @@ build.bat
 ```
 
 Roughly one to two minutes, single-threaded. Produces `build\siu.exe`.
+
+Linux requires gcc and make-free POSIX tools:
+
+```
+./build-linux.sh
+./scripts/linux-smoke.sh
+```
+
+Produces `build_linux/siu` and `bin/siu`. The Linux build uses the POSIX
+implementations in `src/mod_time_posix.c`, `src/mod_rand_posix.c`, and
+`src/mod_env_posix.c`; the Windows files stay untouched.
 
 
 
@@ -409,7 +428,7 @@ Roughly one to two minutes, single-threaded. Produces `build\siu.exe`.
 
 ## Limits
 
-Windows x64 only. There is a platform layer for POSIX but it is not a supported target in 0.2.1 and I would not rely on it.
+Windows x64 and Linux x64 are supported targets. Linux is a baseline build: the compiler, VM, bytecode images, and the core modules run; native Linux executables are not generated yet. The Windows-only `net`, `audio`/`input`/`game` modules are currently stubs on Linux, so `-stdlib --json` reports fewer functions there. See `docs/linux.md`.
 
 No generics, no threads, no async, no package manager. There is no module registry and no dependency resolution — `import` reaches into the compiler's own modules and stops there.
 

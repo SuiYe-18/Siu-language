@@ -1,5 +1,7 @@
 # Build output and artifacts
 /build/
+/build_linux/
+/bin/siu
 /dists/
 /_ab/
 build/*.exe

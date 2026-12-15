@@ -40,8 +40,17 @@ static __thread char plat_err_buf[256];
 
 static void plat_set_last_error(int e) {
     plat_err_buf[0] = '\0';
-    /* _POSIX_C_SOURCE >= 200112L provides the XSI version of strerror_r(int) */
-    strerror_r(e, plat_err_buf, sizeof plat_err_buf);
+#if defined(__GLIBC__)
+    /* GNU strerror_r returns char*, and may return a static string. */
+    char *msg = strerror_r(e, plat_err_buf, sizeof plat_err_buf);
+    if (msg != NULL && msg != plat_err_buf) {
+        snprintf(plat_err_buf, sizeof plat_err_buf, "%s", msg);
+    }
+#else
+    /* XSI strerror_r returns int. */
+    int rc = strerror_r(e, plat_err_buf, sizeof plat_err_buf);
+    (void)rc;
+#endif
 }
 
 void plat_last_error_utf8(char *buf, size_t cap) {

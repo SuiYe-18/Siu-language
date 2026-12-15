@@ -11,6 +11,7 @@ This directory documents the language as it exists in 0.2.1. Five documents, mea
 | [03-grammar-rules.md](03-grammar-rules.md) | The rules that decide what is legal: grammar, operator precedence, type rules, scoping, evaluation order |
 | [04-usage.md](04-usage.md) | How you actually use it: commands, the two backends, what each backend supports, error handling, packaging |
 | [06-diagnostics.md](06-diagnostics.md) | The `--json` diagnostic stream, for editors and CI |
+| [linux.md](linux.md) | Linux/POSIX build, test command, and current feature limits |
 
 Start with `01` if you want to write something. Start with `03` if you want to know exactly what the compiler will accept and what it will reject.
 
@@ -18,4 +19,4 @@ The project overview and installation are in the repository [README](../README.m
 
 ## Version
 
-Siu `0.2.1`, author `SuiYe_TR`, bytecode version `1`. Windows x64 is the only supported target.
+Siu `0.2.1`, author `SuiYe_TR`, bytecode version `1`. Windows x64 and Linux x64 are supported targets; Linux is currently a compiler/VM baseline with `.sgi` output. See [linux.md](linux.md).

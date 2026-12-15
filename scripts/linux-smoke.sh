@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Linux baseline smoke: every example, every acceptance input, POSIX helpers,
+# and the JSON diagnostic contract used by the VS Code extension.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+./build-linux.sh
+mkdir -p build
+
+echo "[smoke] version"
+./bin/siu --version | head -1
+
+echo "[smoke] examples"
+for f in examples/*.siu; do
+  ./bin/siu "$f" >/dev/null 2>/tmp/siu-example.err
+done
+
+echo "[smoke] acceptance"
+for f in tests/accept/*.siu; do
+  base="$(basename "$f")"
+  set +e
+  ./bin/siu "$f" >/tmp/siu-out 2>/tmp/siu-err
+  rc=$?
+  set -e
+  case "$base" in
+    bad_type.siu)    [ "$rc" -eq 65 ] || { echo "FAIL $base exit=$rc"; exit 1; } ;;
+    stack_error.siu) [ "$rc" -eq 70 ] || { echo "FAIL $base exit=$rc"; exit 1; } ;;
+    *)               [ "$rc" -eq 0 ]  || { echo "FAIL $base exit=$rc"; cat /tmp/siu-err; exit 1; } ;;
+  esac
+done
+
+echo "[smoke] POSIX time/rand/env"
+cat >/tmp/siu-posix-smoke.siu <<'SIU'
+import time
+import rand
+import env
+println(time.iso())
+println(str(time.monotonic() >= 0))
+println(str(rand.int(1, 2)))
+println(env.cwd())
+SIU
+./bin/siu /tmp/siu-posix-smoke.siu >/tmp/siu-posix.out 2>/tmp/siu-err
+grep -q 'T.*Z' /tmp/siu-posix.out
+
+echo "[smoke] JSON diagnostics"
+printf 'fn main() { let x = 1 + "a" }\n' >build/ci_bad.siu
+set +e
+./bin/siu build/ci_bad.siu -check --json >/tmp/siu-out 2>/tmp/siu-diag.jsonl
+rc=$?
+set -e
+[ "$rc" -eq 65 ] || { echo "FAIL bad-type exit=$rc"; exit 1; }
+grep -q '"schema_version":1' /tmp/siu-diag.jsonl
+grep -q '"code":"SIU-E0501"' /tmp/siu-diag.jsonl
+rm -f build/ci_bad.siu
+
+echo "[smoke] PASS"

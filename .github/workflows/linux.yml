@@ -1,0 +1,32 @@
+name: Linux build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux-x64:
+    name: Linux x64 build and smoke
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Check compiler
+        run: gcc --version
+
+      - name: Build and smoke
+        run: ./scripts/linux-smoke.sh
+
+      - name: Package Linux release
+        run: ./packaging/linux/make-tar.sh
+
+      - name: Upload Linux output
+        uses: actions/upload-artifact@v4
+        with:
+          name: siu-linux-x64
+          path: dists/Siu-0.2.1-linux-x64.tar.gz
+          if-no-files-found: error

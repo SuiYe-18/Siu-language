@@ -600,6 +600,7 @@ static int file_ok(const char *p)
     return 1;
 }
 
+#ifdef _WIN32
 /* Copy a file byte by byte; returns 1 on success. Used to put a stray runtime image back where siu expects it. */
 static int copy_bytes(const char *src, const char *dst)
 {
@@ -618,6 +619,7 @@ static int copy_bytes(const char *src, const char *dst)
     if (fclose(out) != 0) ok = 0;
     return ok;
 }
+#endif
 
 /* Locate the runtime image runtime/siurt_image.bin. Writes into buf and returns buf; returns NULL when not found.
  * If a copy turns up somewhere else (beside siu.exe, one level up, or a sibling runtime\ folder), put it back
