@@ -1,8 +1,8 @@
 # Linux build
 
-Siu 0.2.1 has a POSIX/Linux baseline. The compiler and VM are a native ELF
-binary; programs run through the VM, `--pc=sgi` produces portable bytecode, and
-`--pc=elf` packages one program plus the VM into a standalone ELF.
+Siu 0.2.1 runs on Linux as a native ELF64 toolchain. The compiler itself is a
+normal ELF binary, and `--pc=elf` / `--pc=nat` compile a `.siu` file straight to
+x86-64 machine code: no linker, no SDK, no embedded VM and no bytecode payload.
 
 ## Build
 
@@ -13,8 +13,8 @@ binary; programs run through the VM, `--pc=sgi` produces portable bytecode, and
 Requires `gcc` (tested with gcc 11), a POSIX shell, and `tar` only if you want
 the release archive. The script writes:
 
-- `build_linux/siu` — ELF 64-bit compiler/VM
-- `build_linux/siu-rt` — smaller ELF runtime used by `--pc=elf`
+- `build_linux/siu` — ELF 64-bit compiler
+- `build_linux/siu-rt` — smaller ELF runtime used by the legacy `--pc=elfvm` package
 - `bin/siu` and `bin/siu-rt` — copies of the same binaries, convenient for examples and scripts
 
 The Windows `build.bat` is untouched.
@@ -31,9 +31,17 @@ The Windows `build.bat` is untouched.
 ./bin/siu -stdlib --json
 ```
 
-`--pc=elf` writes `<base>.elf`: the `siu-rt` runtime ELF with the compiled
-bytecode and source package appended. The result runs without `siu` on the
-machine, only the normal libc loader. `file` identifies it as a PIE ELF.
+`--pc=elf` and `--pc=nat` write `<base>.elf`. The generator emits the program
+and the runtime helpers as x86-64 opcodes, then writes the ELF64 header, six
+program headers, `.dynstr`/`.dynsym`/`.rela.dyn`/`.dynamic`, the import GOT and
+the relocation entries by hand. The output is a non-PIE `ET_EXEC` at
+`0x400000`, with `/lib64/ld-linux-x86-64.so.2` as interpreter and only
+`libc.so.6` plus `libm.so.6` as dependencies. A typical program is 36–40 KB.
+
+The old self-contained package is still available as `--pc=elfvm`: it copies
+the `siu-rt` ELF, appends the bytecode and source package, and runs the VM from
+`/proc/self/exe`. It is around 370 KB and exists only for comparison and
+fallback.
 
 `-check --json` emits the same JSONL diagnostic contract as on Windows, with
 `primary.line` / `primary.column` 1-based. The VS Code extension consumes this
@@ -47,8 +55,7 @@ PREFIX="$HOME/.local" ./dists/Siu-0.2.1-linux-x64/install.sh
 ```
 
 The tar contains both `siu` and `siu-rt`; `install.sh` puts both in
-`$PREFIX/bin`, so `--pc=elf` finds the runtime beside `siu`. The archive is
-about 500 KB because it carries two ELF binaries.
+`$PREFIX/bin`. The archive is about 500 KB because it carries two ELF binaries.
 
 ## Platform implementation
 
@@ -63,10 +70,12 @@ separate translation units:
 | `src/mod_game.c` | `src/mod_game_stub.c` | no entries yet |
 | `src/mod_net.c` + `src/mod_ws.c` | `src/mod_net_stub.c` | no entries yet |
 
-`--pc=elf` is implemented by `src/rt_main_posix.c` (embedded runtime) and
-`src/elf_pack.c` (append payload + footer). It embeds the VM and bytecode; it is
-not a native-code backend. The artifact is self-contained but includes the VM
-runtime, so it is around 370 KB rather than 25 KB.
+The native backend lives in `src/nativegen.c`. On POSIX it emits SysV calls
+through a dedicated `elf_extra` GOT block (`stat`, `mkdir`, `rename`, `access`,
+`opendir`, `readdir`, `closedir`, `realpath`, `clock_gettime`, `nanosleep`,
+`gmtime_r`, `strftime`, `getpid`, `system`, `popen`, `pclose`), while the
+original msvcrt imports keep a small register-shuffling thunk. File and time
+helpers now use the POSIX paths directly.
 
 Two small portability fixes were needed outside the modules:
 
@@ -80,19 +89,28 @@ Two small portability fixes were needed outside the modules:
 ./scripts/linux-smoke.sh
 ```
 
-This builds, runs all examples, runs all 23 acceptance inputs (including the
-expected `65` / `70` failures), exercises `time`/`rand`/`env`, checks the JSON
-diagnostic contract, and builds/runs `--pc=elf` artifacts.
+This builds, runs all examples, runs the 23 acceptance inputs (including the
+expected `65` / `70` failures), exercises `time`/`fs`/`env`, checks the JSON
+diagnostic contract, and builds/runs native ELF artifacts.
+
+Verified on this tree:
+
+- all 12 `examples/*.siu` build with `--pc=elf` and exit 0;
+- `tests/accept` pass as expected, with `bad_type` at 65 and `stack_error` at
+  70; `os_run.siu` still stops at 65 because it calls `cmd /c`;
+- `time.iso`, `time.now_ms`, `time.monotonic`, `time.sleep_ms`;
+- `fs.read_text`, `fs.write_text`, `fs.list_dir`, `fs.exists`, `fs.is_file`,
+  `fs.is_dir`, `fs.size`, `fs.mkdir`, `fs.remove`, `fs.rename`;
+- `os.arch`, `os.platform` (`linux`), `os.pid`.
 
 ## Current limits
 
-- `--pc=elf` embeds the VM; it is not a hand-written ELF native-code backend.
-  `--pc=nat`/`--pc=exe` remain Windows-only.
+- `os.run` still returns `SIU-E0405`; it needs a POSIX `popen`-based capture
+  path and a Linux version of the acceptance case (the current case calls
+  `cmd /c`).
+- `env.args` is not wired to the initial stack yet.
+- `rand.*` is still gated because its seed path references the Windows
+  `GetSystemTimeAsFileTime` helper.
 - `net`, `audio`, `input`, and `game` are not ported. Their modules are absent
   from `-stdlib --json` on Linux, rather than pretending to work. The Linux
   listing is 149 functions / 4 constants; Windows is 189 functions.
-- `mod_os.run` has a POSIX path through `plat_run_capture`, but it has not been
-  exercised as thoroughly as the Windows path.
-
-The next Linux milestone is a real native ELF backend (direct x86-64 code, no
-embedded VM) and POSIX ports of `net` and the console/game module.

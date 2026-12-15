@@ -35,8 +35,8 @@
 #include "vm.h"
 #include "json_internal.h"
 #include "pe.h"
-#ifdef _WIN32
 #include "nativegen.h"
+#ifdef _WIN32
 #else
 #include "elf_pack.h"
 #endif
@@ -223,8 +223,9 @@ static void print_usage(FILE *out) {
         "Compile targets (--pc=):\n"
         "  sgi   bytecode image <base>.sgi, run by the VM (default)\n"
         "  exe   self-contained image with an embedded runtime, about 350 KB\n"
-        "  nat   native PE32+ executable, hand-written PE, no linker and no SDK, about 25 KB\n"
-        "  elf   Linux ELF executable with an embedded VM and bytecode\n"
+        "  nat   native executable, hand-written PE32+ on Windows / ELF64 on Linux\n"
+        "  elf   Linux native ELF executable generated straight from the AST\n"
+        "  elfvm Linux ELF executable with an embedded VM and bytecode\n"
         "\n"
         "General options:\n"
         "  --color=auto|always|never   default auto\n"
@@ -838,6 +839,10 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
                 o->emit = "elf";
                 continue;
             }
+            if (strcmp(v, "elfvm") == 0) {
+                o->emit = "elf";
+                continue;
+            }
             emit_cli_error(SIU_E0701, "build --emit accepts only sgi|exe|nat|elf|both",
                            "write siu a.siu -o dist/a --pc=sgi", "build", o, sources);
             return EXIT_USAGE;
@@ -968,8 +973,29 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
     }
 #else
     if (strcmp(o->emit, "native") == 0) {
-        fprintf(stderr, "siu: --emit native is supported on Windows only (it produces PE32+); building as siuc on POSIX\n");
-        o->emit = "siuc";
+        DiagList nd;
+        RenderOpts rn;
+        dl_init(&nd);
+        if (o->source_root != NULL) ss_set_root(sources, o->source_root);
+        bool ok = siu_native_build(file, &nd, elf_path, sources);
+        fill_render_opts(&rn, o, sources);
+        (void)diag_render_all(&nd, &rn, stderr);
+        if (dl_error_count(&nd) > 0) {
+            dl_free(&nd);
+            return EXIT_COMPILE;
+        }
+        dl_free(&nd);
+        if (!ok) {
+            fprintf(stderr, "siu: failed to generate the native ELF: %s\n", elf_path);
+            return EXIT_IO;
+        }
+        {
+            FILE *f = fopen(elf_path, "rb");
+            long sz = 0;
+            if (f) { fseek(f, 0, SEEK_END); sz = ftell(f); fclose(f); }
+            printf("siu: wrote native ELF %s (%ld bytes)\n", elf_path, sz);
+        }
+        return EXIT_OK;
     }
 #endif
 
@@ -2104,6 +2130,8 @@ int main(int argc, char **argv) {
                 } else if (strcmp(v, "sgi") == 0 || strcmp(v, "siuc") == 0) {
                     snprintf(emit_flag, sizeof emit_flag, "--emit=siuc");
                 } else if (strcmp(v, "elf") == 0) {
+                    snprintf(emit_flag, sizeof emit_flag, "--emit=native");
+                } else if (strcmp(v, "elfvm") == 0) {
                     snprintf(emit_flag, sizeof emit_flag, "--emit=elf");
                 } else if (strcmp(v, "both") == 0) {
                     snprintf(emit_flag, sizeof emit_flag, "--emit=both");

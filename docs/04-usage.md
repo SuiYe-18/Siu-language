@@ -12,7 +12,7 @@ This page is about operating the thing: which command to run, which backend to p
 | `siu <file.sgi>` | Execute an existing bytecode image |
 | `siu <file.siu> -check` | Parse and check, report diagnostics, produce nothing |
 | `siu <file.siu> -tokens [--json]` | Dump the token stream |
-| `siu <file.siu> -o <base> [--pc=exe\|nat\|elf\|sgi]` | Produce a bytecode image (default), an embedded-runtime exe, a native Windows exe, or a self-contained Linux ELF |
+| `siu <file.siu> -o <base> [--pc=exe\|nat\|elf\|sgi]` | Produce a bytecode image (default), an embedded-runtime exe, or a native PE32+ / ELF64 executable |
 | `siu -stdlib [--json] [--verify]` | List every library function with a signature |
 | `siu -repl` | Interactive session; `:help` lists the commands |
 | `siu -dump <file.sgi>` | Decode the container and print header, disassembly and payload JSON |
@@ -29,8 +29,9 @@ scripts and the acceptance gates keep running, but they are no longer documented
 - `-o <base>` — output basename. Defaults to the source name.
 - `--pc=sgi` — bytecode image, `<base>.sgi`. This is the default: no flag means sgi.
 - `--pc=exe` — self-contained image with an embedded runtime, about 350 KB.
-- `--pc=nat` — standalone PE32+ executable, no linker, no SDK. Links against `msvcrt.dll` and `kernel32.dll`, both part of Windows.
-- `--pc=elf` — Linux only: a self-contained ELF with the VM and bytecode appended, about 370 KB. The artifact needs only libc and runs without `siu` beside it.
+- `--pc=nat` — standalone native executable: PE32+ on Windows, ELF64 on Linux. No linker, no SDK.
+- `--pc=elf` — Linux: native ELF64 generated straight from the AST, about 36–40 KB. It is an alias for `--pc=nat` on Linux and imports only `libc.so.6` / `libm.so.6`.
+- `--pc=elfvm` — Linux: the old self-contained ELF with the VM and bytecode appended, about 370 KB.
 
 `--pc=both` is still accepted as a legacy value and writes `<base>.exe` and `<base>.sgi` together.
 
@@ -102,15 +103,15 @@ ends the whole process with that code.
 
 Choosing a backend is the first real decision, so make it deliberately.
 
-**`--pc=nat`** is the point of the project. The compiler emits x86-64 instructions per operation and then writes the DOS header, PE headers, `.text`/`.data`/`.idata`/`.reloc` sections by hand. Images carry `NX_COMPAT`, `DYNAMIC_BASE` and `HIGH_ENTROPY_VA`; the relocation section has no real fixups because every code reference is RIP-relative, so the loader can rebase the image anywhere. Output is about 25 KB, most of which is the runtime support the compiler includes in every binary. Imports: 20 functions from `msvcrt.dll`, 14 from `kernel32.dll` — both part of Windows, neither shipped with your program. gcc is not involved in producing the binary; it only builds the compiler itself.
+**`--pc=nat`** is the point of the project. The compiler emits x86-64 instructions per operation. On Windows it then writes the DOS header, PE headers, `.text`/`.data`/`.idata`/`.reloc` sections and the import table by hand; on Linux it writes the ELF64 header, program headers, `.dynstr`/`.dynsym`/`.rela.dyn`/`.dynamic`, the GOT and the `R_X86_64_GLOB_DAT` relocations by hand. The Linux product is a non-PIE `ET_EXEC` at `0x400000`, about 36–40 KB, with only libc/libm as dependencies. Images carry `NX_COMPAT`, `DYNAMIC_BASE` and `HIGH_ENTROPY_VA`; the relocation section has no real fixups because every code reference is RIP-relative, so the loader can rebase the image anywhere. Output is about 25 KB, most of which is the runtime support the compiler includes in every binary. Imports: 20 functions from `msvcrt.dll`, 14 from `kernel32.dll` — both part of Windows, neither shipped with your program. gcc is not involved in producing the binary; it only builds the compiler itself.
 
 **`--pc=sgi`** writes a self-contained bytecode image — entry point plus every imported module bundled in — which the VM executes. It is compact and portable in principle, and plain `siu` runs the source through this path internally every time. The container is binary throughout: both sections are LZ-packed and byte-whitened (flags bits 0 and 1 in the header say which), so paths, module names and constants are not readable text, and a 773-byte text-heavy image shrinks to about 540 bytes. `siu -dump image.sgi` reverses exactly that (CRC check, LZ unpack, de-whiten) and prints the header plus a prototype/constant/instruction listing and the payload JSON; it decodes the container, it does not reconstruct source.
 
 **`--pc=exe`** wraps the program together with an embedded runtime. It exists as an escape hatch for code the native backend has not learned yet. Do not treat a 350 KB artifact as the normal output: if you get one because you asked for it, fine; if you get one when you asked for native, something is wrong.
 
-**`--pc=elf`** is the Linux counterpart of `--pc=exe`. It starts from the `siu-rt` runtime ELF, appends a `SIUD` payload (bytecode + source package) and a `SIUE` footer, then runs the embedded VM by reading `/proc/self/exe`. It is a self-contained artifact, not a native machine-code backend: the VM and bytecode are inside, so it is about 370 KB and the interpreted execution model is unchanged.
+**`--pc=elf`** on Linux now means the native machine-code backend, the same generator as `--pc=nat`: direct x86-64 code, hand-written ELF64 structures, no VM and no bytecode. **`--pc=elfvm`** keeps the earlier packaging: it starts from the `siu-rt` runtime ELF, appends a `SIUD` payload plus `SIUE` footer, and runs the embedded VM from `/proc/self/exe` (about 370 KB).
 
-Practical rule: build native, and fall back to plain `siu` for the parts native cannot do yet. On Linux, use `--pc=elf` when you need one file that runs without the compiler.
+Practical rule: build native, and fall back to plain `siu` (or `--pc=elfvm` on Linux) for the parts native cannot do yet. A native Linux ELF runs without the compiler beside it.
 
 ## What the native backend supports
 
@@ -118,7 +119,9 @@ The native backend wires the globals and most of the standard library. As of the
 
 | State | Coverage |
 | --- | --- |
-| Supported | the 12 globals; `io`, `time`, `rand`, `env`, `hash`, `re`, `path`, `json`, all of `str`, `fmt` except `format`, all of `math`, `os.run`, `os.exit`, `os.arch`, `os.pid`, `os.platform`; `fs.read_text`, `fs.write_text`, `fs.list_dir`, `fs.exists`, `fs.is_file`, `fs.is_dir`, `fs.mkdir`, `fs.remove`, `fs.rename`, `fs.size`; `list.all`, `list.any`, `list.each` |
+| Supported (Windows) | the 12 globals; `io`, `time`, `rand`, `env`, `hash`, `re`, `path`, `json`, all of `str`, `fmt` except `format`, all of `math`, `os.run`, `os.exit`, `os.arch`, `os.pid`, `os.platform`; `fs.read_text`, `fs.write_text`, `fs.list_dir`, `fs.exists`, `fs.is_file`, `fs.is_dir`, `fs.mkdir`, `fs.remove`, `fs.rename`, `fs.size`; `list.all`, `list.any`, `list.each` |
+| Supported (Linux) | the same core plus `time.*`, all of `fs` listed above, `os.arch`, `os.platform`, `os.pid` |
+| Not supported (Linux) | `os.run`, `env.args`, `rand.*`, `net`, `audio`, `input`, `game` |
 | Not supported | whole modules: `test`, `diag`, `net` |
 | Not supported | `fs`: `append_text`, `write_bytes`, `disk_free`, `disk_total` |
 | Not supported | `list`: `sort_by` |

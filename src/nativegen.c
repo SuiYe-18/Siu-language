@@ -27,6 +27,9 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <math.h>
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 #include "ast.h"
 #include "bytecode.h"
@@ -38,6 +41,23 @@
 #include "lexer.h"
 #include "nre_blob.h"
 #include "nsl_blob.h"
+
+/* POSIX-only imports.  These are called with SysV argument registers directly
+ * (the generated C_ELF helper code sets rdi/rsi/rdx/rcx/r8), so no Windows
+ * register thunk is involved.  Only symbols are needed here. */
+enum {
+    ELFX_STAT = 0, ELFX_MKDIR, ELFX_RENAME, ELFX_ACCESS,
+    ELFX_OPENDIR, ELFX_READDIR, ELFX_CLOSEDIR, ELFX_REALPATH,
+    ELFX_CLOCK_GETTIME, ELFX_NANOSLEEP, ELFX_GMTIME_R, ELFX_STRFTIME,
+    ELFX_GETPID, ELFX_SYSTEM, ELFX_POPEN, ELFX_PCLOSE,
+    ELFX_COUNT
+};
+static const char *elf_extra_syms[ELFX_COUNT] = {
+    "stat", "mkdir", "rename", "access",
+    "opendir", "readdir", "closedir", "realpath",
+    "clock_gettime", "nanosleep", "gmtime_r", "strftime",
+    "getpid", "system", "popen", "pclose"
+};
 
 #define IMAGE_BASE   0x400000ULL
 #define TEXT_RVA     0x1000u
@@ -156,7 +176,9 @@ typedef struct { unsigned char *p; size_t len, cap; } Buf;
 static const char g_emsg_type[] = "error[SIU-E0501]: operand type mismatch\n";
 static const char g_emsg_div0[] = "error[SIU-E0502]: division by zero\n";
 static const char g_emsg_b64[] = "error[SIU-E0515]: invalid base64 input\n";
+#ifdef _WIN32
 static const char g_emsg_iso_neg[] = "error[SIU-E0515]: the millisecond argument of time.iso cannot be negative, got %lld\n";
+#endif
 static const char g_emsg_abs[] = "error[SIU-E0604]: path '%s' is unusable: error code %lu\n";
 static const char g_emsg_rand_int[] = "error[SIU-E0515]: rand.int requires lo < hi, got lo=%lld, hi=%lld\n";
 static const char g_emsg_rand_choice[] = "error[SIU-E0515]: rand.choice cannot be applied to an empty list\n";
@@ -207,6 +229,7 @@ typedef struct {
      * a closure upvalue on the main frame; behaviour is identical. */
     int in_main;
     int re_used;               /* set to 1 when the program references re.*: only then is the engine block appended to .text */
+    int elf_unsupported;       /* Linux native: bitmask of features that still need Windows-only helpers */
     int console_used;          /* set to 1 when the program references audio/game/input: only then are those helpers emitted */
     int misc_used;             /* set to 1 when the program references the os.* extras */
     int math_mask;             /* one bit per math function that needs a helper */
@@ -217,6 +240,8 @@ typedef struct {
     int nsl_base;              /* start offset of the nsl block inside .text */
     int vbump_off, vend_off;   /* .data: bump / end pointers of the slab allocator (8B each) */
     int vfree_off;             /* .data: head of the free list of returned 32B V slots (8B, 0 = empty) */
+    int argc_off, argv_off;    /* Linux: argc/argv captured by emit_entry (8B each) */
+    int elf_extra_got_off;     /* Linux: .data offset of the first extra libc GOT slot */
     const char **gnames; int *goffs; int nglb, cglb;
 } G;
 
@@ -248,6 +273,15 @@ static void call_iat(G *g,int slot){
     int dp=(int)g->text.len; b32(&g->text,0);
     fixpush(g,1,slot,dp);
 }
+#ifndef _WIN32
+/* Direct call through a libc GOT slot for the POSIX-only helper imports.
+ * Generated code sets the SysV argument registers itself; no Windows thunk. */
+static void call_elfx(G *g,int sym){
+    b8(&g->text,0xFF);b8(&g->text,0x15);
+    int dp=(int)g->text.len; b32(&g->text,0);
+    fixpush(g,8,sym,dp);
+}
+#endif
 static void rip_ref32(G *g,int kind,int target){ int dp=(int)g->text.len; b32(&g->text,0); fixpush(g,kind,target,dp); }
 static void lea_rcx_data(G *g,int dr){ b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x0D); rip_ref32(g,2,dr); }
 static void lea_r8_data(G *g,int dr){ b8(&g->text,0x4C);b8(&g->text,0x8D);b8(&g->text,0x05); rip_ref32(g,2,dr); }
@@ -509,8 +543,15 @@ static void dump_push(G *g){
     b8(&g->text,0x41);b8(&g->text,0x55);
     b8(&g->text,0x41);b8(&g->text,0x56);
     b8(&g->text,0x41);b8(&g->text,0x57);
+#ifndef _WIN32
+    /* 5 pushes leave rsp%16==8; keep SysV calls aligned. */
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x08);
+#endif
 }
 static void dump_pop(G *g){
+#ifndef _WIN32
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC4);b8(&g->text,0x08);
+#endif
     b8(&g->text,0x41);b8(&g->text,0x5F);
     b8(&g->text,0x41);b8(&g->text,0x5E);
     b8(&g->text,0x41);b8(&g->text,0x5D);
@@ -543,6 +584,13 @@ static int add_double(G *g,double d){    int idx=g->ndbl;
 
 static void c_expr(G *g,Node *e);
 static void c_stmt(G *g,Node *s);
+#ifndef _WIN32
+static void emit_posix_fs_pred(G *g,Node *e,int form);
+static void emit_posix_fs_size(G *g,Node *e);
+static void emit_posix_fs_mkdir(G *g,Node *e);
+static void emit_posix_fs_remove(G *g,Node *e);
+static void emit_posix_fs_rename(G *g,Node *e);
+#endif
 static void cond_test(G *g,int vrel);
 static void c_mod_call(G *g,Node *e);
 static void emit_nsl_call(G *g,Node *e,int off,int n);
@@ -848,7 +896,13 @@ static void c_expr(G *g,Node *e){
             if(csl>=0) load_local(g,csl);        /* rax=closure V* */
             else { lea_rax_data(g,g->goffs[cgl]); b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x00); }
             b8(&g->text,0x50);                   /* push closure */
-            for(int i=n-1;i>=0;i--){ c_expr(g,e->items[i]); b8(&g->text,0x50); }
+            for(int i=n-1;i>=0;i--){
+                int pad=(n-1-i)&1;
+                if(pad){ b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x08); }
+                c_expr(g,e->items[i]);
+                if(pad){ b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC4);b8(&g->text,0x08); }
+                b8(&g->text,0x50);
+            }
             /* pop args into rdx/r8/r9 (rcx reserved for env) */
             if(n>0){ b8(&g->text,0x5A); }           /* pop rdx = arg0 */
             if(n>1){ b8(&g->text,0x41); b8(&g->text,0x59); } /* pop r9 = arg1 */
@@ -867,7 +921,13 @@ static void c_expr(G *g,Node *e){
         if(fi<0){ derr(g,e,"call to undefined fn or out-of-M2 stdlib fn"); return; }
         int n=e->nitems;
         if(n>4){ derr(g,e,"native(M2): max 4 args"); return; }
-        for(int i=n-1;i>=0;i--){ c_expr(g,e->items[i]); b8(&g->text,0x50); }
+        for(int i=n-1;i>=0;i--){
+            int pad=(n-1-i)&1;
+            if(pad){ b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x08); }
+            c_expr(g,e->items[i]);
+            if(pad){ b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC4);b8(&g->text,0x08); }
+            b8(&g->text,0x50);
+        }
         /* arg registers must match spill_param's map: arg0->rcx, arg1->rdx,
          * arg2->r10, arg3->r11 (spill_param uses REX.R for which>=2). */
         if(n>0) b8(&g->text,0x59);
@@ -1247,18 +1307,28 @@ static void c_mod_call(G *g,Node *e){
         }
         else goto bad;
     } else if(!strcmp(mmod,"time")){
+#ifndef _WIN32
+        if(!strcmp(fn,"now_ms")){ if(n!=0) goto bad; rt=RT_TIME_NOW_MS; }
+        else if(!strcmp(fn,"now_us")){ if(n!=0) goto bad; rt=RT_TIME_NOW_US; }
+        else if(!strcmp(fn,"monotonic")){ if(n!=0) goto bad; rt=RT_TIME_MONOTONIC; }
+        else if(!strcmp(fn,"iso")){ if(n>1) goto bad; if(n==0){ b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,0); } else { L1(); } rt=RT_TIME_ISO; }
+        else if(!strcmp(fn,"sleep_ms")){ if(n!=1) goto bad; L1(); rt=RT_TIME_SLEEP_MS; }
+        else goto bad;
+#else
+        g->elf_unsupported |= 1; /* FILETIME / QPC / Sleep helpers are Windows-only */
         if(!strcmp(fn,"now_ms")){ if(n!=0) goto bad; rt=RT_TIME_NOW_MS; }
         else if(!strcmp(fn,"now_us")){ if(n!=0) goto bad; rt=RT_TIME_NOW_US; }
         else if(!strcmp(fn,"monotonic")){ if(n!=0) goto bad; rt=RT_TIME_MONOTONIC; }
         else if(!strcmp(fn,"iso")){
             if(n>1) goto bad;
-            if(n==1){ L1(); } else { b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,0); /* rcx=nil tag set in stub */ }
+            if(n==1){ L1(); } else { b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,0); }
             rt=RT_TIME_ISO;
         }
         else if(!strcmp(fn,"sleep_ms")){ if(n!=1) goto bad; L1(); rt=RT_TIME_SLEEP_MS; }
         else goto bad;
+#endif
     } else if(!strcmp(mmod,"os")){
-        if(!strcmp(fn,"run")){ if(n!=1) goto bad; L1(); rt=RT_OS_RUN; }
+        if(!strcmp(fn,"run")){ if(n!=1) goto bad; L1(); rt=RT_OS_RUN; g->elf_unsupported |= 2; }
         else if(!strcmp(fn,"arch")){ if(n!=0) goto bad; rt=RT_OS_ARCH; g->misc_used=1; }
         else if(!strcmp(fn,"platform")){ if(n!=0) goto bad; rt=RT_OS_PLATFORM; g->misc_used=1; }
         else if(!strcmp(fn,"pid")){ if(n!=0) goto bad; rt=RT_OS_PID; g->misc_used=1; }
@@ -1326,12 +1396,31 @@ static void c_mod_call(G *g,Node *e){
         else if(!strcmp(fn,"from_entries")){ if(n!=1) goto bad; L1(); rt=RT_MAP_FROM_ENTRIES; }
         else if(!strcmp(fn,"set")){ if(n!=3) goto bad;
             c_expr(g,e->items[0]); b8(&g->text,0x50);
+            b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x08); /* sub rsp,8: keep 16-byte alignment before key eval */
             c_expr(g,e->items[1]); b8(&g->text,0x50);
+            b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x08); /* sub rsp,8: keep alignment before value eval */
             c_expr(g,e->items[2]); b8(&g->text,0x49);b8(&g->text,0x89);b8(&g->text,0xC0); /* mov r8,rax */
-            b8(&g->text,0x5A); b8(&g->text,0x59); /* pop rdx=key, pop rcx=map */
+            b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC4);b8(&g->text,0x08); /* add rsp,8 */
+            b8(&g->text,0x5A); /* pop rdx=key */
+            b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC4);b8(&g->text,0x08); /* add rsp,8 */
+            b8(&g->text,0x59); /* pop rcx=map */
             rt=RT_MAP_SET; }
         else goto bad;
     } else if(!strcmp(mmod,"fs")){
+#ifndef _WIN32
+        if(!strcmp(fn,"write_text")){ if(n!=2) goto bad; L2(); rt=RT_FS_WRITE; }
+        else if(!strcmp(fn,"read_text")){ if(n!=1) goto bad; L1(); rt=RT_FS_READ; }
+        else if(!strcmp(fn,"list_dir")){ if(n!=1) goto bad; L1(); rt=RT_FS_LIST_DIR; }
+        else if(!strcmp(fn,"exists")){ if(n!=1) goto bad; emit_posix_fs_pred(g,e,0); return; }
+        else if(!strcmp(fn,"is_file")){ if(n!=1) goto bad; emit_posix_fs_pred(g,e,1); return; }
+        else if(!strcmp(fn,"is_dir")){ if(n!=1) goto bad; emit_posix_fs_pred(g,e,2); return; }
+        else if(!strcmp(fn,"mkdir")){ if(n!=1) goto bad; emit_posix_fs_mkdir(g,e); return; }
+        else if(!strcmp(fn,"remove")){ if(n!=1) goto bad; emit_posix_fs_remove(g,e); return; }
+        else if(!strcmp(fn,"rename")){ if(n!=2) goto bad; emit_posix_fs_rename(g,e); return; }
+        else if(!strcmp(fn,"size")){ if(n!=1) goto bad; emit_posix_fs_size(g,e); return; }
+        else goto bad;
+#else
+        g->elf_unsupported |= 4; /* directory/file metadata uses Win32 Find and Create helpers */
         if(!strcmp(fn,"write_text")){ if(n!=2) goto bad; L2(); rt=RT_FS_WRITE; }
         else if(!strcmp(fn,"read_text")){ if(n!=1) goto bad; L1(); rt=RT_FS_READ; }
         else if(!strcmp(fn,"list_dir")){ if(n!=1) goto bad; L1(); rt=RT_FS_LIST_DIR; }
@@ -1343,6 +1432,7 @@ static void c_mod_call(G *g,Node *e){
         else if(!strcmp(fn,"rename")){ if(n!=2) goto bad; emit_nsl_call(g,e,NSL_OFF_FSRENAME,2); return; }
         else if(!strcmp(fn,"size")){ if(n!=1) goto bad; emit_nsl_call(g,e,NSL_OFF_FSSIZE,1); return; }
         else goto bad;
+#endif
     } else if(!strcmp(mmod,"io")){
         /* io.write(...values) / io.writeln(...values): same shape as the global print/println.
          * Each argument goes through RT_PRINT(printf("%s")), arguments are separated by one space, and writeln adds a trailing newline.
@@ -1376,7 +1466,7 @@ static void c_mod_call(G *g,Node *e){
         else goto bad;
     } else if(!strcmp(mmod,"env")){
         if(!strcmp(fn,"get")){ if(n!=1) goto bad; L1(); rt=RT_ENV_GET; }
-        else if(!strcmp(fn,"args")){ if(n!=0) goto bad; rt=RT_ENV_ARGS; }
+        else if(!strcmp(fn,"args")){ if(n!=0) goto bad; rt=RT_ENV_ARGS; g->elf_unsupported |= 8; }
         else if(!strcmp(fn,"has")){ if(n!=1) goto bad; L1(); rt=RT_ENV_HAS; }
         else if(!strcmp(fn,"cwd")){ if(n!=0) goto bad; rt=RT_ENV_CWD; }
         /* env.args: RT emitter not implemented; route to bad (E0405) so a call
@@ -1426,7 +1516,9 @@ static void c_mod_call(G *g,Node *e){
             c_expr(g,e->items[0]);
             for(int ji=1; ji<n; ji++){
                 b8(&g->text,0x50);                                   /* push acc */
+                b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x08); /* keep alignment before part eval */
                 c_expr(g,e->items[ji]);
+                b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC4);b8(&g->text,0x08); /* add rsp,8 */
                 b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC2); /* rdx=part */
                 b8(&g->text,0x59);                                   /* pop rcx=acc */
                 call_rt(g,RT_PATH_JOIN);
@@ -1437,6 +1529,7 @@ static void c_mod_call(G *g,Node *e){
         else if(!strcmp(fn,"absolute")){ if(n!=1) goto bad; L1(); rt=RT_PATH_ABSOLUTE; }
         else goto bad;
     } else if(!strcmp(mmod,"rand")){
+        g->elf_unsupported |= 64; /* splitmix seed uses GetSystemTimeAsFileTime */
         if(!strcmp(fn,"seed")){ if(n!=1) goto bad; L1(); rt=RT_RAND_SEED; }
         else if(!strcmp(fn,"int")){ if(n!=2) goto bad; L2(); rt=RT_RAND_INT; }
         else if(!strcmp(fn,"float")){ if(n!=0) goto bad; rt=RT_RAND_FLOAT; }
@@ -1526,7 +1619,13 @@ static void c_mod_call(G *g,Node *e){
         if(fi<0) goto bad;
         int na=e->nitems;
         if(na>4) goto bad;
-        for(int i=na-1;i>=0;i--){ c_expr(g,e->items[i]); b8(&g->text,0x50); }
+        for(int i=na-1;i>=0;i--){
+            int pad=(na-1-i)&1;
+            if(pad){ b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x08); }
+            c_expr(g,e->items[i]);
+            if(pad){ b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC4);b8(&g->text,0x08); }
+            b8(&g->text,0x50);
+        }
         if(na>0) b8(&g->text,0x59);
         if(na>1) b8(&g->text,0x5A);
         if(na>2){ b8(&g->text,0x41);b8(&g->text,0x58); }
@@ -3073,12 +3172,13 @@ static void emit_s_trim(G *g){
     /* newlen = rcx - rdi */
     b8(&g->text,0x48);b8(&g->text,0x29);b8(&g->text,0xF9);                   /* rcx -= rdi  (rcx=newlen) */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x4D);b8(&g->text,0xE8); /* [rbp-24]=newlen */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x7D);b8(&g->text,0xE0); /* [rbp-32]=src start (rdi is caller-saved) */
     /* malloc(newlen+1) */
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC1);b8(&g->text,0x01); /* rcx=newlen+1 */
     call_iat(g,IAT_MALLOC);
-    /* memcpy(dst=rax, src=rdi, n=newlen) */
+    /* memcpy(dst=rax, src=[rbp-32], n=newlen) */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC1);                   /* rcx=dst */
-    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xFA);                   /* rdx=rdi src */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x55);b8(&g->text,0xE0); /* rdx=src start */
     b8(&g->text,0x4C);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xE8); /* r8=newlen */
     call_iat(g,IAT_MEMCPY);
     /* RT_STR_NEW(rcx=buf, rdx=newlen) */
@@ -3468,6 +3568,11 @@ static void emit_map_merge(G *g){
 /* entry stub */
 static void emit_entry(G *g){
     b8(&g->text,0x55);
+#ifndef _WIN32
+    /* Linux enters with rsp%16==0, while the Windows loader enters with 8.
+     * Reserve one slot so every generated call site sees the SysV alignment. */
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x08);
+#endif
     b8(&g->text,0xB9);b8(&g->text,0x01);b8(&g->text,0x00);b8(&g->text,0x00);b8(&g->text,0x00);
     b8(&g->text,0xBA);b8(&g->text,0x00);b8(&g->text,0x80);b8(&g->text,0x00);b8(&g->text,0x00);
     b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x20);
@@ -3489,6 +3594,9 @@ static void emit_entry(G *g){
     fixpush(g,4,0,dp);
     b8(&g->text,0xB9);b8(&g->text,0x00);b8(&g->text,0x00);b8(&g->text,0x00);b8(&g->text,0x00); /* mov ecx,0 */
     call_iat(g,IAT_EXIT);
+#ifndef _WIN32
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC4);b8(&g->text,0x08);
+#endif
     b8(&g->text,0x5D);
     b8(&g->text,0xC3);
 }
@@ -3965,7 +4073,7 @@ static void emit_map_from_entries(G *g){
     int dr_key=add_string(g,"key",3);
     int dr_val=add_string(g,"value",5);
     prologue(g);
-    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xF8); /* [rbp-8]=listV */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x4D);b8(&g->text,0xF8); /* [rbp-8]=listV (rcx) */
     call_rt(g,RT_MAP_NEW);                                                     /* rax=outmap */
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xF0); /* [rbp-16]=outmap */
     b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0x45);b8(&g->text,0xE8); b32(&g->text,0); /* i=0 */
@@ -4011,6 +4119,7 @@ static void emit_map_from_entries(G *g){
 
 /* Shared: GetSystemTimeAsFileTime -> epoch 100ns; subtract EPOCH; divide by
  * divisor; return INT V*. divisor=10 -> microseconds, 10000 -> milliseconds. */
+#ifdef _WIN32
 static void emit_epoch_time(G *g,uint32_t divisor,int rt){
     g->rt_off[rt]=(int)g->text.len;
     prologue(g);
@@ -4026,9 +4135,49 @@ static void emit_epoch_time(G *g,uint32_t divisor,int rt){
     call_rt(g,RT_INT);
     epilogue(g);
 }
+#endif /* _WIN32 emit_epoch_time */
 
-/* RT_TIME_NOW_MS() -> INT V*. epoch milliseconds (FILETIME/EPOCH/10000). */
-static void emit_time_now_ms(G *g){ emit_epoch_time(g,10000,RT_TIME_NOW_MS); }
+/* POSIX clock_gettime helper: clockid in edi, struct timespec at [rbp-0x20]. */
+#ifndef _WIN32
+static void posix_clock_ms(G *g,int clockid,int rt){
+    g->rt_off[rt]=(int)g->text.len;
+    prologue(g);
+    b8(&g->text,0xBF); b32(&g->text,(uint32_t)clockid);       /* mov edi,clockid */
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x75);b8(&g->text,0xE0); /* lea rsi,[rbp-0x20] */
+    call_elfx(g,ELFX_CLOCK_GETTIME);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xE0); /* rax=sec */
+    b8(&g->text,0x48);b8(&g->text,0x69);b8(&g->text,0xC0); b32(&g->text,1000); /* imul rax,rax,1000 */
+    store_r64(g,5,0xF8,0);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xE8); /* rax=nsec */
+    b8(&g->text,0x31);b8(&g->text,0xD2);                                       /* xor edx,edx */
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,1000000);
+    b8(&g->text,0x48);b8(&g->text,0xF7);b8(&g->text,0xF1);                     /* div rcx */
+    b8(&g->text,0x48);b8(&g->text,0x03);b8(&g->text,0x45);b8(&g->text,0xF8);  /* add rax,[rbp-8] */
+    mov_r64(g,1,0);
+    call_rt(g,RT_INT);
+    epilogue(g);
+}
+static void emit_time_now_ms(G *g){ posix_clock_ms(g,0,RT_TIME_NOW_MS); }
+static void emit_time_now_us(G *g){
+    g->rt_off[RT_TIME_NOW_US]=(int)g->text.len;
+    prologue(g);
+    b8(&g->text,0xBF); b32(&g->text,0);
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x75);b8(&g->text,0xE0);
+    call_elfx(g,ELFX_CLOCK_GETTIME);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xE0);
+    b8(&g->text,0x48);b8(&g->text,0x69);b8(&g->text,0xC0); b32(&g->text,1000000);
+    store_r64(g,5,0xF8,0);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xE8);
+    b8(&g->text,0x31);b8(&g->text,0xD2);
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,1000);
+    b8(&g->text,0x48);b8(&g->text,0xF7);b8(&g->text,0xF1);
+    b8(&g->text,0x48);b8(&g->text,0x03);b8(&g->text,0x45);b8(&g->text,0xF8);
+    mov_r64(g,1,0);
+    call_rt(g,RT_INT);
+    epilogue(g);
+}
+static void emit_time_monotonic(G *g){ posix_clock_ms(g,1,RT_TIME_MONOTONIC); }
+#else
 
 /* RT_TIME_NOW_US() -> INT V*. epoch microseconds (FILETIME/EPOCH/10). */
 static void emit_time_now_us(G *g){ emit_epoch_time(g,10,RT_TIME_NOW_US); }
@@ -4045,6 +4194,80 @@ static void emit_time_monotonic(G *g){
     mov_imm64(g,2,1000);
     b8(&g->text,0x48);b8(&g->text,0xF7);b8(&g->text,0xE2);                   /* mul rdx */
     load_r64(g,8,5,0xE0);                                                    /* r8=freq */
+    b8(&g->text,0x49);b8(&g->text,0xF7);b8(&g->text,0xF0);                   /* div r8 */
+    mov_r64(g,1,0);
+    call_rt(g,RT_INT);
+    epilogue(g);
+}
+#endif /* _WIN32 time clocks */
+
+#ifndef _WIN32
+/* RT_TIME_ISO(rcx=msV*|0) -> STR V*. POSIX: gmtime_r + strftime. */
+static void emit_time_iso(G *g){
+    int d_iso=add_string(g,"%Y-%m-%dT%H:%M:%SZ",20);
+    g->rt_off[RT_TIME_ISO]=(int)g->text.len;
+    prologue(g);
+    b8(&g->text,0x48);b8(&g->text,0x81);b8(&g->text,0xEC); b32(&g->text,0x80); /* sub rsp,0x80 */
+    store_r64(g,1,0xF8,1);                                    /* [rbp-8]=arg V* or 0 */
+    b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC9);    /* test rcx,rcx */
+    int j_now=jcc_rel(g,0x84);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x41);b8(&g->text,0x08); /* rax=ms */
+    store_r64(g,5,0xF8,0);
+    int j_have=emit_jmp_placeholder(g);
+    patch_here(g,j_now);
+    b8(&g->text,0xBF); b32(&g->text,0);                       /* mov edi,CLOCK_REALTIME */
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x75);b8(&g->text,0xE0); /* lea rsi,[rbp-0x20] */
+    call_elfx(g,ELFX_CLOCK_GETTIME);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xE0);
+    b8(&g->text,0x48);b8(&g->text,0x69);b8(&g->text,0xC0); b32(&g->text,1000);
+    store_r64(g,5,0xF8,0);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xE8);
+    b8(&g->text,0x31);b8(&g->text,0xD2);
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,1000000);
+    b8(&g->text,0x48);b8(&g->text,0xF7);b8(&g->text,0xF1);
+    b8(&g->text,0x48);b8(&g->text,0x03);b8(&g->text,0x45);b8(&g->text,0xF8);
+    store_r64(g,5,0xF8,0);
+    patch_here(g,j_have);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x45);b8(&g->text,0xF8); /* rax=ms */
+    b8(&g->text,0x31);b8(&g->text,0xD2);
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,1000);
+    b8(&g->text,0x48);b8(&g->text,0xF7);b8(&g->text,0xF1);                   /* rax=sec */
+    store_r64(g,5,0xF0,0);
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x7D);b8(&g->text,0xF0); /* rdi=&sec */
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x75);b8(&g->text,0x80); /* rsi=&tm (-0x80) */
+    call_elfx(g,ELFX_GMTIME_R);
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x7D);b8(&g->text,0xC0); /* rdi=out (-0x40) */
+    b8(&g->text,0xBE); b32(&g->text,32);                                      /* esi=32 */
+    lea_rdx_data(g,d_iso);
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x4D);b8(&g->text,0x80); /* rcx=&tm (-0x80) */
+    call_elfx(g,ELFX_STRFTIME);
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x4D);b8(&g->text,0xC0); /* rcx=out (-0x40) */
+    call_iat(g,IAT_STRLEN);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC2);
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x4D);b8(&g->text,0xC0);
+    call_rt(g,RT_STR_NEW);
+    b8(&g->text,0x48);b8(&g->text,0x81);b8(&g->text,0xC4); b32(&g->text,0x80);
+    epilogue(g);
+}
+/* RT_TIME_SLEEP_MS(rcx=msV*) -> nil. POSIX nanosleep. */
+static void emit_time_sleep_ms(G *g){
+    g->rt_off[RT_TIME_SLEEP_MS]=(int)g->text.len;
+    prologue(g);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x41);b8(&g->text,0x08); /* rax=ms */
+    b8(&g->text,0x31);b8(&g->text,0xD2);
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,1000);
+    b8(&g->text,0x48);b8(&g->text,0xF7);b8(&g->text,0xF1);                   /* rax=sec rdx=rem */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x45);b8(&g->text,0xF0);
+    b8(&g->text,0x48);b8(&g->text,0xC7);b8(&g->text,0xC1); b32(&g->text,1000000);
+    b8(&g->text,0x48);b8(&g->text,0x0F);b8(&g->text,0xAF);b8(&g->text,0xD1); /* imul rdx,rcx */
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x55);b8(&g->text,0xF8);
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x7D);b8(&g->text,0xF0); /* rdi=&ts */
+    b8(&g->text,0x31);b8(&g->text,0xF6);                                      /* esi=0 */
+    call_elfx(g,ELFX_NANOSLEEP);
+    emit_nil(g);
+    epilogue(g);
+}
+#else
     b8(&g->text,0x49);b8(&g->text,0xF7);b8(&g->text,0xF0);                   /* div r8 */
     mov_r64(g,1,0);
     call_rt(g,RT_INT);
@@ -4151,7 +4374,7 @@ static void emit_time_sleep_ms(G *g){
     epilogue(g);
 }
 
-/* ---- audio / input / game helpers (docs/04 rows 150..163) ---- */
+#endif
 
 /* RT_AUDIO_BEEP(rcx=freqV*, rdx=msV*) -> nil. kernel32 Beep. */
 static void emit_audio_beep(G *g){
@@ -4626,18 +4849,28 @@ static void emit_os_arch(G *g){
     epilogue(g);
 }
 static void emit_os_platform(G *g){
+#ifdef _WIN32
     int dr=add_string(g,"windows",7);
+    int len=7;
+#else
+    int dr=add_string(g,"linux",5);
+    int len=5;
+#endif
     g->rt_off[RT_OS_PLATFORM]=(int)g->text.len;
     prologue(g);
     lea_rcx_data(g,dr);
-    b8(&g->text,0xBA); b32(&g->text,7);
+    b8(&g->text,0xBA); b32(&g->text,len);
     call_rt(g,RT_STR_NEW);
     epilogue(g);
 }
 static void emit_os_pid(G *g){
     g->rt_off[RT_OS_PID]=(int)g->text.len;
     prologue(g);
+#ifndef _WIN32
+    call_elfx(g,ELFX_GETPID);
+#else
     call_iat(g,IAT_CURPID);
+#endif
     b8(&g->text,0x89);b8(&g->text,0xC1);                      /* ecx = pid */
     call_rt(g,RT_INT);
     epilogue(g);
@@ -5920,7 +6153,7 @@ static void emit_b64_dec(G *g){
     g->rt_off[RT_B64_DEC]=(int)g->text.len;
     b8(&g->text,0x55);
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xE5);
-    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x80);
+    b8(&g->text,0x48);b8(&g->text,0x81);b8(&g->text,0xEC); b32(&g->text,0x80);
     load_r64(g,6,1,0x08);                       /* rsi=data */
     store_r64(g,5,0xE8,6);
     load_r64(g,8,1,0x10);                       /* r8=len */
@@ -7270,7 +7503,143 @@ static void emit_fs_read(G *g){
     epilogue(g);
 }
 
-/* RT_FS_LIST_DIR(rcx=path STR V*) -> list<str>. Runs `cmd /c dir /b <path>` via
+/* POSIX fs.metadata helpers: stat(2) buffer at [rsp], 0x100 bytes.
+ * Linux x86-64 struct stat: st_mode at +24, st_size at +48. */
+#ifndef _WIN32
+static void emit_posix_fs_pred(G *g,Node *e,int form){
+    c_expr(g,e->items[0]);
+    b8(&g->text,0x48);b8(&g->text,0x81);b8(&g->text,0xEC); b32(&g->text,0x100); /* sub rsp,0x100 */
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x78);b8(&g->text,0x08); /* rdi=[rax+8] path */
+    mov_r64(g,6,4);                                                         /* rsi=rsp */
+    call_elfx(g,ELFX_STAT);
+    b8(&g->text,0x85);b8(&g->text,0xC0);
+    int j_fail=jcc_rel(g,0x85);
+    if(form==0){                                                            /* exists */
+        b8(&g->text,0x0F);b8(&g->text,0x94);b8(&g->text,0xC1);              /* sete cl */
+        int j_done=emit_jmp_placeholder(g);
+        patch_here(g,j_fail);
+        b8(&g->text,0x31);b8(&g->text,0xC9);                                /* xor ecx,ecx */
+        patch_here(g,j_done);
+    } else {
+        b8(&g->text,0x8B);b8(&g->text,0x44);b8(&g->text,0x24);b8(&g->text,0x18); /* eax=st_mode */
+        b8(&g->text,0x25); b32(&g->text,0xF000);                             /* and eax,0170000 */
+        b8(&g->text,0x3D); b32(&g->text,(form==1?0x8000u:0x4000u));           /* cmp eax,S_IFREG/S_IFDIR */
+        b8(&g->text,0x0F);b8(&g->text,0x94);b8(&g->text,0xC1);                /* sete cl */
+        int j_done=emit_jmp_placeholder(g);
+        patch_here(g,j_fail);
+        b8(&g->text,0x31);b8(&g->text,0xC9);
+        patch_here(g,j_done);
+    }
+    b8(&g->text,0x48);b8(&g->text,0x81);b8(&g->text,0xC4); b32(&g->text,0x100); /* add rsp,0x100 */
+    b8(&g->text,0x48);b8(&g->text,0x0F);b8(&g->text,0xB6);b8(&g->text,0xC9); /* movzx rcx,cl */
+    call_rt(g,RT_BOOL);
+}
+static void emit_posix_fs_size(G *g,Node *e){
+    c_expr(g,e->items[0]);
+    b8(&g->text,0x48);b8(&g->text,0x81);b8(&g->text,0xEC); b32(&g->text,0x100);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x78);b8(&g->text,0x08);
+    mov_r64(g,6,4);
+    call_elfx(g,ELFX_STAT);
+    b8(&g->text,0x85);b8(&g->text,0xC0);
+    int j_fail=jcc_rel(g,0x85);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x44);b8(&g->text,0x24);b8(&g->text,0x30); /* rax=st_size */
+    int j_done=emit_jmp_placeholder(g);
+    patch_here(g,j_fail);
+    b8(&g->text,0x31);b8(&g->text,0xC0);                                      /* xor eax,eax */
+    patch_here(g,j_done);
+    b8(&g->text,0x48);b8(&g->text,0x81);b8(&g->text,0xC4); b32(&g->text,0x100);
+    mov_r64(g,1,0);
+    call_rt(g,RT_INT);
+}
+static void emit_posix_fs_mkdir(G *g,Node *e){
+    c_expr(g,e->items[0]);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x78);b8(&g->text,0x08);
+    b8(&g->text,0xBE); b32(&g->text,0777);
+    call_elfx(g,ELFX_MKDIR);
+    emit_nil(g);
+}
+static void emit_posix_fs_remove(G *g,Node *e){
+    c_expr(g,e->items[0]);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x48);b8(&g->text,0x08);
+    call_iat(g,IAT_REMOVE);
+    emit_nil(g);
+}
+static void emit_posix_fs_rename(G *g,Node *e){
+    c_expr(g,e->items[0]);
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x10);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0x04);b8(&g->text,0x24);
+    c_expr(g,e->items[1]);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x70);b8(&g->text,0x08);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x3C);b8(&g->text,0x24);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x7F);b8(&g->text,0x08);
+    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC4);b8(&g->text,0x10);
+    call_elfx(g,ELFX_RENAME);
+    emit_nil(g);
+}
+#endif
+
+/* RT_FS_LIST_DIR(rcx=path STR V*) -> list<str>. POSIX: opendir/readdir/closedir.
+ * Names come from struct dirent.d_name (offset 19 on Linux x86-64). */
+#ifndef _WIN32
+static void emit_fs_list_dir(G *g){
+    g->rt_off[RT_FS_LIST_DIR]=(int)g->text.len;
+    int dr_dot=add_string(g,".",1);
+    int dr_dotdot=add_string(g,"..",2);
+    prologue(g);
+    store_r64(g,5,0xF8,1);                                   /* [rbp-8]=path V */
+    load_r64(g,0,5,0xF8);
+    b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x78);b8(&g->text,0x08); /* rdi=[rax+8] C path */
+    call_elfx(g,ELFX_OPENDIR);
+    store_r64(g,5,0xF0,0);                                   /* [rbp-16]=DIR* */
+    b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0);
+    int j_empty=jcc_rel(g,0x84);
+    call_rt(g,RT_LIST_NEW);
+    store_r64(g,5,0xE8,0);                                   /* [rbp-24]=list */
+    int lp=(int)g->text.len;
+    load_r64(g,7,5,0xF0);
+    call_elfx(g,ELFX_READDIR);
+    b8(&g->text,0x48);b8(&g->text,0x85);b8(&g->text,0xC0);
+    int j_done=jcc_rel(g,0x84);
+    store_r64(g,5,0xE0,0);                                   /* [rbp-32]=dirent* */
+    /* skip "." and ".." */
+    load_r64(g,1,5,0xE0);
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x49);b8(&g->text,0x13); /* rcx=name */
+    lea_rdx_data(g,dr_dot);
+    call_iat(g,IAT_STRCMP);
+    b8(&g->text,0x85);b8(&g->text,0xC0);
+    int j_skip1=jcc_rel(g,0x84);
+    load_r64(g,1,5,0xE0);
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x49);b8(&g->text,0x13);
+    lea_rdx_data(g,dr_dotdot);
+    call_iat(g,IAT_STRCMP);
+    b8(&g->text,0x85);b8(&g->text,0xC0);
+    int j_skip2=jcc_rel(g,0x84);
+    /* len=strlen(name); STR_NEW(name,len); LIST_PUSH(list,str) */
+    load_r64(g,1,5,0xE0);
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x49);b8(&g->text,0x13);
+    call_iat(g,IAT_STRLEN);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC2);   /* rdx=len */
+    load_r64(g,1,5,0xE0);
+    b8(&g->text,0x48);b8(&g->text,0x8D);b8(&g->text,0x49);b8(&g->text,0x13);
+    call_rt(g,RT_STR_NEW);
+    b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xC2);   /* rdx=str */
+    load_r64(g,1,5,0xE8);
+    call_rt(g,RT_LIST_PUSH);
+    int j_next=emit_jmp_placeholder(g);
+    patch_here(g,j_skip1); patch_here(g,j_skip2);
+    patch_dp(g,j_next,lp);
+    emit_jmp_to(g,lp);
+    patch_here(g,j_done);
+    load_r64(g,7,5,0xF0);
+    call_elfx(g,ELFX_CLOSEDIR);
+    load_r64(g,0,5,0xE8);
+    epilogue(g);
+    patch_here(g,j_empty);
+    call_rt(g,RT_LIST_NEW);
+    epilogue(g);
+}
+#else
+
  * _popen, reads the whole listing, then hands it to RT_S_LINES (splits on LF,
  * strips CR, drops empty segments). Order need not match the reference qsort for
  * the v9 counting example; names are ASCII-suffix checked only. */
@@ -7462,6 +7831,7 @@ static void emit_fs_list_dir(G *g){
     call_rt(g,RT_S_LINES);
     epilogue(g);
 }
+#endif /* _WIN32 fs.list_dir */
 /* RT_LIST_TO_STR(rcx=list V*) -> STR V*  "[a, b, c]" (elements via RT_TO_STR).
  * Empty list -> "[]". Non-volatile-ish regs treated as scratch (same convention
  * as emit_s_join); msvcrt preserves rbx/r12-r15 and our RT_TO_STR doesn't touch them.
@@ -7470,7 +7840,6 @@ static void emit_list_to_str(G *g){
     g->rt_off[RT_LIST_TO_STR]=(int)g->text.len;
     prologue(g);
     dump_push(g);   /* nested list/map elements re-enter this same helper */
-    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x08); /* keep rsp 16-byte aligned */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x41);b8(&g->text,0x08); /* rax=[rcx+8] items */
     b8(&g->text,0x49);b8(&g->text,0x89);b8(&g->text,0xC6);                   /* r14=items */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x41);b8(&g->text,0x10); /* rax=[rcx+16] count */
@@ -7538,7 +7907,6 @@ static void emit_list_to_str(G *g){
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xD9);                   /* rcx=rbx buf */
     b8(&g->text,0x4C);b8(&g->text,0x89);b8(&g->text,0xFA);                   /* rdx=r15 total */
     call_rt(g,RT_STR_NEW);
-    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC4);b8(&g->text,0x08); /* drop alignment pad */
     dump_pop(g);
     epilogue(g);
 }
@@ -7553,7 +7921,6 @@ static void emit_map_to_str(G *g){
     g->rt_off[RT_MAP_TO_STR]=(int)g->text.len;
     prologue(g);
     dump_push(g);   /* nested list/map values re-enter this same helper */
-    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xEC);b8(&g->text,0x08); /* keep rsp 16-byte aligned */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x41);b8(&g->text,0x08); /* rax=entries */
     b8(&g->text,0x49);b8(&g->text,0x89);b8(&g->text,0xC6);                   /* r14=entries */
     b8(&g->text,0x48);b8(&g->text,0x8B);b8(&g->text,0x41);b8(&g->text,0x10); /* rax=count */
@@ -7650,7 +8017,6 @@ static void emit_map_to_str(G *g){
     b8(&g->text,0x48);b8(&g->text,0x89);b8(&g->text,0xD9);
     b8(&g->text,0x4C);b8(&g->text,0x89);b8(&g->text,0xFA);
     call_rt(g,RT_STR_NEW);
-    b8(&g->text,0x48);b8(&g->text,0x83);b8(&g->text,0xC4);b8(&g->text,0x08); /* drop alignment pad */
     dump_pop(g);
     epilogue(g);
 }
@@ -8294,6 +8660,7 @@ static void resolve_fixup(G *g,uint32_t text_rva,uint32_t data_rva,uint32_t iat[
         case 5: tgt=data_rva+(uint32_t)f->target; break;
         case 6: tgt=text_rva+(uint32_t)(g->re_base+f->target); break;
         case 7: tgt=text_rva+(uint32_t)(g->nsl_base+f->target); break;
+        case 8: tgt=data_rva+(uint32_t)g->elf_extra_got_off+(uint32_t)(f->target*8); break;
         case 2:{
             int dr=f->target;
             if(dr>=DREF_DBL_BASE){ tgt=data_rva+(uint32_t)g->dbl_doff[dr-DREF_DBL_BASE]; }
@@ -8430,6 +8797,350 @@ static void write_map(const char *exe,G *g){
     }
     fclose(f);
 }
+
+#ifndef _WIN32
+/* -------------------------------------------------------------------------
+ * Linux native writer: AST -> x64 machine code -> hand-written ELF64.
+ *
+ * The generated code keeps the Windows x64 calling convention (it was written
+ * for PE), so every IAT slot gets a tiny register-shuffling thunk whose tail
+ * jumps to the real libc/libm symbol through a GOT entry.  The ELF carries a
+ * normal PT_INTERP, DYNAMIC table and R_X86_64_GLOB_DAT relocations; no linker
+ * is invoked and the artifact is a standalone ET_EXEC image.
+ * ------------------------------------------------------------------------- */
+#define ELF_BASE      0x400000u
+#define ELF_TEXT_RVA  0x401000u
+#define ELF_PAGE      0x1000u
+
+enum { ELF_IMP_GPR = 0, ELF_IMP_DBL, ELF_IMP_NONE, ELF_IMP_UNSUPPORTED };
+typedef struct {
+    const char *sym;
+    unsigned char args;   /* Windows integer args to move */
+    unsigned char kind;   /* ELF_IMP_* */
+    unsigned char al;     /* variadic vector-register count for printf/snprintf */
+} ElfImport;
+
+/* IAT slots 0..IAT_MS_N-1.  Kernel32 slots are intentionally absent: features
+ * that still call them are rejected before this writer is reached. */
+static const ElfImport elf_imports[IAT_MS_N] = {
+    {"printf",   2, ELF_IMP_GPR, 0},
+    {NULL,       2, ELF_IMP_NONE, 0},   /* _setmode: no-op on POSIX */
+    {"malloc",   1, ELF_IMP_GPR, 0},
+    {"snprintf", 4, ELF_IMP_GPR, 1},
+    {"strtod",   2, ELF_IMP_GPR, 0},
+    {"strlen",   1, ELF_IMP_GPR, 0},
+    {"memcpy",   3, ELF_IMP_GPR, 0},
+    {"exit",     1, ELF_IMP_GPR, 0},
+    {"write",    3, ELF_IMP_GPR, 0},
+    {"pow",      0, ELF_IMP_DBL, 0},
+    {"sqrt",     0, ELF_IMP_DBL, 0},
+    {"memcmp",   3, ELF_IMP_GPR, 0},
+    {"fread",    4, ELF_IMP_GPR, 0},
+    {"fopen",    2, ELF_IMP_GPR, 0},
+    {"fwrite",   4, ELF_IMP_GPR, 0},
+    {"fclose",   1, ELF_IMP_GPR, 0},
+    {"getenv",   1, ELF_IMP_GPR, 0},
+    {"getcwd",   2, ELF_IMP_GPR, 0},
+    {"read",     3, ELF_IMP_GPR, 0},
+    {"realloc",  2, ELF_IMP_GPR, 0},
+    {"remove",   1, ELF_IMP_GPR, 0},
+    {"free",     1, ELF_IMP_GPR, 0},
+    {NULL,       0, ELF_IMP_UNSUPPORTED, 0}, /* _kbhit */
+    {NULL,       0, ELF_IMP_UNSUPPORTED, 0}, /* _getch */
+    {"exp",      0, ELF_IMP_DBL, 0},
+    {"log",      0, ELF_IMP_DBL, 0},
+    {"log10",    0, ELF_IMP_DBL, 0},
+    {"sin",      0, ELF_IMP_DBL, 0},
+    {"cos",      0, ELF_IMP_DBL, 0},
+    {"tan",      0, ELF_IMP_DBL, 0},
+    {"atan2",    0, ELF_IMP_DBL, 0},
+    {"floor",    0, ELF_IMP_DBL, 0},
+    {"ceil",     0, ELF_IMP_DBL, 0},
+    {"strcmp",   2, ELF_IMP_GPR, 0}
+};
+
+
+static void set16(unsigned char *p, uint16_t v){ p[0]=(unsigned char)(v&255); p[1]=(unsigned char)((v>>8)&255); }
+static void set32(unsigned char *p, uint32_t v){ for(int i=0;i<4;i++) p[i]=(unsigned char)(v>>(8*i)); }
+static void set64(unsigned char *p, uint64_t v){ for(int i=0;i<8;i++) p[i]=(unsigned char)(v>>(8*i)); }
+
+static void elf_emit_gpr_move(G *g, int nargs) {
+    switch (nargs) {
+    case 1:
+        mov_r64(g, 7, 1);                    /* rdi = rcx */
+        break;
+    case 2:
+        mov_r64(g, 6, 2);                    /* rsi = rdx */
+        mov_r64(g, 7, 1);                    /* rdi = rcx */
+        break;
+    case 3:
+        mov_r64(g, 10, 2);                   /* r10 = rdx */
+        mov_r64(g, 2, 8);                    /* rdx = r8 */
+        mov_r64(g, 6, 10);                   /* rsi = r10 */
+        mov_r64(g, 7, 1);                    /* rdi = rcx */
+        break;
+    case 4:
+        mov_r64(g, 11, 1);                   /* r11 = rcx */
+        mov_r64(g, 10, 2);                   /* r10 = rdx */
+        mov_r64(g, 1, 9);                    /* rcx = r9 */
+        mov_r64(g, 2, 8);                    /* rdx = r8 */
+        mov_r64(g, 6, 10);                   /* rsi = r10 */
+        mov_r64(g, 7, 11);                   /* rdi = r11 */
+        break;
+    default:
+        break;
+    }
+}
+
+static int elf_emit_thunk(G *g, const ElfImport *imp, int exit_sym, int have_exit) {
+    if (imp->kind == ELF_IMP_NONE) {
+        /* xor eax,eax; ret */
+        b8(&g->text, 0x31); b8(&g->text, 0xC0); b8(&g->text, 0xC3);
+        return -1;
+    }
+    if (imp->kind == ELF_IMP_UNSUPPORTED) {
+        if (!have_exit) { return -1; }
+        b8(&g->text, 0xBF); b32(&g->text, 70);       /* mov edi,70 */
+        b8(&g->text, 0xFF); b8(&g->text, 0x25);       /* jmp [rip+disp] */
+        int dp = (int)g->text.len; b32(&g->text, 0);
+        return dp;
+    }
+    elf_emit_gpr_move(g, (int)imp->args);
+    if (imp->al) { b8(&g->text, 0xB0); b8(&g->text, imp->al); }
+    b8(&g->text, 0xFF); b8(&g->text, 0x25);
+    int dp = (int)g->text.len; b32(&g->text, 0);
+    (void)exit_sym;
+    return dp;
+}
+
+static bool write_elf(const char *path, G *g) {
+    /* A dead helper can still reference a kernel32 slot; give every such slot
+     * an exit-70 stub.  Features that would actually execute them are rejected
+     * by siu_native_build before this point. */
+    const char *sym_names[64];
+    int nsym = 0;
+    int slot_sym[IAT_N];
+    int slot_thunk_off[IAT_N];
+    int slot_jmp_pos[IAT_N];
+    for (int i = 0; i < IAT_N; i++) { slot_sym[i] = 0; slot_thunk_off[i] = -1; slot_jmp_pos[i] = -1; }
+
+    for (int i = 0; i < IAT_MS_N; i++) {
+        const ElfImport *imp = &elf_imports[i];
+        if (imp->kind != ELF_IMP_GPR && imp->kind != ELF_IMP_DBL) continue;
+        if (!imp->sym) continue;
+        int found = -1;
+        for (int k = 0; k < nsym; k++) if (!strcmp(sym_names[k], imp->sym)) { found = k; break; }
+        if (found < 0) {
+            if (nsym >= 64) return false;
+            sym_names[nsym] = imp->sym;
+            found = nsym++;
+        }
+        slot_sym[i] = found + 1;   /* dynsym index: 0 is the null symbol */
+    }
+    int exit_sym = slot_sym[IAT_EXIT];
+
+    /* POSIX-only libc imports get their own contiguous GOT block. */
+    int iat_nsym = nsym;
+    int extra_sym_index[ELFX_COUNT];
+    for (int i = 0; i < ELFX_COUNT; i++) {
+        int found = -1;
+        for (int k = 0; k < nsym; k++) if (!strcmp(sym_names[k], elf_extra_syms[i])) { found = k; break; }
+        if (found < 0) {
+            if (nsym >= 64) return false;
+            sym_names[nsym] = elf_extra_syms[i];
+            found = nsym++;
+        }
+        extra_sym_index[i] = found;
+    }
+
+    size_t code_len = g->text.len;
+    for (int i = 0; i < IAT_N; i++) {
+        slot_thunk_off[i] = (int)g->text.len;
+        int jp = elf_emit_thunk(g, i < IAT_MS_N ? &elf_imports[i] : &(ElfImport){NULL, 0, ELF_IMP_UNSUPPORTED, 0}, exit_sym, exit_sym > 0);
+        slot_jmp_pos[i] = jp;
+        if (i < IAT_MS_N && (elf_imports[i].kind == ELF_IMP_GPR || elf_imports[i].kind == ELF_IMP_DBL)) {
+            /* already assigned */
+        } else if (jp >= 0) {
+            slot_sym[i] = exit_sym;
+        }
+    }
+    size_t text_len = g->text.len;
+    size_t text_rs = align_up(text_len, ELF_PAGE);
+    if (text_rs < ELF_PAGE) text_rs = ELF_PAGE;
+    uint32_t data_va = ELF_TEXT_RVA + (uint32_t)text_rs;
+    size_t data_off = ELF_PAGE + text_rs;
+
+    while (g->data.len % 8) b8(&g->data, 0);
+    size_t iat_got_off = g->data.len;
+    for (int i = 0; i < IAT_N; i++) {
+        uint64_t thunk_va = ELF_TEXT_RVA + (uint64_t)slot_thunk_off[i];
+        b64(&g->data, thunk_va);
+    }
+    while (g->data.len % 8) b8(&g->data, 0);
+    size_t libc_got_off = g->data.len;
+    for (int i = 0; i < iat_nsym; i++) b64(&g->data, 0);
+    size_t extra_got_off = g->data.len;
+    g->elf_extra_got_off = (int)extra_got_off;
+    for (int i = 0; i < ELFX_COUNT; i++) b64(&g->data, 0);
+    size_t data_len = g->data.len;
+    size_t data_rs = align_up(data_len, ELF_PAGE);
+    if (data_rs < ELF_PAGE) data_rs = ELF_PAGE;
+
+    uint32_t iat[IAT_N];
+    for (int i = 0; i < IAT_N; i++) iat[i] = data_va + (uint32_t)iat_got_off + (uint32_t)(i * 8);
+    resolve_fixup(g, ELF_TEXT_RVA, data_va, iat);
+
+    for (int i = 0; i < IAT_N; i++) {
+        if (slot_jmp_pos[i] < 0 || slot_sym[i] <= 0) continue;
+        uint64_t target = data_va + (uint64_t)libc_got_off + (uint64_t)((slot_sym[i] - 1) * 8);
+        int32_t d = (int32_t)(target - (ELF_TEXT_RVA + (uint64_t)slot_jmp_pos[i] + 4));
+        set32(g->text.p + slot_jmp_pos[i], (uint32_t)d);
+    }
+    (void)code_len;
+
+    /* dynstr: two needed libraries followed by every imported symbol. */
+    Buf ds = {0};
+    size_t libc_name_off = ds.len; bbuf(&ds, "libc.so.6", 10);
+    size_t libm_name_off = ds.len; bbuf(&ds, "libm.so.6", 10);
+    size_t name_off[64];
+    for (int i = 0; i < nsym; i++) {
+        name_off[i] = ds.len;
+        bbuf(&ds, sym_names[i], strlen(sym_names[i]) + 1);
+    }
+
+    /* dynsym: null entry + one global undefined function per symbol. */
+    Buf sym = {0};
+    for (int i = 0; i < nsym + 1; i++) {
+        for (int k = 0; k < 24; k++) b8(&sym, 0);
+    }
+    for (int i = 0; i < nsym; i++) {
+        set32(sym.p + (i+1)*24 + 0, (uint32_t)name_off[i]);
+        sym.p[(i+1)*24 + 4] = 0x12;  /* STB_GLOBAL | STT_FUNC */
+        sym.p[(i+1)*24 + 5] = 0;
+        set16(sym.p + (i+1)*24 + 6, 0);
+        set64(sym.p + (i+1)*24 + 8, 0);
+        set64(sym.p + (i+1)*24 + 16, 0);
+    }
+
+    /* rela.dyn: GLOB_DAT writes the resolved libc address into each GOT slot. */
+    int rel_n = iat_nsym + ELFX_COUNT;
+    Buf rel = {0};
+    for (int i = 0; i < rel_n; i++) {
+        for (int k = 0; k < 24; k++) b8(&rel, 0);
+    }
+    for (int i = 0; i < iat_nsym; i++) {
+        set64(rel.p + i*24 + 0, 0); /* placeholder, patched below */
+        set64(rel.p + i*24 + 8, ((uint64_t)(i+1) << 32) | 6);
+        set64(rel.p + i*24 + 16, 0);
+    }
+    for (int j = 0; j < ELFX_COUNT; j++) {
+        int i = iat_nsym + j;
+        set64(rel.p + i*24 + 0, 0);
+        set64(rel.p + i*24 + 8, ((uint64_t)(extra_sym_index[j]+1) << 32) | 6);
+        set64(rel.p + i*24 + 16, 0);
+    }
+
+    size_t interp_off = 64 + 6*56;
+    const char *interp = "/lib64/ld-linux-x86-64.so.2";
+    size_t interp_len = strlen(interp) + 1;
+    size_t dynstr_off = align_up(interp_off + interp_len, 8);
+    size_t dynsym_off = align_up(dynstr_off + ds.len, 8);
+    size_t rela_off = align_up(dynsym_off + sym.len, 8);
+    size_t dyn_off = align_up(rela_off + rel.len, 8);
+    size_t dyn_size = 10 * 16;
+    if (dyn_off + dyn_size > ELF_PAGE) {
+        free(ds.p); free(sym.p); free(rel.p);
+        return false;
+    }
+
+    /* Patch relocation offsets now that data_va and the GOT are known. */
+    for (int i = 0; i < iat_nsym; i++) {
+        set64(rel.p + i*24 + 0, data_va + (uint64_t)libc_got_off + (uint64_t)(i * 8));
+    }
+    for (int j = 0; j < ELFX_COUNT; j++) {
+        int i = iat_nsym + j;
+        set64(rel.p + i*24 + 0, data_va + (uint64_t)extra_got_off + (uint64_t)(j * 8));
+    }
+
+    Buf first = {0};
+    for (size_t i = 0; i < interp_off; i++) b8(&first, 0);
+    bbuf(&first, interp, interp_len);
+    while (first.len < dynstr_off) b8(&first, 0);
+    bbuf(&first, ds.p, ds.len);
+    while (first.len < dynsym_off) b8(&first, 0);
+    bbuf(&first, sym.p, sym.len);
+    while (first.len < rela_off) b8(&first, 0);
+    bbuf(&first, rel.p, rel.len);
+    while (first.len < dyn_off) b8(&first, 0);
+
+    /* Dynamic table. */
+    Buf dyn = {0};
+    for (int i = 0; i < 10; i++) for (int k = 0; k < 16; k++) b8(&dyn, 0);
+    set64(dyn.p + 0*16 + 0, 1); set64(dyn.p + 0*16 + 8, libc_name_off);
+    set64(dyn.p + 1*16 + 0, 1); set64(dyn.p + 1*16 + 8, libm_name_off);
+    set64(dyn.p + 2*16 + 0, 5); set64(dyn.p + 2*16 + 8, ELF_BASE + dynstr_off); /* DT_STRTAB */
+    set64(dyn.p + 3*16 + 0, 6); set64(dyn.p + 3*16 + 8, ELF_BASE + dynsym_off); /* DT_SYMTAB */
+    set64(dyn.p + 4*16 + 0, 10); set64(dyn.p + 4*16 + 8, ds.len);                /* DT_STRSZ */
+    set64(dyn.p + 5*16 + 0, 11); set64(dyn.p + 5*16 + 8, 24);                    /* DT_SYMENT */
+    set64(dyn.p + 6*16 + 0, 7); set64(dyn.p + 6*16 + 8, ELF_BASE + rela_off);     /* DT_RELA */
+    set64(dyn.p + 7*16 + 0, 8); set64(dyn.p + 7*16 + 8, (uint64_t)rel.len);       /* DT_RELASZ */
+    set64(dyn.p + 8*16 + 0, 9); set64(dyn.p + 8*16 + 8, 24);                      /* DT_RELAENT */
+    set64(dyn.p + 9*16 + 0, 0); set64(dyn.p + 9*16 + 8, 0);                       /* DT_NULL */
+    bbuf(&first, dyn.p, dyn.len);
+
+    /* ELF header. */
+    unsigned char *h = first.p;
+    memset(h, 0, 64);
+    h[0] = 0x7F; h[1] = 'E'; h[2] = 'L'; h[3] = 'F';
+    h[4] = 2; h[5] = 1; h[6] = 1;
+    set16(h + 16, 2);          /* ET_EXEC */
+    set16(h + 18, 62);         /* EM_X86_64 */
+    set32(h + 20, 1);
+    set64(h + 24, ELF_TEXT_RVA); /* entry: emit_entry is at offset 0 */
+    set64(h + 32, 64);
+    set64(h + 40, 0);
+    set32(h + 48, 0);
+    set16(h + 52, 64);
+    set16(h + 54, 56);
+    set16(h + 56, 6);
+    set16(h + 58, 0); set16(h + 60, 0); set16(h + 62, 0);
+
+    unsigned char *ph = first.p + 64;
+    /* type, flags, off, vaddr, paddr, filesz, memsz, align */
+    #define PH(type,flags,off,va,fs,ms,al) do { \
+        set32(ph+0,(type)); set32(ph+4,(flags)); set64(ph+8,(off)); set64(ph+16,(va)); \
+        set64(ph+24,(va)); set64(ph+32,(fs)); set64(ph+40,(ms)); set64(ph+48,(al)); ph += 56; \
+    } while(0)
+    PH(6, 4, 64, ELF_BASE + 64, 6*56, 6*56, 8);                               /* PT_PHDR */
+    PH(3, 4, interp_off, ELF_BASE + interp_off, interp_len, interp_len, 1);    /* PT_INTERP */
+    PH(1, 4, 0, ELF_BASE, ELF_PAGE, ELF_PAGE, ELF_PAGE);                      /* R: headers/tables */
+    PH(1, 5, ELF_PAGE, ELF_TEXT_RVA, text_rs, text_rs, ELF_PAGE);             /* RX: code */
+    PH(1, 6, data_off, data_va, data_rs, data_rs, ELF_PAGE);                  /* RW: data/GOT */
+    PH(2, 4, dyn_off, ELF_BASE + dyn_off, dyn_size, dyn_size, 8);             /* PT_DYNAMIC */
+    #undef PH
+
+    /* Assemble the file. */
+    Buf out = {0};
+    bbuf(&out, first.p, first.len);
+    while (out.len < ELF_PAGE) b8(&out, 0);
+    bbuf(&out, g->text.p, text_len);
+    while (out.len < ELF_PAGE + text_rs) b8(&out, 0);
+    bbuf(&out, g->data.p, data_len);
+    while (out.len < data_off + data_rs) b8(&out, 0);
+
+    FILE *f = fopen(path, "wb");
+    bool ok = false;
+    if (f) {
+        ok = fwrite(out.p, 1, out.len, f) == out.len;
+        if (fclose(f) != 0) ok = false;
+    }
+    if (ok) chmod(path, 0755);
+
+    free(out.p); free(first.p); free(ds.p); free(sym.p); free(rel.p); free(dyn.p);
+    return ok;
+}
+#endif
+
 
 bool siu_native_build(const char *entry_path,DiagList *diags,const char *out_exe,SourceSet *sources){
     /* Semantic check gate: goes through the same siu_compile_entry as siu run / siu build.
@@ -8661,7 +9372,33 @@ bool siu_native_build(const char *entry_path,DiagList *diags,const char *out_exe
         g.nsl_base=(int)g.text.len;
         bbuf(&g.text,g_nsl_blob,(size_t)NSL_BLOB_LEN);
     }
+    if(g.console_used) g.elf_unsupported |= 16;
+#ifdef _WIN32
+    if(g.misc_used) g.elf_unsupported |= 32;
+#endif
+#ifndef _WIN32
+    (void)write_pe; /* PE writer is Windows-only; keep the shared AST backend warning-free */
+    if(g.elf_unsupported){
+        char msg[512]; msg[0]=0;
+        const char *parts[]={"time.*","os.run","fs.*","env.args","console/audio/input/game","os.arch/os.platform/os.pid","rand.*"};
+        int bits[]={1,2,4,8,16,32,64};
+        for(int i=0;i<7;i++){
+            if(!(g.elf_unsupported&bits[i])) continue;
+            if(msg[0]) strcat(msg,", ");
+            strcat(msg,parts[i]);
+        }
+        dl_add(diags,SEV_ERROR,PH_COMPILE,SIU_E0405,
+               "native ELF: these modules still use Windows-only helpers and are not ported yet: %s",msg);
+        module_graph_free(mg);
+        free(g.text.p);free(g.data.p);free(g.fix);free(g.fns);free(g.gnames);free(g.goffs);
+        free(g.loc);free(g.marks);free(g.str_doff);free(g.dbl_doff);
+        free(g.brk);free(g.cnt);
+        return false;
+    }
+    bool ok=write_elf(out_exe,&g);
+#else
     bool ok=write_pe(out_exe,&g);
+#endif
     if(ok) write_map(out_exe,&g);
     module_graph_free(mg);
     free(g.text.p);free(g.data.p);free(g.fix);free(g.fns);free(g.gnames);free(g.goffs);

@@ -1,6 +1,6 @@
 # Siu
 
-A small compiled language for Windows and Linux. One `.siu` file in, one standalone `.exe` out on Windows; on Linux `--pc=elf` produces a standalone ELF with an embedded VM and bytecode.
+A small compiled language for Windows and Linux. One `.siu` file in, one standalone executable out: PE32+ on Windows, ELF64 on Linux, both generated directly from the AST with no linker, SDK, VM, or embedded bytecode.
 
 Version 0.2.1 — SuiYe\_TR
 
@@ -58,7 +58,7 @@ gcc is used for exactly one thing: compiling the compiler itself.
 
 There is also `--pc=exe`, which wraps the program in a self-contained image that includes a runtime. Those files are around 350 KB. It exists so that anything the native backend hasn't learned yet still has somewhere to run. It is not the interesting path, and it is not what the test suite measures.
 
-On Linux, `--pc=elf` is the counterpart of `--pc=exe`: it appends the bytecode and a source package to the `siu-rt` runtime ELF, producing a self-contained Linux executable around 370 KB. It still runs through the embedded VM; it is not a native x86-64 code generator.
+On Linux, `--pc=elf` (or `--pc=nat`) emits x86-64 machine code straight from the AST, then writes the ELF64 header, program headers, dynamic linking tables, GOT and relocations by hand. The result is a real native executable of about 36 KB; it imports only `libc.so.6` and `libm.so.6`. `--pc=elfvm` keeps the older embedded-VM package for comparison.
 
 
 
@@ -80,7 +80,7 @@ Linux x64 baseline:
 /tmp/fizz.elf
 ```
 
-`build-linux.sh` produces `build_linux/siu`, `build_linux/siu-rt`, and copies both to `bin/`. `--pc=elf` writes a self-contained ELF with the VM and bytecode appended; `--pc=nat`/`--pc=exe` remain Windows-only. See `docs/linux.md`.
+`build-linux.sh` produces `build_linux/siu`, `build_linux/siu-rt`, and copies both to `bin/`. On Linux `--pc=elf`, `--pc=nat` and `--pc=native` all write the same native ELF64; `--pc=elfvm` writes the old self-contained VM image. See `docs/linux.md`.
 
 
 
