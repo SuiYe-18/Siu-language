@@ -19,4 +19,4 @@ The project overview and installation are in the repository [README](../README.m
 
 ## Version
 
-Siu `0.2.1`, author `SuiYe_TR`, bytecode version `1`. Windows x64 and Linux x64 are supported targets; Linux is currently a compiler/VM baseline with `.sgi` output. See [linux.md](linux.md).
+Siu `0.2.1`, author `SuiYe_TR`, bytecode version `1`. Windows x64 and Linux x64 are supported targets. On Linux `--pc=elf` writes a self-contained ELF with an embedded VM and bytecode; `.sgi` remains the portable image. See [linux.md](linux.md).

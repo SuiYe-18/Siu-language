@@ -12,11 +12,12 @@ stage="dists/Siu-${version}-linux-x64"
 rm -rf "$stage"
 mkdir -p "$stage" dists
 cp build_linux/siu "$stage/siu"
+cp build_linux/siu-rt "$stage/siu-rt"
 cp -r examples "$stage/examples"
 cp -r docs "$stage/docs"
 cp README.md LICENSE COPYING COPYING.LESSER COPYING.RUNTIME "$stage/"
 cp packaging/linux/install.sh "$stage/install.sh"
-chmod +x "$stage/siu" "$stage/install.sh"
+chmod +x "$stage/siu" "$stage/siu-rt" "$stage/install.sh"
 
 tar -czf "dists/Siu-${version}-linux-x64.tar.gz" -C dists "Siu-${version}-linux-x64"
 echo "wrote dists/Siu-${version}-linux-x64.tar.gz"

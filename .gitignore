@@ -2,12 +2,14 @@
 /build/
 /build_linux/
 /bin/siu
+/bin/siu-rt
 /dists/
 /_ab/
 build/*.exe
 *.exe
 *.siuc
 *.sgi
+*.elf
 *.o
 *.obj
 *.lib

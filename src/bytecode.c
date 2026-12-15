@@ -235,7 +235,7 @@ static size_t lz_pack(const unsigned char *src, size_t n, unsigned char *out, si
                 while (cand >= 0 && chain < 32 && (size_t)cand < i) {
                     size_t off = i - (size_t)cand;
                     size_t len = 0;
-                    if (off >= 1 && off <= LZ_WINDOW) {
+                    if (off >= 1 && off < LZ_WINDOW) {
                         while (len < LZ_MAX && i + len < n &&
                                src[(size_t)cand + len] == src[i + len]) len++;
                     }

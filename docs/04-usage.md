@@ -12,7 +12,7 @@ This page is about operating the thing: which command to run, which backend to p
 | `siu <file.sgi>` | Execute an existing bytecode image |
 | `siu <file.siu> -check` | Parse and check, report diagnostics, produce nothing |
 | `siu <file.siu> -tokens [--json]` | Dump the token stream |
-| `siu <file.siu> -o <base> [--pc=exe\|nat\|sgi]` | Produce a bytecode image (default), an embedded-runtime exe, or a native exe |
+| `siu <file.siu> -o <base> [--pc=exe\|nat\|elf\|sgi]` | Produce a bytecode image (default), an embedded-runtime exe, a native Windows exe, or a self-contained Linux ELF |
 | `siu -stdlib [--json] [--verify]` | List every library function with a signature |
 | `siu -repl` | Interactive session; `:help` lists the commands |
 | `siu -dump <file.sgi>` | Decode the container and print header, disassembly and payload JSON |
@@ -30,6 +30,7 @@ scripts and the acceptance gates keep running, but they are no longer documented
 - `--pc=sgi` — bytecode image, `<base>.sgi`. This is the default: no flag means sgi.
 - `--pc=exe` — self-contained image with an embedded runtime, about 350 KB.
 - `--pc=nat` — standalone PE32+ executable, no linker, no SDK. Links against `msvcrt.dll` and `kernel32.dll`, both part of Windows.
+- `--pc=elf` — Linux only: a self-contained ELF with the VM and bytecode appended, about 370 KB. The artifact needs only libc and runs without `siu` beside it.
 
 `--pc=both` is still accepted as a legacy value and writes `<base>.exe` and `<base>.sgi` together.
 
@@ -107,7 +108,9 @@ Choosing a backend is the first real decision, so make it deliberately.
 
 **`--pc=exe`** wraps the program together with an embedded runtime. It exists as an escape hatch for code the native backend has not learned yet. Do not treat a 350 KB artifact as the normal output: if you get one because you asked for it, fine; if you get one when you asked for native, something is wrong.
 
-Practical rule: build native, and fall back to plain `siu` for the parts native cannot do yet.
+**`--pc=elf`** is the Linux counterpart of `--pc=exe`. It starts from the `siu-rt` runtime ELF, appends a `SIUD` payload (bytecode + source package) and a `SIUE` footer, then runs the embedded VM by reading `/proc/self/exe`. It is a self-contained artifact, not a native machine-code backend: the VM and bytecode are inside, so it is about 370 KB and the interpreted execution model is unchanged.
+
+Practical rule: build native, and fall back to plain `siu` for the parts native cannot do yet. On Linux, use `--pc=elf` when you need one file that runs without the compiler.
 
 ## What the native backend supports
 

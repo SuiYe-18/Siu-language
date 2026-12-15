@@ -53,4 +53,14 @@ grep -q '"schema_version":1' /tmp/siu-diag.jsonl
 grep -q '"code":"SIU-E0501"' /tmp/siu-diag.jsonl
 rm -f build/ci_bad.siu
 
+echo "[smoke] --pc=elf"
+rm -f /tmp/siu-smoke-fizz.elf
+./bin/siu examples/fizzbuzz.siu -o /tmp/siu-smoke-fizz --pc=elf >/tmp/siu-elf-build.log
+[ -s /tmp/siu-smoke-fizz.elf ] || { echo "FAIL no ELF output"; cat /tmp/siu-elf-build.log; exit 1; }
+od -An -tx1 -N4 /tmp/siu-smoke-fizz.elf | tr -d ' \n' | grep -qx '7f454c46' || {
+  echo "FAIL output is not ELF"; exit 1;
+}
+out="$(/tmp/siu-smoke-fizz.elf)"
+printf '%s\n' "$out" | grep -qx 'Fizz'
+
 echo "[smoke] PASS"

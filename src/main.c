@@ -37,6 +37,8 @@
 #include "pe.h"
 #ifdef _WIN32
 #include "nativegen.h"
+#else
+#include "elf_pack.h"
 #endif
 
 #define EXIT_OK        0
@@ -208,7 +210,7 @@ static void print_usage(FILE *out) {
         "  siu <file.sgi>                      run a bytecode image\n"
         "  siu <file.siu> -check               parse and check, produce nothing\n"
         "  siu <file.siu> -tokens [--json]     dump the token stream\n"
-        "  siu <file.siu> -o <base> [--pc=exe|nat|sgi]\n"
+        "  siu <file.siu> -o <base> [--pc=exe|nat|elf|sgi]\n"
         "                                      compile; default sgi (bytecode image)\n"
         "  siu -stdlib [--json] [--verify]     list every library function with a signature\n"
         "  siu -repl                           interactive session; :help lists the commands\n"
@@ -222,6 +224,7 @@ static void print_usage(FILE *out) {
         "  sgi   bytecode image <base>.sgi, run by the VM (default)\n"
         "  exe   self-contained image with an embedded runtime, about 350 KB\n"
         "  nat   native PE32+ executable, hand-written PE, no linker and no SDK, about 25 KB\n"
+        "  elf   Linux ELF executable with an embedded VM and bytecode\n"
         "\n"
         "General options:\n"
         "  --color=auto|always|never   default auto\n"
@@ -231,7 +234,7 @@ static void print_usage(FILE *out) {
         "  --source-root=DIR           locate sources when running a .sgi image\n"
         "  --max-steps=N               VM instruction step limit, 0 = unlimited\n"
         "  --trace                     print locals on a runtime error\n"
-        "  -o <base>                   output base name (.sgi/.exe suffix optional)\n"
+        "  -o <base>                   output base name (.sgi/.exe/.elf suffix optional)\n"
         "                              a bare name lands in dists\\<source stem>\\dist (created for you)\n");
 }
 
@@ -240,7 +243,7 @@ static void print_usage_for(const char *cmd, FILE *out) {
         fprintf(out, "Usage: siu <file.siu | file.sgi> [program args...]\n"
                      "Options: --json --no-warn --max-errors=N --source-root=DIR --max-steps=N --trace --color=...\n");
     } else if (strcmp(cmd, "build") == 0) {
-        fprintf(out, "Usage: siu <file.siu> -o <base> [--pc=exe|nat|sgi]\n"
+        fprintf(out, "Usage: siu <file.siu> -o <base> [--pc=exe|nat|elf|sgi]\n"
                      "Options: --json --no-warn --max-errors=N --color=...\n");
     } else if (strcmp(cmd, "check") == 0) {
         fprintf(out, "Usage: siu <file.siu> -check\n"
@@ -716,6 +719,43 @@ static const char *locate_runtime_image(char *buf, size_t cap)
     return NULL;
 }
 
+#ifndef _WIN32
+static bool join_path(char *out, size_t cap, const char *base, const char *suffix)
+{
+    size_t bl = strlen(base), sl = strlen(suffix);
+    if (bl + sl + 1 > cap) return false;
+    memcpy(out, base, bl);
+    memcpy(out + bl, suffix, sl + 1);
+    return true;
+}
+
+/* Find the runtime ELF used by --pc=elf. It normally sits beside bin/siu. */
+static const char *locate_runtime_elf(char *buf, size_t cap)
+{
+    const char *env = getenv("SIU_RUNTIME_ELF");
+    if (env && env[0] && file_ok(env)) {
+        snprintf(buf, cap, "%s", env);
+        return buf;
+    }
+    char self[4096];
+    ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
+    if (n > 0) {
+        self[n] = '\0';
+        char *slash = strrchr(self, '/');
+        if (slash) {
+            *slash = '\0';
+            if (join_path(buf, cap, self, "/siu-rt") && file_ok(buf)) return buf;
+            if (join_path(buf, cap, self, "/../bin/siu-rt") && file_ok(buf)) return buf;
+        }
+    }
+    snprintf(buf, cap, "%s", "bin/siu-rt");
+    if (file_ok(buf)) return buf;
+    snprintf(buf, cap, "%s", "siu-rt");
+    if (file_ok(buf)) return buf;
+    return NULL;
+}
+#endif
+
 /* Collect the source files used by the Program and pack them into a source-package blob (the caller siu_free's it). */
 static unsigned char *collect_source_package(const Program *prog, SourceSet *sources,
                                              size_t *out_len)
@@ -770,11 +810,12 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
     char out_dir[1024];
     char siuc_path[1100];
     char exe_path[1100];
+    char elf_path[1100];
     char tmp_siuc[1120];
     DiagList diags;
     RenderOpts ro;
     Program *prog;
-    bool want_siuc, want_exe;
+    bool want_siuc, want_exe, want_elf;
 
     for (i = 2; i < argc; i++) {
         const char *a = argv[i];
@@ -793,7 +834,11 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
                 o->emit = "native";
                 continue;
             }
-            emit_cli_error(SIU_E0701, "build --emit accepts only sgi|exe|nat|both",
+            if (strcmp(v, "elf") == 0) {
+                o->emit = "elf";
+                continue;
+            }
+            emit_cli_error(SIU_E0701, "build --emit accepts only sgi|exe|nat|elf|both",
                            "write siu a.siu -o dist/a --pc=sgi", "build", o, sources);
             return EXIT_USAGE;
         }
@@ -805,7 +850,7 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
                 char msg[256];
                 if (ekind == 1) snprintf(msg, sizeof(msg), "Invalid value: '%s' (must be a positive integer or a valid enum value)", err ? err : a);
                 else snprintf(msg, sizeof(msg), "Unknown option '%s'", err ? err : a);
-                emit_cli_error(SIU_E0701, msg, "build supports --emit=exe|siuc|both|native -o", "build", o, sources);
+                emit_cli_error(SIU_E0701, msg, "build supports --emit=exe|siuc|both|native|elf -o", "build", o, sources);
                 return EXIT_USAGE;
             }
             continue;
@@ -821,7 +866,7 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
         if (is_option(a)) {
             char msg[256];
             snprintf(msg, sizeof(msg), "Unknown option '%s'", a);
-            emit_cli_error(SIU_E0701, msg, "build supports --emit=exe|siuc|both|native -o <base>", "build", o, sources);
+            emit_cli_error(SIU_E0701, msg, "build supports --emit=exe|siuc|both|native|elf -o <base>", "build", o, sources);
             return EXIT_USAGE;
         }
         if (file != NULL) {
@@ -860,6 +905,7 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
         if (blen > 4 && siu_stricmp(base + blen - 4, ".sgi") == 0) base[blen - 4] = '\0';
         else if (blen > 5 && siu_stricmp(base + blen - 5, ".siuc") == 0) base[blen - 5] = '\0';
         else if (blen > 4 && siu_stricmp(base + blen - 4, ".exe") == 0) base[blen - 4] = '\0';
+        else if (blen > 4 && siu_stricmp(base + blen - 4, ".elf") == 0) base[blen - 4] = '\0';
         if (strchr(base, '/') == NULL && strchr(base, '\\') == NULL) {
             snprintf(out_dir, sizeof(out_dir), "dists%c%s%cdist", SIU_SEP, stem, SIU_SEP);
         } else {
@@ -878,15 +924,18 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
     if (out_dir[0] != '\0') {
         snprintf(siuc_path, sizeof(siuc_path), "%s%c%s.sgi", out_dir, SIU_SEP, base);
         snprintf(exe_path, sizeof(exe_path), "%s%c%s.exe", out_dir, SIU_SEP, base);
+        snprintf(elf_path, sizeof(elf_path), "%s%c%s.elf", out_dir, SIU_SEP, base);
         snprintf(tmp_siuc, sizeof(tmp_siuc), "%s%c%s.wsgi.tmp", out_dir, SIU_SEP, base);
     } else {
         snprintf(siuc_path, sizeof(siuc_path), "%s.sgi", base);
         snprintf(exe_path, sizeof(exe_path), "%s.exe", base);
+        snprintf(elf_path, sizeof(elf_path), "%s.elf", base);
         snprintf(tmp_siuc, sizeof(tmp_siuc), "%s.wsgi.tmp", base);
     }
 
     want_siuc = (strcmp(o->emit, "siuc") == 0 || strcmp(o->emit, "both") == 0);
     want_exe = (strcmp(o->emit, "exe") == 0 || strcmp(o->emit, "both") == 0);
+    want_elf = (strcmp(o->emit, "elf") == 0);
 
     /* --emit=native: Siu AST -> x64 machine code -> hand-written PE (no interpreter image
      * and no .siud section). A separate entry point that leaves exe/siuc/both semantics untouched.
@@ -990,6 +1039,36 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
         }
     }
 
+#ifndef _WIN32
+    if (want_elf) {
+        char rtbuf[SIU_PATH_BUF];
+        char perr[256];
+        siuc_mem = read_file_alloc(tmp_siuc, &siuc_len);
+        if (!siuc_mem) {
+            fprintf(stderr, "siu: cannot read the temporary bytecode\n");
+            rc = EXIT_IO; goto publish;
+        }
+        srcpkg = collect_source_package(prog, sources, &srcpkg_len);
+        if (!locate_runtime_elf(rtbuf, sizeof(rtbuf))) {
+            fprintf(stderr,
+                    "siu: cannot find the ELF runtime 'siu-rt'\n"
+                    "     --pc=elf needs it beside siu, in bin/, or at SIU_RUNTIME_ELF\n");
+            rc = EXIT_IO; goto publish;
+        }
+        perr[0] = '\0';
+        if (!elf_pack(rtbuf, siuc_mem, siuc_len, srcpkg, srcpkg_len,
+                      elf_path, perr, sizeof(perr))) {
+            fprintf(stderr, "siu: failed to generate the ELF: %s\n", perr);
+            rc = EXIT_IO; goto publish;
+        }
+    }
+#else
+    if (want_elf) {
+        fprintf(stderr, "siu: --pc=elf is supported on Linux only\n");
+        rc = EXIT_USAGE; goto publish;
+    }
+#endif
+
 publish:
     if (rc == EXIT_OK && want_siuc) {
         remove(siuc_path);
@@ -1014,6 +1093,12 @@ publish:
             long sz = 0;
             if (f) { fseek(f, 0, SEEK_END); sz = ftell(f); fclose(f); }
             printf("siu: wrote native EXE %s (%ld bytes)\n", exe_path, sz);
+        }
+        if (want_elf) {
+            FILE *f = fopen(elf_path, "rb");
+            long sz = 0;
+            if (f) { fseek(f, 0, SEEK_END); sz = ftell(f); fclose(f); }
+            printf("siu: wrote ELF %s (%ld bytes)\n", elf_path, sz);
         }
     }
     siu_free(siuc_mem);
@@ -2018,12 +2103,14 @@ int main(int argc, char **argv) {
                     snprintf(emit_flag, sizeof emit_flag, "--emit=native");
                 } else if (strcmp(v, "sgi") == 0 || strcmp(v, "siuc") == 0) {
                     snprintf(emit_flag, sizeof emit_flag, "--emit=siuc");
+                } else if (strcmp(v, "elf") == 0) {
+                    snprintf(emit_flag, sizeof emit_flag, "--emit=elf");
                 } else if (strcmp(v, "both") == 0) {
                     snprintf(emit_flag, sizeof emit_flag, "--emit=both");
                 } else {
                     char msg[256];
                     snprintf(msg, sizeof(msg), "Unknown output format '%s'", a);
-                    emit_cli_error(SIU_E0701, msg, "use --pc=exe, --pc=nat or --pc=sgi", "build", &o, sources);
+                    emit_cli_error(SIU_E0701, msg, "use --pc=exe, --pc=nat, --pc=elf or --pc=sgi", "build", &o, sources);
                     bad = true;
                     break;
                 }

@@ -1,6 +1,6 @@
 # Siu
 
-A small compiled language for Windows and Linux. One `.siu` file in, one standalone `.exe` out on Windows; on Linux the compiler and VM are a native ELF binary, with `.sgi` bytecode as the portable output.
+A small compiled language for Windows and Linux. One `.siu` file in, one standalone `.exe` out on Windows; on Linux `--pc=elf` produces a standalone ELF with an embedded VM and bytecode.
 
 Version 0.2.1 — SuiYe\_TR
 
@@ -44,7 +44,7 @@ println("1 == 1.0 -> " .. str(1 == 1.0))
 
 ***
 
-## Two backends
+## Output backends
 
 This is the part worth understanding before anything else, because it's what Siu actually is.
 
@@ -57,6 +57,8 @@ Generated binaries land between about 30 and 52 KB. Most of that is fixed cost: 
 gcc is used for exactly one thing: compiling the compiler itself.
 
 There is also `--pc=exe`, which wraps the program in a self-contained image that includes a runtime. Those files are around 350 KB. It exists so that anything the native backend hasn't learned yet still has somewhere to run. It is not the interesting path, and it is not what the test suite measures.
+
+On Linux, `--pc=elf` is the counterpart of `--pc=exe`: it appends the bytecode and a source package to the `siu-rt` runtime ELF, producing a self-contained Linux executable around 370 KB. It still runs through the embedded VM; it is not a native x86-64 code generator.
 
 
 
@@ -74,10 +76,11 @@ Linux x64 baseline:
 ```
 ./build-linux.sh
 ./bin/siu examples/tour.siu
-./bin/siu examples/fizzbuzz.siu -o /tmp/fizz --pc=sgi
+./bin/siu examples/fizzbuzz.siu -o /tmp/fizz --pc=elf
+/tmp/fizz.elf
 ```
 
-`build-linux.sh` produces `build_linux/siu` and copies it to `bin/siu`. The Linux compiler and VM are ELF; `--pc=sgi` produces portable bytecode, while `--pc=nat`/`--pc=exe` remain Windows-only until a Linux native backend exists. See `docs/linux.md`.
+`build-linux.sh` produces `build_linux/siu`, `build_linux/siu-rt`, and copies both to `bin/`. `--pc=elf` writes a self-contained ELF with the VM and bytecode appended; `--pc=nat`/`--pc=exe` remain Windows-only. See `docs/linux.md`.
 
 
 
@@ -410,7 +413,7 @@ Linux requires gcc and make-free POSIX tools:
 ./scripts/linux-smoke.sh
 ```
 
-Produces `build_linux/siu` and `bin/siu`. The Linux build uses the POSIX
+Produces `build_linux/siu` and `bin/siu`, plus `siu-rt` for `--pc=elf`. The Linux build uses the POSIX
 implementations in `src/mod_time_posix.c`, `src/mod_rand_posix.c`, and
 `src/mod_env_posix.c`; the Windows files stay untouched.
 
@@ -428,7 +431,7 @@ implementations in `src/mod_time_posix.c`, `src/mod_rand_posix.c`, and
 
 ## Limits
 
-Windows x64 and Linux x64 are supported targets. Linux is a baseline build: the compiler, VM, bytecode images, and the core modules run; native Linux executables are not generated yet. The Windows-only `net`, `audio`/`input`/`game` modules are currently stubs on Linux, so `-stdlib --json` reports fewer functions there. See `docs/linux.md`.
+Windows x64 and Linux x64 are supported targets. Linux `--pc=elf` embeds the VM and bytecode in a self-contained ELF (about 370 KB); it is not a direct native-code backend. The Windows-only `net`, `audio`/`input`/`game` modules are currently stubs on Linux, so `-stdlib --json` reports fewer functions there. See `docs/linux.md`.
 
 No generics, no threads, no async, no package manager. There is no module registry and no dependency resolution — `import` reaches into the compiler's own modules and stops there.
 
