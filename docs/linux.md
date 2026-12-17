@@ -67,8 +67,8 @@ separate translation units:
 | `src/mod_time.c` | `src/mod_time_posix.c` | `clock_gettime`, `nanosleep`, `gmtime_r` replace FILETIME/`Sleep`/QPC |
 | `src/mod_rand.c` | `src/mod_rand_posix.c` | seed from `clock_gettime` + `getpid` + address, same splitmix64 |
 | `src/mod_env.c` | `src/mod_env_posix.c` | UTF-8 `getenv`/`getcwd` replace UTF-16 Win32 APIs |
-| `src/mod_game.c` | `src/mod_game_stub.c` | no entries yet |
-| `src/mod_net.c` + `src/mod_ws.c` | `src/mod_net_stub.c` | no entries yet |
+| `src/mod_game.c` | `src/mod_game_stub.c` | none: `game` stays Windows-only |
+| `src/mod_net.c` + `src/mod_ws.c` | `src/mod_net_posix.c` | BSD sockets for tcp/udp/ws, `curl` for HTTP(S) |
 
 The native backend lives in `src/nativegen.c`. On POSIX it emits SysV calls
 through a dedicated `elf_extra` GOT block (`stat`, `mkdir`, `rename`, `access`,
@@ -110,6 +110,17 @@ Verified on this tree:
 
 ## Current limits
 
-- `net`, `audio`, `input`, and `game` are not ported. Their modules are absent
-  from `-stdlib --json` on Linux, rather than pretending to work. The Linux
-  listing is 149 functions / 4 constants; Windows is 189 functions.
+- `audio`, `input`, and `game` are Windows-only and will stay that way: they
+  are built on Win32 multimedia, Raw Input, and a console game loop. `import
+  audio` on Linux fails at compile time with `SIU-E0306` and a help line that
+  names the alternatives, instead of resolving to a module with no functions.
+  The Linux listing is 175 functions / 4 constants; Windows is 189.
+- `net` is complete (26 functions), but `https`/`http` is delegated to `curl(1)`
+  because it ships a TLS stack that the compiler does not link. Without curl
+  installed, HTTP calls fail with `SIU-E1001` and a message that says so; TCP,
+  UDP, and `ws://` use plain sockets and keep working.
+- `wss://` is not available on Linux for the same reason there is no TLS in the
+  binary: `net.ws_connect("wss://...")` raises `SIU-E1002` with an explicit
+  message. `ws://` is fully implemented, including ping/pong and masked frames.
+- The native backend (`--pc=elf`) still rejects `net`: those functions need the
+  socket layer at runtime, and the ELF path only links libc symbols it emits.

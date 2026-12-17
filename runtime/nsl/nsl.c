@@ -12,44 +12,78 @@
  *   LIST: a = V** items, b = count, c = capacity
  *   MAP:  a = Ent* entries (Ent = {V* key; V* val}, 16 bytes), b = count, c = capacity
  */
+/* Calling convention marker. The blob is copied verbatim into a generated
+ * image that calls these helpers with Windows x64 registers (rcx/rdx/r8), so
+ * every exported helper and every api-table slot must use that convention even
+ * when the blob itself is compiled by a SysV compiler such as Linux gcc. */
+#ifdef __linux__
+#define NSL_FN __attribute__((ms_abi))
+#else
+#define NSL_FN
+#endif
+
 typedef unsigned long long u64;
 typedef long long i64;
 typedef unsigned char u8;
 
 typedef struct NslApi NslApi;
 struct NslApi {
-    void *(*alloc)(u64);
-    void *(*realloc)(void *, u64);
-    void *(*str_new)(const char *, u64);   /* -> STR V* (tag=3) */
-    void *(*list_new)(void);               /* -> LIST V* (tag=4) */
-    void  (*list_push)(void *, void *);    /* (list V*, elem V*) */
-    void *(*map_new)(void);                /* -> MAP V* (tag=5) */
-    void  (*map_set)(void *, void *, void *); /* (map V*, key V*, val V*) */
-    void *(*int_new)(i64);                 /* -> INT V* (tag=0) */
-    void *(*bool_new)(i64);                /* -> BOOL V* (tag=2) */
-    i64   (*veq)(void *, void *);          /* deep equality, 0/1 */
-    void  (*fail)(const char *, u64);      /* write stderr, exit 70 */
+    void *(* NSL_FN alloc)(u64);
+    void *(* NSL_FN realloc)(void *, u64);
+    void *(* NSL_FN str_new)(const char *, u64);   /* -> STR V* (tag=3) */
+    void *(* NSL_FN list_new)(void);               /* -> LIST V* (tag=4) */
+    void  (* NSL_FN list_push)(void *, void *);    /* (list V*, elem V*) */
+    void *(* NSL_FN map_new)(void);                /* -> MAP V* (tag=5) */
+    void  (* NSL_FN map_set)(void *, void *, void *); /* (map V*, key V*, val V*) */
+    void *(* NSL_FN int_new)(i64);                 /* -> INT V* (tag=0) */
+    void *(* NSL_FN bool_new)(i64);                /* -> BOOL V* (tag=2) */
+    i64   (* NSL_FN veq)(void *, void *);          /* deep equality, 0/1 */
+    void  (* NSL_FN fail)(const char *, u64);      /* write stderr, exit 70 */
     void  *nil;
-    void *(*call)(void *closure, void *arg); /* invoke a Siu closure with one argument */
-    u64   (*getattr)(const char *path);       /* GetFileAttributesA */
-    i64   (*mkdir1)(const char *path, void *sec); /* CreateDirectoryA -> BOOL */
-    i64   (*del)(const char *path);           /* DeleteFileA -> BOOL */
-    i64   (*rmdir)(const char *path);         /* RemoveDirectoryA -> BOOL */
-    i64   (*ren)(const char *from, const char *to); /* MoveFileA -> BOOL */
-    void *(*findfirst)(const char *pat, void *data); /* FindFirstFileA */
-    i64   (*findclose)(void *h);              /* FindClose */
-    i64   (*last_error)(void);                /* GetLastError */
+    void *(* NSL_FN call)(void *closure, void *arg); /* invoke a Siu closure with one argument */
+    u64   (* NSL_FN getattr)(const char *path);       /* GetFileAttributesA */
+    i64   (* NSL_FN mkdir1)(const char *path, void *sec); /* CreateDirectoryA -> BOOL */
+    i64   (* NSL_FN del)(const char *path);           /* DeleteFileA -> BOOL */
+    i64   (* NSL_FN rmdir)(const char *path);         /* RemoveDirectoryA -> BOOL */
+    i64   (* NSL_FN ren)(const char *from, const char *to); /* MoveFileA -> BOOL */
+    void *(* NSL_FN findfirst)(const char *pat, void *data); /* FindFirstFileA */
+    i64   (* NSL_FN findclose)(void *h);              /* FindClose */
+    i64   (* NSL_FN last_error)(void);                /* GetLastError */
+    /* slots 21..28: syntax-level helpers (fmt.format, test.*, diag.*, the
+     * range/float/eprint globals, list.sort_by and the fs byte helpers) */
+    void *(* NSL_FN to_str)(void *v);                 /* any V* -> STR V* */
+    void *(* NSL_FN float_new)(double d);             /* -> FLOAT V* */
+    double (* NSL_FN strtod)(const char *, char **);
+    void  (* NSL_FN write_err)(const char *, u64);    /* write(2, buf, len) */
+    void *(* NSL_FN call2)(void *closure, void *a, void *b);
+    void *(* NSL_FN fopen)(const char *, const char *);
+    u64   (* NSL_FN fwrite)(const void *, u64, u64, void *);
+    i64   (* NSL_FN fclose)(void *);
 };
 
 typedef struct V { i64 tag; i64 a; i64 b; i64 c; } V;
 typedef struct Ent { V *k; V *v; } Ent;
 
-#define TAG_INT  0
+#define TAG_INT   0
+#define TAG_FLOAT 1
 #define TAG_BOOL 2
 #define TAG_STR  3
 #define TAG_LIST 4
 #define TAG_MAP  5
 #define TAG_NIL  7
+
+static const char *tag_name(i64 tag)
+{
+    if (tag == 0) return "int";
+    if (tag == 1) return "float";
+    if (tag == 2) return "bool";
+    if (tag == 3) return "str";
+    if (tag == 4) return "list";
+    if (tag == 5) return "map";
+    if (tag == 6) return "fn";
+    if (tag == 7) return "nil";
+    return "?";
+}
 
 static i64 slen(const char *s)
 {
@@ -98,7 +132,7 @@ static void fail_three(NslApi *api, const char *head, i64 a, const char *mid,
 /* list: pop / insert / remove_at / clear                                */
 /* ------------------------------------------------------------------ */
 
-void *nsl_list_pop(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_list_pop(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     V *l = (V *)argv[0];
@@ -110,7 +144,7 @@ void *nsl_list_pop(NslApi *api, i64 argc, void **argv)
     return ((V **)l->a)[l->b];
 }
 
-void *nsl_list_insert(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_list_insert(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     V *l = (V *)argv[0];
@@ -135,7 +169,7 @@ void *nsl_list_insert(NslApi *api, i64 argc, void **argv)
     return api->nil;
 }
 
-void *nsl_list_remove_at(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_list_remove_at(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     V *l = (V *)argv[0];
@@ -155,7 +189,7 @@ void *nsl_list_remove_at(NslApi *api, i64 argc, void **argv)
     return out;
 }
 
-void *nsl_list_clear(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_list_clear(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     V *l = (V *)argv[0];
@@ -168,7 +202,7 @@ void *nsl_list_clear(NslApi *api, i64 argc, void **argv)
 /* list: index_of / contains                                            */
 /* ------------------------------------------------------------------ */
 
-void *nsl_list_index_of(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_list_index_of(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     V *l = (V *)argv[0];
@@ -180,7 +214,7 @@ void *nsl_list_index_of(NslApi *api, i64 argc, void **argv)
     return api->int_new(-1);
 }
 
-void *nsl_list_contains(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_list_contains(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     V *l = (V *)argv[0];
@@ -196,7 +230,7 @@ void *nsl_list_contains(NslApi *api, i64 argc, void **argv)
 /* list: slice / concat / reverse / flatten                             */
 /* ------------------------------------------------------------------ */
 
-void *nsl_list_slice(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_list_slice(NslApi *api, i64 argc, void **argv)
 {
     V *l = (V *)argv[0];
     V **items = (V **)l->a;
@@ -213,7 +247,7 @@ void *nsl_list_slice(NslApi *api, i64 argc, void **argv)
     return out;
 }
 
-void *nsl_list_concat(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_list_concat(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     V *a = (V *)argv[0];
@@ -227,7 +261,7 @@ void *nsl_list_concat(NslApi *api, i64 argc, void **argv)
     return out;
 }
 
-void *nsl_list_reverse(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_list_reverse(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     V *l = (V *)argv[0];
@@ -238,7 +272,7 @@ void *nsl_list_reverse(NslApi *api, i64 argc, void **argv)
     return out;
 }
 
-void *nsl_list_flatten(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_list_flatten(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     V *l = (V *)argv[0];
@@ -262,7 +296,7 @@ void *nsl_list_flatten(NslApi *api, i64 argc, void **argv)
 /* map: values / entries / remove / clear                               */
 /* ------------------------------------------------------------------ */
 
-void *nsl_map_values(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_map_values(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     V *m = (V *)argv[0];
@@ -274,7 +308,7 @@ void *nsl_map_values(NslApi *api, i64 argc, void **argv)
     return out;
 }
 
-void *nsl_map_entries(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_map_entries(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     V *m = (V *)argv[0];
@@ -291,7 +325,7 @@ void *nsl_map_entries(NslApi *api, i64 argc, void **argv)
     return out;
 }
 
-void *nsl_map_remove(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_map_remove(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     V *m = (V *)argv[0];
@@ -312,7 +346,7 @@ void *nsl_map_remove(NslApi *api, i64 argc, void **argv)
     return api->bool_new(0);
 }
 
-void *nsl_map_clear(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_map_clear(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     V *m = (V *)argv[0];
@@ -441,9 +475,9 @@ static void *fmt_base(NslApi *api, i64 argc, void **argv, i64 base, const char *
     return api->str_new(tmp + p, (u64)(80 - p));
 }
 
-void *nsl_fmt_bin(NslApi *api, i64 argc, void **argv) { return fmt_base(api, argc, argv, 2, "bin"); }
-void *nsl_fmt_oct(NslApi *api, i64 argc, void **argv) { return fmt_base(api, argc, argv, 8, "oct"); }
-void *nsl_fmt_hex(NslApi *api, i64 argc, void **argv) { return fmt_base(api, argc, argv, 16, "hex"); }
+void *NSL_FN nsl_fmt_bin(NslApi *api, i64 argc, void **argv) { return fmt_base(api, argc, argv, 2, "bin"); }
+void *NSL_FN nsl_fmt_oct(NslApi *api, i64 argc, void **argv) { return fmt_base(api, argc, argv, 8, "oct"); }
+void *NSL_FN nsl_fmt_hex(NslApi *api, i64 argc, void **argv) { return fmt_base(api, argc, argv, 16, "hex"); }
 
 /* ------------------------------------------------------------------ */
 /* str: replace / substring / chars / chr / ord / repeat / pad / parse  */
@@ -461,7 +495,7 @@ static i64 bytes_find(const char *s, i64 n, const char *sub, i64 m, i64 from)
     return -1;
 }
 
-void *nsl_str_replace(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_str_replace(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     V *sv = (V *)argv[0], *ov = (V *)argv[1], *nv = (V *)argv[2];
@@ -488,7 +522,7 @@ void *nsl_str_replace(NslApi *api, i64 argc, void **argv)
     return api->str_new(out, (u64)p);
 }
 
-void *nsl_str_substring(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_str_substring(NslApi *api, i64 argc, void **argv)
 {
     V *sv = (V *)argv[0];
     if (sv->tag != TAG_STR) fail_msg(api, "error[SIU-E0515]: str.substring expects a string");
@@ -508,7 +542,7 @@ void *nsl_str_substring(NslApi *api, i64 argc, void **argv)
     return api->str_new(s + b1, (u64)(b2 - b1));
 }
 
-void *nsl_str_chars(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_str_chars(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     V *sv = (V *)argv[0];
@@ -525,7 +559,7 @@ void *nsl_str_chars(NslApi *api, i64 argc, void **argv)
     return out;
 }
 
-void *nsl_str_chr(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_str_chr(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     V *v = (V *)argv[0];
@@ -553,7 +587,7 @@ void *nsl_str_chr(NslApi *api, i64 argc, void **argv)
     return api->str_new(enc, (u64)w);
 }
 
-void *nsl_str_ord(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_str_ord(NslApi *api, i64 argc, void **argv)
 {
     V *sv = (V *)argv[0];
     if (sv->tag != TAG_STR) fail_msg(api, "error[SIU-E0515]: str.ord expects a string");
@@ -579,7 +613,7 @@ void *nsl_str_ord(NslApi *api, i64 argc, void **argv)
     return api->int_new((i64)out);
 }
 
-void *nsl_str_repeat(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_str_repeat(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     V *sv = (V *)argv[0];
@@ -647,15 +681,15 @@ static void *pad_impl(NslApi *api, i64 argc, void **argv, i64 at_start)
     return api->str_new(out, (u64)p);
 }
 
-void *nsl_str_pad_start(NslApi *api, i64 argc, void **argv) { return pad_impl(api, argc, argv, 1); }
-void *nsl_str_pad_end(NslApi *api, i64 argc, void **argv) { return pad_impl(api, argc, argv, 0); }
+void *NSL_FN nsl_str_pad_start(NslApi *api, i64 argc, void **argv) { return pad_impl(api, argc, argv, 1); }
+void *NSL_FN nsl_str_pad_end(NslApi *api, i64 argc, void **argv) { return pad_impl(api, argc, argv, 0); }
 
 static int is_space(u8 c)
 {
     return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
 }
 
-void *nsl_str_parse_int(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_str_parse_int(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     V *sv = (V *)argv[0];
@@ -726,10 +760,10 @@ static void *list_pred(NslApi *api, i64 argc, void **argv, i64 mode)
     return api->bool_new(mode ? 1 : 0);
 }
 
-void *nsl_list_all(NslApi *api, i64 argc, void **argv) { return list_pred(api, argc, argv, 1); }
-void *nsl_list_any(NslApi *api, i64 argc, void **argv) { return list_pred(api, argc, argv, 0); }
+void *NSL_FN nsl_list_all(NslApi *api, i64 argc, void **argv) { return list_pred(api, argc, argv, 1); }
+void *NSL_FN nsl_list_any(NslApi *api, i64 argc, void **argv) { return list_pred(api, argc, argv, 0); }
 
-void *nsl_list_each(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_list_each(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     V *l = (V *)argv[0];
@@ -779,14 +813,14 @@ static i64 attr_of(NslApi *api, const char *path)
     return (i64)a;
 }
 
-void *nsl_fs_exists(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_fs_exists(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     const char *p = (const char *)path_of(api, argv[0], "fs.exists");
     return api->bool_new(attr_of(api, p) >= 0 ? 1 : 0);
 }
 
-void *nsl_fs_is_file(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_fs_is_file(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     const char *p = (const char *)path_of(api, argv[0], "fs.is_file");
@@ -794,7 +828,7 @@ void *nsl_fs_is_file(NslApi *api, i64 argc, void **argv)
     return api->bool_new(a >= 0 && !(a & 0x10) ? 1 : 0);
 }
 
-void *nsl_fs_is_dir(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_fs_is_dir(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     const char *p = (const char *)path_of(api, argv[0], "fs.is_dir");
@@ -802,7 +836,7 @@ void *nsl_fs_is_dir(NslApi *api, i64 argc, void **argv)
     return api->bool_new(a >= 0 && (a & 0x10) ? 1 : 0);
 }
 
-void *nsl_fs_mkdir(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_fs_mkdir(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     const char *p = (const char *)path_of(api, argv[0], "fs.mkdir");
@@ -838,7 +872,7 @@ void *nsl_fs_mkdir(NslApi *api, i64 argc, void **argv)
     return api->nil;
 }
 
-void *nsl_fs_remove(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_fs_remove(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     const char *p = (const char *)path_of(api, argv[0], "fs.remove");
@@ -848,7 +882,7 @@ void *nsl_fs_remove(NslApi *api, i64 argc, void **argv)
     return api->nil;
 }
 
-void *nsl_fs_rename(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_fs_rename(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     const char *from = (const char *)path_of(api, argv[0], "fs.rename");
@@ -858,7 +892,7 @@ void *nsl_fs_rename(NslApi *api, i64 argc, void **argv)
     return api->nil;
 }
 
-void *nsl_fs_size(NslApi *api, i64 argc, void **argv)
+void *NSL_FN nsl_fs_size(NslApi *api, i64 argc, void **argv)
 {
     (void)argc;
     const char *p = (const char *)path_of(api, argv[0], "fs.size");
@@ -875,4 +909,400 @@ void *nsl_fs_size(NslApi *api, i64 argc, void **argv)
     (void)high;
     (void)low;
     return api->int_new((i64)((high & 0xFFFFFFFFULL) << 32 | (low & 0xFFFFFFFFULL)));
+}
+
+/* ====================================================================== */
+/* Syntax-level helpers: the globals and small module functions the native
+ * backend used to reject with SIU-E0405. Kept here rather than in the emitter
+ * because they are string/loop heavy and read far better as C. */
+/* ====================================================================== */
+
+static const char *vstr(V *v) { return (const char *)v->a; }
+static i64 vstrlen(V *v) { return v->b; }
+
+static i64 put_lit(char *buf, i64 p, const char *s)
+{
+    while (*s) buf[p++] = *s++;
+    return p;
+}
+
+/* "error[...]: <head><s><tail>\n" straight into api->fail */
+static void fail_with_str(NslApi *api, const char *head, const char *s, i64 n,
+                          const char *tail)
+{
+    i64 cap = 160 + n;
+    char *buf = (char *)api->alloc((u64)cap);
+    i64 p = 0;
+    p = put_lit(buf, p, head);
+    for (i64 i = 0; i < n; i++) buf[p++] = s[i];
+    p = put_lit(buf, p, tail);
+    api->fail(buf, (u64)p);
+}
+
+/* "error[...]: <head><a><mid><b><tail>" */
+static void fail_pair(NslApi *api, const char *head, i64 a, const char *mid,
+                      i64 b, const char *tail)
+{
+    char buf[224];
+    i64 p = 0;
+    p = put_lit(buf, p, head);
+    put_dec(buf, &p, a);
+    p = put_lit(buf, p, mid);
+    put_dec(buf, &p, b);
+    p = put_lit(buf, p, tail);
+    api->fail(buf, (u64)p);
+}
+
+void *NSL_FN nsl_global_range(NslApi *api, i64 argc, void **argv)
+{
+    i64 a = 0, b = 0, step = 1;
+    if (argc == 1) {
+        b = ((V *)argv[0])->a;
+    } else if (argc == 2) {
+        a = ((V *)argv[0])->a;
+        b = ((V *)argv[1])->a;
+    } else {
+        a = ((V *)argv[0])->a;
+        b = ((V *)argv[1])->a;
+        step = ((V *)argv[2])->a;
+    }
+    if (step == 0) {
+        fail_msg(api, "error[SIU-E0515]: range: step (argument 3) cannot be 0\n");
+    }
+    V *l = (V *)api->list_new();
+    if (step > 0) {
+        for (i64 i = a; i < b; i += step) api->list_push(l, api->int_new(i));
+    } else {
+        for (i64 i = a; i > b; i += step) api->list_push(l, api->int_new(i));
+    }
+    return l;
+}
+
+void *NSL_FN nsl_global_float(NslApi *api, i64 argc, void **argv)
+{
+    (void)argc;
+    V *v = (V *)argv[0];
+    if (v->tag == TAG_INT || v->tag == TAG_BOOL) {
+        return api->float_new((double)v->a);
+    }
+    if (v->tag == 1) return v;                        /* already a FLOAT */
+    if (v->tag == TAG_STR) {
+        const char *t = vstr(v);
+        char *end = (char *)0;
+        double r = api->strtod(t, &end);
+        const char *q = end;
+        while (*q == ' ' || *q == '\t' || *q == '\n' || *q == '\r') q++;
+        if (end == t || *q != 0) {
+            i64 n = vstrlen(v);
+            if (n > 200) n = 200;
+            fail_with_str(api, "error[SIU-E0515]: str \"", t, n,
+                          "\" cannot be parsed as a float");
+        }
+        return api->float_new(r);
+    }
+    fail_msg(api, "error[SIU-E0515]: float() expects int, float, bool or str\n");
+    return api->nil;
+}
+
+void *NSL_FN nsl_global_assert(NslApi *api, i64 argc, void **argv)
+{
+    V *cond = (V *)argv[0];
+    if (cond->tag != TAG_BOOL) {
+        fail_with_str(api, "error[SIU-E0510]: condition must be bool, got ",
+                      tag_name(cond->tag), slen(tag_name(cond->tag)), "");
+    }
+    if (cond->a != 0) return api->nil;
+    if (argc >= 2) {
+        V *m = (V *)argv[1];
+        if (m->tag != TAG_STR) {
+            fail_with_str(api, "error[SIU-E0515]: message must be str, got ",
+                          tag_name(m->tag), slen(tag_name(m->tag)), "");
+        }
+        fail_with_str(api, "error[SIU-E0508]: assertion failed: condition expression: ",
+                      vstr(m), vstrlen(m), "");
+    }
+    fail_msg(api, "error[SIU-E0508]: assertion failed: condition expression");
+    return api->nil;
+}
+
+void *NSL_FN nsl_global_error(NslApi *api, i64 argc, void **argv)
+{
+    (void)argc;
+    V *m = (V *)argv[0];
+    if (m->tag != TAG_STR) {
+        fail_msg(api, "error[SIU-E0515]: error() message must be str\n");
+    }
+    fail_with_str(api, "error[SIU-E0509]: program raised an error: ", vstr(m),
+                  vstrlen(m), "");
+    return api->nil;
+}
+
+static void write_all(NslApi *api, i64 argc, void **argv, i64 newline)
+{
+    for (i64 i = 0; i < argc; i++) {
+        if (i > 0) api->write_err(" ", 1);
+        V *s = (V *)api->to_str(argv[i]);
+        api->write_err(vstr(s), (u64)vstrlen(s));
+    }
+    if (newline) api->write_err("\n", 1);
+}
+
+void *NSL_FN nsl_global_eprint(NslApi *api, i64 argc, void **argv)
+{
+    write_all(api, argc, argv, 0);
+    return api->nil;
+}
+
+void *NSL_FN nsl_global_eprintln(NslApi *api, i64 argc, void **argv)
+{
+    write_all(api, argc, argv, 1);
+    return api->nil;
+}
+
+void *NSL_FN nsl_test_assert_eq(NslApi *api, i64 argc, void **argv)
+{
+    V *act = (V *)argv[0];
+    V *exp = (V *)argv[1];
+    if (api->veq(act, exp)) return api->nil;
+    V *as = (V *)api->to_str(act);
+    V *es = (V *)api->to_str(exp);
+    i64 cap = 160 + vstrlen(as) + vstrlen(es) + (argc >= 3 ? vstrlen((V *)argv[2]) : 0);
+    char *buf = (char *)api->alloc((u64)cap);
+    i64 p = 0;
+    p = put_lit(buf, p, "error[SIU-E0508]: assertion failed: expected ");
+    for (i64 i = 0; i < vstrlen(es); i++) buf[p++] = vstr(es)[i];
+    p = put_lit(buf, p, ", got ");
+    for (i64 i = 0; i < vstrlen(as); i++) buf[p++] = vstr(as)[i];
+    if (argc >= 3) {
+        V *m = (V *)argv[2];
+        p = put_lit(buf, p, ": ");
+        for (i64 i = 0; i < vstrlen(m); i++) buf[p++] = vstr(m)[i];
+    }
+    p = put_lit(buf, p, "\n");
+    api->fail(buf, (u64)p);
+    return api->nil;
+}
+
+void *NSL_FN nsl_test_assert_true(NslApi *api, i64 argc, void **argv)
+{
+    V *cond = (V *)argv[0];
+    if (cond->tag != TAG_BOOL) {
+        fail_with_str(api, "error[SIU-E0510]: condition must be a bool, got ",
+                      tag_name(cond->tag), slen(tag_name(cond->tag)), "");
+    }
+    if (cond->a != 0) return api->nil;
+    if (argc >= 2) {
+        V *m = (V *)argv[1];
+        fail_with_str(api, "error[SIU-E0508]: assertion failed: ", vstr(m),
+                      vstrlen(m), "");
+    }
+    fail_msg(api, "error[SIU-E0508]: assertion failed: condition is false");
+    return api->nil;
+}
+
+void *NSL_FN nsl_test_fail(NslApi *api, i64 argc, void **argv)
+{
+    (void)argc;
+    V *m = (V *)argv[0];
+    fail_with_str(api, "error[SIU-E0509]: program raised an error: ", vstr(m),
+                  vstrlen(m), "");
+    return api->nil;
+}
+
+void *NSL_FN nsl_diag_warn(NslApi *api, i64 argc, void **argv)
+{
+    V *m = (V *)argv[0];
+    V *s = (V *)api->to_str(m);
+    i64 n = vstrlen(s);
+    /* argv[1..3], when present, are the call-site file/line/col the VM prints
+     * as the "  --> file:line:col" trail */
+    i64 flen = (argc >= 4) ? vstrlen((V *)argv[1]) : 0;
+    char *buf = (char *)api->alloc((u64)(n + flen + 64));
+    i64 p = 0;
+    p = put_lit(buf, p, "warning[SIU-W0901]: ");
+    for (i64 i = 0; i < n; i++) buf[p++] = vstr(s)[i];
+    p = put_lit(buf, p, "\n");
+    if (argc >= 4 && flen > 0) {
+        p = put_lit(buf, p, "  --> ");
+        for (i64 i = 0; i < flen; i++) buf[p++] = vstr((V *)argv[1])[i];
+        buf[p++] = ':';
+        put_dec(buf, &p, ((V *)argv[2])->a);
+        buf[p++] = ':';
+        put_dec(buf, &p, ((V *)argv[3])->a);
+        p = put_lit(buf, p, "\n");
+    }
+    api->write_err(buf, (u64)p);
+    return api->nil;
+}
+
+void *NSL_FN nsl_diag_info(NslApi *api, i64 argc, void **argv)
+{
+    (void)argc;
+    V *m = (V *)argv[0];
+    V *s = (V *)api->to_str(m);
+    i64 n = vstrlen(s);
+    char *buf = (char *)api->alloc((u64)(n + 16));
+    i64 p = 0;
+    p = put_lit(buf, p, "siu: ");
+    for (i64 i = 0; i < n; i++) buf[p++] = vstr(s)[i];
+    p = put_lit(buf, p, "\n");
+    api->write_err(buf, (u64)p);
+    return api->nil;
+}
+
+/* fmt.format(template, ...): positional {} placeholders, {{ and }} escapes. */
+void *NSL_FN nsl_fmt_format(NslApi *api, i64 argc, void **argv)
+{
+    V *tpl = (V *)argv[0];
+    const char *t = vstr(tpl);
+    i64 tn = vstrlen(tpl);
+    i64 nargs = argc - 1;
+
+    i64 expected = 0;
+    for (i64 i = 0; i < tn; i++) {
+        if (t[i] == '{') {
+            if (i + 1 < tn && t[i + 1] == '{') { i++; continue; }
+            if (i + 1 < tn && t[i + 1] == '}') { expected++; i++; continue; }
+            fail_pair(api, "error[SIU-E0515]: fmt.format: character ", i + 1,
+                      " in the template is a lone '{'", 0,
+                      " (write {{ or {} instead)");
+        }
+        if (t[i] == '}') {
+            if (i + 1 < tn && t[i + 1] == '}') { i++; continue; }
+            fail_pair(api, "error[SIU-E0515]: fmt.format: character ", i + 1,
+                      " in the template is a lone '}'", 0, " (write }} instead)");
+        }
+    }
+    if (expected != nargs) {
+        char buf[192];
+        i64 p = 0;
+        p = put_lit(buf, p, "error[SIU-E0506]: function \"fmt.format\" expects ");
+        put_dec(buf, &p, expected);
+        p = put_lit(buf, p, " placeholder arguments, the template has ");
+        put_dec(buf, &p, expected);
+        p = put_lit(buf, p, " {}, but ");
+        put_dec(buf, &p, nargs);
+        p = put_lit(buf, p, " were passed\n");
+        api->fail(buf, (u64)p);
+    }
+
+    V **ps = (V **)api->alloc((u64)((nargs ? nargs : 1) * 8));
+    i64 total = tn + 1;
+    for (i64 k = 0; k < nargs; k++) {
+        V *s = (V *)api->to_str(argv[1 + k]);
+        ps[k] = s;
+        total += vstrlen(s);
+    }
+    char *out = (char *)api->alloc((u64)total);
+    i64 p = 0;
+    i64 ai = 0;
+    for (i64 i = 0; i < tn; i++) {
+        if (t[i] == '{' && i + 1 < tn && t[i + 1] == '{') { out[p++] = '{'; i++; continue; }
+        if (t[i] == '}' && i + 1 < tn && t[i + 1] == '}') { out[p++] = '}'; i++; continue; }
+        if (t[i] == '{' && i + 1 < tn && t[i + 1] == '}') {
+            V *s = ps[ai++];
+            for (i64 j = 0; j < vstrlen(s); j++) out[p++] = vstr(s)[j];
+            i++;
+            continue;
+        }
+        out[p++] = t[i];
+    }
+    return api->str_new(out, (u64)p);
+}
+
+/* list.sort_by(list, fn): stable bottom-up merge sort with a comparator that
+ * returns int/float, exactly like mod_list.c. */
+static i64 sort_cmp(NslApi *api, void *fn, V *a, V *b)
+{
+    V *r = (V *)api->call2(fn, a, b);
+    if (r == 0) return 0;
+    if (r->tag == TAG_INT) return r->a;
+    if (r->tag == 1) {
+        double d;
+        i64 bits = r->a;
+        /* FLOAT payload is the raw IEEE-754 double in a */
+        for (i64 k = 0; k < 8; k++) ((unsigned char *)&d)[k] = (unsigned char)((bits >> (8 * k)) & 0xFF);
+        return (i64)d;
+    }
+    fail_msg(api, "error[SIU-E0515]: list.sort_by comparator must return int/float\n");
+    return 0;
+}
+
+void *NSL_FN nsl_list_sort_by(NslApi *api, i64 argc, void **argv)
+{
+    (void)argc;
+    V *l = (V *)argv[0];
+    void *fn = argv[1];
+    if (l->tag != TAG_LIST) fail_msg(api, "error[SIU-E0515]: list.sort_by expects a list");
+    i64 n = l->b;
+    V **src = (V **)api->alloc((u64)((n ? n : 1) * 8));
+    V **tmp = (V **)api->alloc((u64)((n ? n : 1) * 8));
+    for (i64 i = 0; i < n; i++) src[i] = ((V **)l->a)[i];
+    for (i64 width = 1; width < n; width *= 2) {
+        for (i64 lo = 0; lo < n; lo += 2 * width) {
+            i64 mid = lo + width < n ? lo + width : n;
+            i64 hi = lo + 2 * width < n ? lo + 2 * width : n;
+            i64 i = lo, j = mid, k = lo;
+            while (i < mid && j < hi) {
+                if (sort_cmp(api, fn, src[i], src[j]) <= 0) tmp[k++] = src[i++];
+                else tmp[k++] = src[j++];
+            }
+            while (i < mid) tmp[k++] = src[i++];
+            while (j < hi) tmp[k++] = src[j++];
+        }
+        for (i64 i = 0; i < n; i++) src[i] = tmp[i];
+    }
+    V *out = (V *)api->list_new();
+    for (i64 i = 0; i < n; i++) api->list_push(out, src[i]);
+    return out;
+}
+
+void *NSL_FN nsl_fs_append_text(NslApi *api, i64 argc, void **argv)
+{
+    (void)argc;
+    V *pv = (V *)argv[0];
+    V *tv = (V *)argv[1];
+    void *f = api->fopen(vstr(pv), "ab");
+    if (f) {
+        i64 n = vstrlen(tv);
+        if (n > 0) api->fwrite(vstr(tv), 1, (u64)n, f);
+        api->fclose(f);
+    }
+    return api->nil;
+}
+
+void *NSL_FN nsl_fs_write_bytes(NslApi *api, i64 argc, void **argv)
+{
+    (void)argc;
+    V *pv = (V *)argv[0];
+    V *l = (V *)argv[1];
+    if (l->tag != TAG_LIST) fail_msg(api, "error[SIU-E0515]: fs.write_bytes expects a list");
+    i64 n = l->b;
+    V **items = (V **)l->a;
+    unsigned char *buf = (unsigned char *)api->alloc((u64)(n ? n : 1));
+    for (i64 i = 0; i < n; i++) {
+        V *e = items[i];
+        if (e->tag != TAG_INT) {
+            char buf2[192];
+            i64 p2 = 0;
+            p2 = put_lit(buf2, p2, "error[SIU-E0313]: byte values must be ints in 0..255 (element ");
+            put_dec(buf2, &p2, i);
+            p2 = put_lit(buf2, p2, " = 0, actual type ");
+            const char *tn = tag_name(e->tag);
+            p2 = put_lit(buf2, p2, tn);
+            p2 = put_lit(buf2, p2, ")");
+            api->fail(buf2, (u64)p2);
+        }
+        if (e->a < 0 || e->a > 255) {
+            fail_pair(api, "error[SIU-E0313]: byte values must be ints in 0..255 (element ",
+                      i, " = ", e->a, ")");
+        }
+        buf[i] = (unsigned char)e->a;
+    }
+    void *f = api->fopen(vstr(pv), "wb");
+    if (f) {
+        if (n > 0) api->fwrite(buf, 1, (u64)n, f);
+        api->fclose(f);
+    }
+    return api->nil;
 }

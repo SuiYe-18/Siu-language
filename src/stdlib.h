@@ -49,6 +49,7 @@ const NativeEntry *stdlib_builtin(int index);          /* 0..11 */
 int                stdlib_builtin_index(const char *name); /* -1 on miss */
 const char *const *stdlib_module_names(size_t *count);     /* 20 built-in modules */
 bool               stdlib_module_exists(const char *name);
+size_t             stdlib_module_count(const char *name);  /* exported functions; 0 = not in this build */
 bool               stdlib_all_have_fn(void);
 
 /* Per-module registry accessors (implemented in the corresponding mod_*.c) */

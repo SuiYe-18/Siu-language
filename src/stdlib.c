@@ -394,6 +394,16 @@ const char *const *stdlib_module_names(size_t *count) {
     return g_module_names;
 }
 
+size_t stdlib_module_count(const char *name) {
+    if (!name) return 0;
+    ensure_table();
+    size_t n = 0;
+    for (size_t i = 0; i < g_n; i++) {
+        if (strcmp(g_all[i].module, name) == 0) n++;
+    }
+    return n;
+}
+
 bool stdlib_module_exists(const char *name) {
     if (!name) return false;
     for (int i = 0; i < 21; i++) {

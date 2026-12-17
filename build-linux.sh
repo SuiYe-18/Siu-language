@@ -8,9 +8,9 @@ CFLAGS="${CFLAGS:--std=c11 -Wall -Wextra -Werror -O2 -D_GNU_SOURCE -D_POSIX_C_SO
 OUT="${OUT:-build_linux}"
 
 CORE="array ast bytecode common compiler diag errors hashmap json_internal lexer main nativegen parser resolver stdlib strbuf tokens platform_posix utf8 value vm pe elf_pack"
-MODS="mod_math mod_str mod_list mod_map mod_io mod_fs mod_path mod_json mod_time_posix mod_rand_posix mod_env_posix mod_hash mod_re mod_os mod_fmt mod_test mod_diag mod_game_stub mod_net_stub"
+MODS="mod_math mod_str mod_list mod_map mod_io mod_fs mod_path mod_json mod_time_posix mod_rand_posix mod_env_posix mod_hash mod_re mod_os mod_fmt mod_test mod_diag mod_game_stub mod_net_posix"
 RTCORE="array bytecode common diag errors hashmap json_internal lexer platform_posix stdlib strbuf tokens utf8 value vm pe"
-RTMODS="mod_math mod_str mod_list mod_map mod_io mod_fs mod_path mod_json mod_time_posix mod_rand_posix mod_env_posix mod_hash mod_re mod_os mod_fmt mod_test mod_diag mod_game_stub mod_net_stub"
+RTMODS="mod_math mod_str mod_list mod_map mod_io mod_fs mod_path mod_json mod_time_posix mod_rand_posix mod_env_posix mod_hash mod_re mod_os mod_fmt mod_test mod_diag mod_game_stub mod_net_posix"
 
 mkdir -p "$OUT" build
 rm -f "$OUT"/*.o "$OUT/siu"

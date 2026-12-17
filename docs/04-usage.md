@@ -119,18 +119,16 @@ The native backend wires the globals and most of the standard library. As of the
 
 | State | Coverage |
 | --- | --- |
-| Supported (Windows) | the 12 globals; `io`, `time`, `rand`, `env`, `hash`, `re`, `path`, `json`, all of `str`, `fmt` except `format`, all of `math`, `os.run`, `os.exit`, `os.arch`, `os.pid`, `os.platform`; `fs.read_text`, `fs.write_text`, `fs.list_dir`, `fs.exists`, `fs.is_file`, `fs.is_dir`, `fs.mkdir`, `fs.remove`, `fs.rename`, `fs.size`; `list.all`, `list.any`, `list.each` |
-| Supported (Linux) | the same core plus `time.*`, all of `fs` listed above, `os.arch`, `os.platform`, `os.pid`, `os.run`, `env.args`, `rand.*` |
-| Not supported (Linux) | `net`, `audio`, `input`, `game` |
-| Not supported | whole modules: `test`, `diag`, `net` |
-| Not supported | `fs`: `append_text`, `write_bytes`, `disk_free`, `disk_total` |
-| Not supported | `list`: `sort_by` |
-| Not supported | console: `audio.play`, `audio.stop`, `input.mouse` |
+| Supported (Windows) | the 12 globals and every function of `io`, `time`, `rand`, `env`, `hash`, `re`, `path`, `json`, `str`, `fmt`, `math`, `list`, `map`, `test`, `diag`, `os`, and `fs` — the full 149-function registry |
+| Supported (Linux) | the same 149 functions, with `os.platform()` = `linux`, `os.arch()` = `x86_64`, and POSIX `time`/`rand`/`env`/`fs` behind them |
+| Not supported | `net` (26 functions): HTTP, sockets, and WebSocket need the runtime module, not emitted code |
+| Not available on Linux | `audio`, `input`, `game`: Win32 multimedia, Raw Input, and a console game loop. `import audio` fails at compile time with `SIU-E0306` and a help line naming the alternatives |
 | Not supported | empty map literals: `let m = {}` |
 
-The table was re-checked against the dispatch in `src/nativegen.c` for 0.2.1; several entries that older
+The table is re-checked against the dispatch in `src/nativegen.c` for 0.2.1; several entries that older
 docs listed (`list.pop`, `list.insert`, `map.entries`, `time.now_ms`, `path.join`, …) are wired now.
-When this page and the switch disagree, the switch is right.
+When this page and the switch disagree, the switch is right. `docs/native-coverage.md` is the
+generated per-module proof, and `./scripts/native-stdlib-audit.py --strict` is how it is rechecked.
 
 Calling any of those with `--pc=nat` fails at **build time** with `SIU-E0405`. It does not silently produce a binary that crashes later. That failure mode is deliberate: a build error you can read beats a runtime surprise you have to debug.
 
@@ -209,7 +207,13 @@ Use `fmt.fixed` when a float needs to look like a number. Converting a float wit
 
 ## Network
 
-`net` needs Winsock, WinINet and WinHTTP, so it runs under plain `siu` and `--pc=exe`; `--pc=nat` rejects it at build time with `SIU-E0405`. HTTP goes through WinINet, which means https works without a bundled TLS stack and the Windows proxy settings apply.
+`net` needs the socket layer at runtime, so it runs under plain `siu` and `--pc=exe`; the native
+backends reject it at build time with `SIU-E0405` and name the function. On Windows HTTP goes through
+WinINet, so https works without a bundled TLS stack and the system proxy settings apply. On Linux the
+same calls are backed by BSD sockets for TCP/UDP/WebSocket, and by `curl(1)` for HTTP and HTTPS —
+which means https works there too, but a machine without curl reports `SIU-E1001` with a message
+that says why. `wss://` is Windows-only: there is no TLS stack inside the Linux binary, and
+`net.ws_connect("wss://…")` raises `SIU-E1002` rather than pretending.
 
 ```siu
 import net

@@ -399,6 +399,21 @@ static void load_imports_of(ModuleGraph *g, ModuleUnit *u, DiagList *dl)
                 }
                 continue;
             }
+#ifndef _WIN32
+            /* The Linux build ships no Win32 multimedia: audio/input/game are
+             * deliberately absent, so say that instead of failing later on
+             * "unknown function audio.play". */
+            if (stdlib_module_count(mname) == 0) {
+                Diagnostic *d = mk_diag(dl, SEV_ERROR, PH_RESOLVE, SIU_E0306,
+                                        s->span,
+                                        "the module '%s' is not available in this build", mname);
+                if (d) {
+                    diag_help(d, "audio, input and game are Windows-only in Siu 0.2.1; "
+                                 "the Linux build provides io, fs, os and net instead");
+                }
+                continue;
+            }
+#endif
             ModuleUnit *b = mg_find_builtin(g, mname);
             if (!b) b = make_builtin(g, mname);
         } else {
