@@ -1400,6 +1400,11 @@ static void c_mod_call(G *g,Node *e){
             emit_nsl_call(g,e,NSL_OFF_FMTFORMAT,n); return;
         }
         else goto bad;
+    } else if(!strcmp(mmod,"net")){
+        /* url_encode is pure string work, so it survives native builds; the
+         * rest of net needs the socket layer and stays VM-only. */
+        if(!strcmp(fn,"url_encode")){ if(n!=1) goto bad; emit_nsl_call(g,e,NSL_OFF_NETURLENCODE,1); return; }
+        else goto bad;
     } else if(!strcmp(mmod,"list")){
         if(!strcmp(fn,"push")){ if(n!=2) goto bad; L2(); rt=RT_LIST_PUSH; }
         else if(!strcmp(fn,"pop")){ if(n!=1) goto bad; emit_nsl_call(g,e,NSL_OFF_POP,1); return; }

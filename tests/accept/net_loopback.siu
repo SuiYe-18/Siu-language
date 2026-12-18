@@ -1,0 +1,19 @@
+import net
+
+let srv = net.tcp_listen(45671, "127.0.0.1")
+let cli = net.tcp_connect("127.0.0.1", 45671)
+let ses = net.tcp_accept(srv)
+let sent = net.tcp_send(cli, "ping")
+let got = net.tcp_recv(ses, 64, 2000)
+println(got .. ":" .. str(sent))
+net.tcp_close(cli)
+net.tcp_close(ses)
+net.tcp_close(srv)
+
+let u = net.udp_bind(45672, "127.0.0.1")
+net.udp_sendto(u, "127.0.0.1", 45672, "hello")
+let r = net.udp_recvfrom(u, 64, 2000)
+println(r[0] .. " " .. r[1])
+net.udp_close(u)
+
+println(str(net.tcp_ping("127.0.0.1", 45671, 300)))

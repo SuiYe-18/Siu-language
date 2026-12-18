@@ -1306,3 +1306,34 @@ void *NSL_FN nsl_fs_write_bytes(NslApi *api, i64 argc, void **argv)
     }
     return api->nil;
 }
+
+/* net.url_encode: the one net function that is pure computation, so the native
+ * backend can emit it. Same rule as the VM: A-Z a-z 0-9 - _ . ~ survive,
+ * everything else becomes %XX with upper-case hex. */
+void *NSL_FN nsl_net_url_encode(NslApi *api, i64 argc, void **argv)
+{
+    (void)argc;
+    V *sv = (V *)argv[0];
+    if (sv->tag != TAG_STR) {
+        const char *tn = tag_name(sv->tag);
+        fail_with_str(api, "error[SIU-E0515]: net.url_encode argument 1 must be str, got ",
+                      tn, slen(tn), "");
+    }
+    const char *s = vstr(sv);
+    i64 n = vstrlen(sv);
+    char *out = (char *)api->alloc((u64)(n * 3 + 1));
+    static const char hex[] = "0123456789ABCDEF";
+    i64 p = 0;
+    for (i64 i = 0; i < n; i++) {
+        unsigned char ch = (unsigned char)s[i];
+        if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
+            (ch >= '0' && ch <= '9') || ch == '-' || ch == '_' || ch == '.' || ch == '~') {
+            out[p++] = (char)ch;
+        } else {
+            out[p++] = '%';
+            out[p++] = hex[ch >> 4];
+            out[p++] = hex[ch & 15];
+        }
+    }
+    return api->str_new(out, (u64)p);
+}

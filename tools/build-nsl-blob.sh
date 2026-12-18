@@ -107,6 +107,7 @@ names = {
     "nsl_test_fail": "TESTFAIL",
     "nsl_diag_warn": "DIAGWARN",
     "nsl_diag_info": "DIAGINFO",
+    "nsl_net_url_encode": "NETURLENCODE",
 }
 
 missing = [n for n in names if n not in offs]

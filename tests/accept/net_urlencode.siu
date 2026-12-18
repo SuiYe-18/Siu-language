@@ -1,0 +1,7 @@
+import net
+
+println(net.url_encode("a b/c?d=e&f~"))
+println(net.url_encode("plain-Text_1.2~"))
+println(net.url_encode("你好 world"))
+println(net.url_encode(""))
+println(net.url_encode("100% & more"))

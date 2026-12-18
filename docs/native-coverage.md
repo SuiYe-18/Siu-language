@@ -17,7 +17,7 @@ A function is **named** when the native dispatcher has a branch for it. Named is
 | `list` | 20 | 20 | — |
 | `map` | 10 | 10 | — |
 | `math` | 20 | 20 | — |
-| `net` | 26 | 0 | `download`, `get`, `headers`, `post`, `post_json`, `request`, `set_insecure`, `set_proxy`, `set_timeout`, `status`, `tcp_accept`, `tcp_close`, `tcp_connect`, `tcp_listen`, `tcp_ping`, `tcp_recv`, `tcp_send`, `udp_bind`, `udp_close`, `udp_recvfrom`, `udp_sendto`, `url_encode`, `ws_close`, `ws_connect`, `ws_recv`, `ws_send` |
+| `net` | 26 | 1 | `download`, `get`, `headers`, `post`, `post_json`, `request`, `set_insecure`, `set_proxy`, `set_timeout`, `status`, `tcp_accept`, `tcp_close`, `tcp_connect`, `tcp_listen`, `tcp_ping`, `tcp_recv`, `tcp_send`, `udp_bind`, `udp_close`, `udp_recvfrom`, `udp_sendto`, `ws_close`, `ws_connect`, `ws_recv`, `ws_send` |
 | `os` | 5 | 5 | — |
 | `path` | 7 | 7 | — |
 | `rand` | 5 | 5 | — |
@@ -26,6 +26,6 @@ A function is **named** when the native dispatcher has a branch for it. Named is
 | `test` | 3 | 3 | — |
 | `time` | 5 | 5 | — |
 
-Total missing: **26**.
+Total missing: **25**.
 
 Regenerate with `./scripts/native-stdlib-audit.py --write docs/native-coverage.md`.

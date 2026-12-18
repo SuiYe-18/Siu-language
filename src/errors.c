@@ -626,16 +626,16 @@ static const char *e0804_related[] = { SIU_E0803, SIU_E0801 };
 
 /* ---- E10xx net ---- */
 static const char *e1001_causes[] = {
-    "The url does not start with http:// or https://, has no host, or Winsock/WinINet could not start",
+    "The url has no host or no http(s):// prefix, or the platform has no HTTP backend: WinINet is missing on Windows, curl(1) is missing on Linux",
 };
 static const char *e1001_fixes[] = {
     "Pass a full url such as \"https://example.com/api\"",
-    "Check that the port in the url is a number in 1..65535",
+    "On Linux install curl (apt install curl); the compiler needs no TLS stack of its own",
 };
 static const char *e1001_related[] = { SIU_E1002, SIU_E1003 };
 
 static const char *e1002_causes[] = {
-    "The HTTP request failed: the host is unreachable, TLS was rejected, the timeout expired, or the server returned a status >= 400",
+    "The HTTP request failed: the host is unreachable, TLS was rejected, the timeout expired, the server returned a status >= 400, or the url asked for wss:// while the Linux build has no TLS stack",
 };
 static const char *e1002_fixes[] = {
     "Check the host, the path and the request headers",
@@ -648,7 +648,7 @@ static const char *e1003_causes[] = {
 };
 static const char *e1003_fixes[] = {
     "Check the host name and that the port is listening",
-    "On Windows, check the firewall prompt for this program",
+    "On Windows allow this program through the firewall; on Linux check that nothing else holds the port",
 };
 static const char *e1003_related[] = { SIU_E1004 };
 
@@ -937,20 +937,20 @@ static const ErrorInfo kErrors[81] = {
       "Bytecode structure is corrupted: {detail}",
       e0804_causes, 1, e0804_fixes, 1, e0804_related, 2, "always" },
 
-    { SIU_E1001, "net", "Invalid url or no network stack",
-      "Cannot start the network request: {detail}",
+    { SIU_E1001, "net", "Network request could not start",
+      "{method} {url}: {detail}",
       e1001_causes, 1, e1001_fixes, 2, e1001_related, 2, "always" },
     { SIU_E1002, "net", "HTTP request failed",
-      "HTTP request failed: {detail}",
+      "HTTP {status} for {method} {url}, or {method} {url}: {detail} when there was no response",
       e1002_causes, 1, e1002_fixes, 2, e1002_related, 1, "always" },
     { SIU_E1003, "net", "Connection failed",
-      "Network connection failed: {detail}",
+      "{detail}",
       e1003_causes, 1, e1003_fixes, 2, e1003_related, 1, "always" },
     { SIU_E1004, "net", "Bad network handle",
-      "Network handle {handle} is not usable: {detail}",
+      "handle {handle} is not an open {kind} socket",
       e1004_causes, 1, e1004_fixes, 1, e1004_related, 2, "always" },
     { SIU_E1005, "net", "Socket input/output failed",
-      "Socket operation failed: {detail}",
+      "{detail}",
       e1005_causes, 1, e1005_fixes, 2, e1005_related, 2, "always" },
 
     { SIU_E9000, "internal", "Internal error",

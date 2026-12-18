@@ -97,4 +97,10 @@ od -An -tx1 -N4 /tmp/siu-smoke-fizz.elf | tr -d ' \n' | grep -qx '7f454c46' || {
 out="$(/tmp/siu-smoke-fizz.elf)"
 printf '%s\n' "$out" | grep -qx 'Fizz'
 
+echo "[smoke] native net.url_encode"
+./bin/siu tests/accept/net_urlencode.siu -o /tmp/siu-smoke-ue --pc=elf >/dev/null
+[ -s /tmp/siu-smoke-ue.elf ] || { echo "FAIL no ELF for url_encode"; exit 1; }
+first="$(/tmp/siu-smoke-ue.elf | head -1)"
+[ "$first" = "a%20b%2Fc%3Fd%3De%26f~" ] || { echo "FAIL url_encode elf: $first"; exit 1; }
+
 echo "[smoke] PASS"

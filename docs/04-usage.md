@@ -109,7 +109,7 @@ Choosing a backend is the first real decision, so make it deliberately.
 
 **`--pc=exe`** wraps the program together with an embedded runtime. It exists as an escape hatch for code the native backend has not learned yet. Do not treat a 350 KB artifact as the normal output: if you get one because you asked for it, fine; if you get one when you asked for native, something is wrong.
 
-**`--pc=elf`** on Linux now means the native machine-code backend, the same generator as `--pc=nat`: direct x86-64 code, hand-written ELF64 structures, no VM and no bytecode. **`--pc=elfvm`** keeps the earlier packaging: it starts from the `siu-rt` runtime ELF, appends a `SIUD` payload plus `SIUE` footer, and runs the embedded VM from `/proc/self/exe` (about 370 KB).
+**`--pc=elf`** on Linux now means the native machine-code backend, the same generator as `--pc=nat`: direct x86-64 code, hand-written ELF64 structures, no VM and no bytecode. **`--pc=elfvm`** is the Linux equal of `--pc=exe`: it starts from the `siu-rt` runtime ELF, appends a `SIUD` payload plus `SIUE` footer, and runs the embedded VM from `/proc/self/exe` (about 370 KB). Same rules as `--pc=exe`: it exists so code the native backend cannot emit still ships as one file — `net` is the current example — not as the default output.
 
 Practical rule: build native, and fall back to plain `siu` (or `--pc=elfvm` on Linux) for the parts native cannot do yet. A native Linux ELF runs without the compiler beside it.
 

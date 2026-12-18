@@ -38,10 +38,11 @@ the relocation entries by hand. The output is a non-PIE `ET_EXEC` at
 `0x400000`, with `/lib64/ld-linux-x86-64.so.2` as interpreter and only
 `libc.so.6` plus `libm.so.6` as dependencies. A typical program is 36–40 KB.
 
-The old self-contained package is still available as `--pc=elfvm`: it copies
-the `siu-rt` ELF, appends the bytecode and source package, and runs the VM from
-`/proc/self/exe`. It is around 370 KB and exists only for comparison and
-fallback.
+The self-contained package is `--pc=elfvm`, the Linux counterpart of
+`--pc=exe`: it copies the `siu-rt` ELF, appends the bytecode and source package,
+and runs the VM from `/proc/self/exe`. It is around 370 KB. Use it when the
+program needs what native cannot emit yet — `net` today — or when the VM's
+semantics matter more than the file size.
 
 `-check --json` emits the same JSONL diagnostic contract as on Windows, with
 `primary.line` / `primary.column` 1-based. The VS Code extension consumes this
