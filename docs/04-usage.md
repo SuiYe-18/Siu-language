@@ -120,8 +120,8 @@ The native backend wires the globals and most of the standard library. As of the
 | State | Coverage |
 | --- | --- |
 | Supported (Windows) | the 12 globals and every function of `io`, `time`, `rand`, `env`, `hash`, `re`, `path`, `json`, `str`, `fmt`, `math`, `list`, `map`, `test`, `diag`, `os`, and `fs` — the full 149-function registry |
-| Supported (Linux) | the same 149 functions, plus the 26 `net` functions the VM runs on POSIX, with `os.platform()` = `linux`, `os.arch()` = `x86_64`, and POSIX `time`/`rand`/`env`/`fs` behind them — 175 in total |
-| Not supported | `net` (26 functions): HTTP, sockets, and WebSocket need the runtime module, not emitted code |
+| Supported (Linux) | the same 149 functions plus `net.url_encode`, with `os.platform()` = `linux`, `os.arch()` = `x86_64`, and POSIX `time`/`rand`/`env`/`fs` behind them — 150 of the 175 the Linux build registers |
+| Not supported | `net` except `net.url_encode` (25 functions): HTTP, sockets, and WebSocket need the runtime module, not emitted code |
 | Not available on Linux | `audio`, `input`, `game`: Win32 multimedia, Raw Input, and a console game loop. `import audio` fails at compile time with `SIU-E0306` and a help line naming the alternatives |
 | Not supported | empty map literals: `let m = {}` |
 
@@ -385,7 +385,7 @@ If you are working on this repo, the rule is that a number from anywhere other t
 | Source size | 64 MB |
 | JSON nesting | 200 |
 
-Platform: Windows x64 only. A POSIX platform layer exists in the source tree, but it is not a supported target in 0.2.1 and should not be relied on.
+Platforms: Windows x64 and Linux x64. On Linux the 149 portable functions and `net.url_encode` build natively; `audio`, `input` and `game` are Windows-only and are rejected at compile time with `SIU-E0306`.
 
 Not present, and not coming soon: generics, threads, async, a package manager, a module registry, dependency resolution. `import` reaches built-in modules and local files, and stops there.
 

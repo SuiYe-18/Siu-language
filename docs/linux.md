@@ -125,5 +125,6 @@ Verified on this tree:
 - `wss://` is not available on Linux for the same reason there is no TLS in the
   binary: `net.ws_connect("wss://...")` raises `SIU-E1002` with an explicit
   message. `ws://` is fully implemented, including ping/pong and masked frames.
-- The native backend (`--pc=elf`) still rejects `net`: those functions need the
-  socket layer at runtime, and the ELF path only links libc symbols it emits.
+- The native backend (`--pc=elf`) rejects `net` except `net.url_encode`: the
+  other 25 calls need the socket layer at runtime, and the ELF path only links
+  the libc symbols it emits. `docs/native-coverage.md` lists them.

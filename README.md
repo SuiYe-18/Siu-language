@@ -432,7 +432,7 @@ implementations in `src/mod_time_posix.c`, `src/mod_rand_posix.c`, and
 
 ## Limits
 
-Windows x64 and Linux x64 are supported targets. Linux `--pc=elf` embeds the VM and bytecode in a self-contained ELF (about 370 KB); it is not a direct native-code backend. The Windows-only `net`, `audio`/`input`/`game` modules are currently stubs on Linux, so `-stdlib --json` reports fewer functions there. See `docs/linux.md`.
+Windows x64 and Linux x64 are supported targets. On both, `--pc=elf`/`--pc=nat` is the direct native-code backend; `--pc=elfvm` is the Linux image that carries the VM and bytecode (about 370 KB). `net` is a real module on Linux — HTTP and sockets go through `curl(1)` and BSD sockets — but only `net.url_encode` is emitted natively; the other 25 calls need the VM, so `--pc=elfvm` is the Linux output that runs them. `audio`, `input` and `game` do not exist on Linux, so `-stdlib --json` reports 175 functions there against 189 on Windows. See `docs/linux.md`.
 
 No generics, no threads, no async, no package manager. There is no module registry and no dependency resolution — `import` reaches into the compiler's own modules and stops there.
 
@@ -442,7 +442,7 @@ The REPL is source replay, not a live VM: each line is compiled and run fresh, s
 
 Numbers are dynamic. `1 == 1.0` is true, `a / b` produces a float when it doesn't divide evenly. If you want strict numeric behavior, this isn't that language.
 
-The native backend wires the globals plus `str`, `fmt` (except `format`), `list` (except `sort_by`), `map`, `math`, `time`, `rand`, `hash`, `re`, `env`, `path`, `json`, `os`, and the filesystem calls `read_text`, `write_text`, `list_dir`, `exists`, `is_file`, `is_dir`, `mkdir`, `remove`, `rename`, `size`. Still native-only gaps: whole modules `net`, `test`, `diag`; `fs.append_text`, `fs.write_bytes`, `fs.disk_free`, `fs.disk_total`; `list.sort_by`; and `audio.play`, `audio.stop`, `input.mouse`. Calling those with `--pc=nat` fails at build time with `E0405` rather than producing a broken binary — use plain `siu` or `--pc=sgi`. `docs/04-usage.md` is the authoritative table; it is re-checked against `src/nativegen.c`.
+The native backend wires the 12 globals and every function of `io`, `time`, `rand`, `env`, `hash`, `re`, `path`, `json`, `str`, `fmt`, `math`, `list`, `map`, `test`, `diag`, `os` and `fs` — 149 functions — plus `net.url_encode`, and the Win32 `audio`, `input` and `game` calls on Windows. Still native gaps: the 25 `net` functions other than `net.url_encode`, which need the runtime module. Calling one of those with `--pc=nat` fails at build time with `E0405` rather than producing a broken binary — use plain `siu`, `--pc=sgi`, or `--pc=elfvm` on Linux. `docs/04-usage.md` is the authoritative table; it is re-checked against `src/nativegen.c`, and `docs/native-coverage.md` is the generated per-module proof.
 
 
 
