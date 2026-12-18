@@ -82,6 +82,8 @@ Linux x64 baseline:
 
 `build-linux.sh` produces `build_linux/siu`, `build_linux/siu-rt`, and copies both to `bin/`. On Linux `--pc=elf`, `--pc=nat` and `--pc=native` all write the same native ELF64; `--pc=elfvm` writes the self-contained VM image — the Linux equal of `--pc=exe`. See `docs/linux.md`.
 
+Prebuilt: `Siu-0.2.1-linux-x64.tar.gz` on the [v0.2.1 release](https://github.com/SuiYe-18/Siu-language/releases/tag/v0.2.1) — unpack, then `./install.sh` (installs to `~/.local/bin`, `PREFIX` overrides). 551,931 B, sha256 `b6355c8d…9835`.
+
 
 
 ```
