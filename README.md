@@ -374,6 +374,7 @@ runtime\nsl     freestanding C helpers linked into native PE output
 pure-native\    plan for a native backend with no CRT dependency (not implemented)
 vscode-siu\     editor extension source
 tests\accept\  23 fixed acceptance inputs for the native gate
+tests\net\     two net inputs (loopback + url_encode) for the VM and elfvm
 tools\          assorted scripts
 py\             standalone Python audits, including pe_audit.py
 bin\            runtime image and launcher shims

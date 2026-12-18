@@ -42,28 +42,15 @@ SIU
 ./bin/siu /tmp/siu-posix-smoke.siu >/tmp/siu-posix.out 2>/tmp/siu-err
 grep -q 'T.*Z' /tmp/siu-posix.out
 
-echo "[smoke] net (loopback tcp/udp, no internet)"
-cat >/tmp/siu-net-smoke.siu <<'SIU'
-import net
-println(net.url_encode("a b&c"))
-let srv = net.tcp_listen(45671, "127.0.0.1")
-let cli = net.tcp_connect("127.0.0.1", 45671)
-let ses = net.tcp_accept(srv)
-let sent = net.tcp_send(cli, "ping")
-println(net.tcp_recv(ses, 64, 2000) .. ":" .. str(sent))
-net.tcp_close(cli)
-net.tcp_close(ses)
-net.tcp_close(srv)
-let u = net.udp_bind(45672, "127.0.0.1")
-net.udp_sendto(u, "127.0.0.1", 45672, "hello")
-let got = net.udp_recvfrom(u, 64, 2000)
-println(got[0] .. " " .. got[1])
-net.udp_close(u)
-SIU
-./bin/siu /tmp/siu-net-smoke.siu >/tmp/siu-net.out 2>/tmp/siu-err || {
-  echo "FAIL net smoke"; cat /tmp/siu-err; exit 1;
-}
-grep -qx 'a%20b%26c' /tmp/siu-net.out
+echo "[smoke] net (tests/net, loopback only, no internet)"
+for f in tests/net/*.siu; do
+  ./bin/siu "$f" >/tmp/siu-net.out 2>/tmp/siu-err || {
+    echo "FAIL $f"; cat /tmp/siu-err; exit 1;
+  }
+done
+./bin/siu tests/net/net_urlencode.siu >/tmp/siu-net.out
+grep -qx 'a%20b%2Fc%3Fd%3De%26f~' /tmp/siu-net.out
+./bin/siu tests/net/net_loopback.siu >/tmp/siu-net.out
 grep -qx 'ping:4' /tmp/siu-net.out
 grep -qx 'hello 127.0.0.1' /tmp/siu-net.out
 
@@ -98,7 +85,7 @@ out="$(/tmp/siu-smoke-fizz.elf)"
 printf '%s\n' "$out" | grep -qx 'Fizz'
 
 echo "[smoke] native net.url_encode"
-./bin/siu tests/accept/net_urlencode.siu -o /tmp/siu-smoke-ue --pc=elf >/dev/null
+./bin/siu tests/net/net_urlencode.siu -o /tmp/siu-smoke-ue --pc=elf >/dev/null
 [ -s /tmp/siu-smoke-ue.elf ] || { echo "FAIL no ELF for url_encode"; exit 1; }
 first="$(/tmp/siu-smoke-ue.elf | head -1)"
 [ "$first" = "a%20b%2Fc%3Fd%3De%26f~" ] || { echo "FAIL url_encode elf: $first"; exit 1; }

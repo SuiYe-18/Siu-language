@@ -91,8 +91,10 @@ Two small portability fixes were needed outside the modules:
 ```
 
 This builds, runs all examples, runs the 23 acceptance inputs (including the
-expected `65` / `70` failures), exercises `time`/`fs`/`env`, checks the JSON
-diagnostic contract, and builds/runs native ELF artifacts.
+expected `65` / `70` failures) and the two `tests/net` inputs (loopback only, no
+internet), exercises `time`/`fs`/`env`, checks the JSON diagnostic contract,
+refuses `import audio`, and builds/runs native ELF artifacts plus a native
+`net.url_encode`.
 
 Verified on this tree:
 

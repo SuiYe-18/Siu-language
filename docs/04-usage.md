@@ -120,7 +120,7 @@ The native backend wires the globals and most of the standard library. As of the
 | State | Coverage |
 | --- | --- |
 | Supported (Windows) | the 12 globals and every function of `io`, `time`, `rand`, `env`, `hash`, `re`, `path`, `json`, `str`, `fmt`, `math`, `list`, `map`, `test`, `diag`, `os`, and `fs` — the full 149-function registry |
-| Supported (Linux) | the same 149 functions, with `os.platform()` = `linux`, `os.arch()` = `x86_64`, and POSIX `time`/`rand`/`env`/`fs` behind them |
+| Supported (Linux) | the same 149 functions, plus the 26 `net` functions the VM runs on POSIX, with `os.platform()` = `linux`, `os.arch()` = `x86_64`, and POSIX `time`/`rand`/`env`/`fs` behind them — 175 in total |
 | Not supported | `net` (26 functions): HTTP, sockets, and WebSocket need the runtime module, not emitted code |
 | Not available on Linux | `audio`, `input`, `game`: Win32 multimedia, Raw Input, and a console game loop. `import audio` fails at compile time with `SIU-E0306` and a help line naming the alternatives |
 | Not supported | empty map literals: `let m = {}` |
