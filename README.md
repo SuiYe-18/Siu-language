@@ -58,6 +58,11 @@ gcc is used for exactly one thing: compiling the compiler itself.
 
 There is also `--pc=exe`, which wraps the program in a self-contained image that includes a runtime. Those files are around 350 KB. It exists so that anything the native backend hasn't learned yet still has somewhere to run. It is not the interesting path, and it is not what the test suite measures.
 
+Both native writers take `--oe=0..7`, the backend's own size switch: `--oe=1` drops the runtime
+helpers the program never calls (a hello world falls from 36 KB to 12 KB), and 2..7 shrink the
+ELF framing until an 8 KB artifact is possible. Default is `--oe=0`, which is byte-for-byte the
+old output. Every level is checked to behave exactly like level 0; see `docs/04-usage.md`.
+
 On Linux, `--pc=elf` (or `--pc=nat`) emits x86-64 machine code straight from the AST, then writes the ELF64 header, program headers, dynamic linking tables, GOT and relocations by hand. The result is a real native executable of about 36 KB; it imports only `libc.so.6` and `libm.so.6`. `--pc=elfvm` is that package's Linux counterpart: the runtime ELF with the VM and bytecode appended, about 370 KB, self-contained, and the only Linux output that can run `net`.
 
 

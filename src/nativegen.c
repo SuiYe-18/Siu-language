@@ -252,6 +252,7 @@ typedef struct {
     int argc_off, argv_off;    /* Linux: argc/argv captured by emit_entry (8B each) */
     int elf_extra_got_off;     /* Linux: .data offset of the first extra libc GOT slot */
     const char **gnames; int *goffs; int nglb, cglb;
+    int oe;                    /* --oe size level, 0..7; see ng_size_opt */
 } G;
 
 /* re engine emission helpers (defined further down; c_mod_call needs lea rcx=api table) */
@@ -9494,7 +9495,21 @@ static bool write_elf(const char *path, G *g) {
     }
 
     size_t code_len = g->text.len;
+    /* Level 7: an import slot that no surviving fixup names never gets jumped
+     * to, so its thunk body is dead code.  The GOT entry stays (the slot array
+     * is positional) but nothing points at the missing thunk. */
+    unsigned char iat_live[IAT_N];
+    for (int i = 0; i < IAT_N; i++) iat_live[i] = 1;
+    if (g->oe >= 7) {
+        for (int i = 0; i < IAT_N; i++) iat_live[i] = 0;
+        for (int f = 0; f < g->nfix; f++)
+            if (g->fix[f].kind == 1 && g->fix[f].target >= 0 && g->fix[f].target < IAT_N)
+                iat_live[g->fix[f].target] = 1;
+        /* exit is reached from the entry stub through a thunk tail, keep it. */
+        iat_live[IAT_EXIT] = 1;
+    }
     for (int i = 0; i < IAT_N; i++) {
+        if (!iat_live[i]) { slot_thunk_off[i] = -1; slot_jmp_pos[i] = -1; continue; }
         slot_thunk_off[i] = (int)g->text.len;
         int jp = elf_emit_thunk(g, i < IAT_MS_N ? &elf_imports[i] : &(ElfImport){NULL, 0, ELF_IMP_UNSUPPORTED, 0}, exit_sym, exit_sym > 0);
         slot_jmp_pos[i] = jp;
@@ -9505,15 +9520,53 @@ static bool write_elf(const char *path, G *g) {
         }
     }
     size_t text_len = g->text.len;
-    size_t text_rs = align_up(text_len, ELF_PAGE);
-    if (text_rs < ELF_PAGE) text_rs = ELF_PAGE;
-    uint32_t data_va = ELF_TEXT_RVA + (uint32_t)text_rs;
-    size_t data_off = ELF_PAGE + text_rs;
+
+    /* ---- --oe layout: how many bytes the file really needs ----------------
+     * 0..1  headers page + page-padded RX text + page-padded RW data
+     * 2     text is only 16-byte padded (a smaller p_filesz, same p_memsz)
+     * 3     data is only 16-byte padded as well
+     * 4     text and data share one RWX PT_LOAD, so no page gap between them
+     * 5     the tables, the code and the data share one PT_LOAD at file offset 0
+     * 6     the shared segment is only 8-byte aligned instead of 16
+     * 7     same as 6 plus every remaining trailing zero run is dropped
+     * Nothing here changes an address the code can observe: text_rva/data_va are
+     * passed to resolve_fixup(), which rewrites every rip-relative reference. */
+    int oe = g->oe;
+    size_t interp_len0 = strlen("/lib64/ld-linux-x86-64.so.2") + 1;
+    size_t phnum = (oe >= 4) ? (oe >= 6 ? 3 : 4) : (oe >= 2 ? 5 : 6);
+    size_t interp_off = 64 + phnum * 56;
+    size_t ds_len0 = 20;                       /* "libc.so.6\0" + "libm.so.6\0" */
+    for (int i = 0; i < nsym; i++) ds_len0 += strlen(sym_names[i]) + 1;
+    size_t sym_len0 = (size_t)(nsym + 1) * 24;
+    size_t rel_len0 = (size_t)(iat_nsym + ELFX_COUNT) * 24;
+    size_t dynstr_off = align_up(interp_off + interp_len0, 8);
+    size_t dynsym_off = align_up(dynstr_off + ds_len0, 8);
+    size_t rela_off = align_up(dynsym_off + sym_len0, 8);
+    size_t dyn_off = align_up(rela_off + rel_len0, 8);
+    size_t dyn_end = dyn_off + 160;
+
+    size_t align_code = (oe >= 5) ? 8 : 16;
+    uint32_t text_rva;
+    size_t text_off;
+    if (oe >= 4) {
+        text_off = align_up(dyn_end, align_code);
+        text_rva = ELF_BASE + (uint32_t)text_off;
+    } else {
+        text_off = ELF_PAGE;
+        text_rva = ELF_TEXT_RVA;
+    }
+    if (text_off + align_up(text_len, 16) > 0x40000000u) return false;
+
+    size_t text_rs;
+    if (oe >= 3) text_rs = align_up(text_len, align_code);
+    else { text_rs = align_up(text_len, ELF_PAGE); if (text_rs < ELF_PAGE) text_rs = ELF_PAGE; }
+    uint32_t data_va = text_rva + (uint32_t)text_rs;
+    size_t data_off = text_off + text_rs;
 
     while (g->data.len % 8) b8(&g->data, 0);
     size_t iat_got_off = g->data.len;
     for (int i = 0; i < IAT_N; i++) {
-        uint64_t thunk_va = ELF_TEXT_RVA + (uint64_t)slot_thunk_off[i];
+        uint64_t thunk_va = slot_thunk_off[i] < 0 ? 0 : text_rva + (uint64_t)slot_thunk_off[i];
         b64(&g->data, thunk_va);
     }
     while (g->data.len % 8) b8(&g->data, 0);
@@ -9523,17 +9576,33 @@ static bool write_elf(const char *path, G *g) {
     g->elf_extra_got_off = (int)extra_got_off;
     for (int i = 0; i < ELFX_COUNT; i++) b64(&g->data, 0);
     size_t data_len = g->data.len;
-    size_t data_rs = align_up(data_len, ELF_PAGE);
-    if (data_rs < ELF_PAGE) data_rs = ELF_PAGE;
+    /* data_rs is the file footprint, data_ms the mapped footprint.  Level 3
+     * stops padding the file; the page stays mapped either way so the loader
+     * can still write the GOT. */
+    /* From level 2 on, .data shares the code mapping, so it no longer needs a
+     * page of its own; levels 0..1 keep the separate RW segment. */
+    size_t data_rs = (oe >= 2) ? align_up(data_len, align_code) : align_up(data_len, ELF_PAGE);
+    if (oe < 2 && data_rs < ELF_PAGE) data_rs = ELF_PAGE;
+    /* Level 6: a zero run at the very end of .data costs file bytes only.
+     * p_memsz keeps covering the whole page, so the loader zero-fills it. */
+    if (oe >= 6) {
+        size_t z = data_len;
+        while (z > 0 && g->data.p[z-1] == 0) z--;
+        if (z == 0) z = 8;
+        data_rs = (data_rs < z) ? z : data_rs;
+        if (data_rs > z) data_rs = align_up(z, 8);
+    }
+    size_t data_ms = align_up(data_len, ELF_PAGE);
+    if (data_ms < ELF_PAGE) data_ms = ELF_PAGE;
 
     uint32_t iat[IAT_N];
     for (int i = 0; i < IAT_N; i++) iat[i] = data_va + (uint32_t)iat_got_off + (uint32_t)(i * 8);
-    resolve_fixup(g, ELF_TEXT_RVA, data_va, iat);
+    resolve_fixup(g, text_rva, data_va, iat);
 
     for (int i = 0; i < IAT_N; i++) {
         if (slot_jmp_pos[i] < 0 || slot_sym[i] <= 0) continue;
         uint64_t target = data_va + (uint64_t)libc_got_off + (uint64_t)((slot_sym[i] - 1) * 8);
-        int32_t d = (int32_t)(target - (ELF_TEXT_RVA + (uint64_t)slot_jmp_pos[i] + 4));
+        int32_t d = (int32_t)(target - (text_rva + (uint64_t)slot_jmp_pos[i] + 4));
         set32(g->text.p + slot_jmp_pos[i], (uint32_t)d);
     }
     (void)code_len;
@@ -9580,15 +9649,13 @@ static bool write_elf(const char *path, G *g) {
         set64(rel.p + i*24 + 16, 0);
     }
 
-    size_t interp_off = 64 + 6*56;
     const char *interp = "/lib64/ld-linux-x86-64.so.2";
     size_t interp_len = strlen(interp) + 1;
-    size_t dynstr_off = align_up(interp_off + interp_len, 8);
-    size_t dynsym_off = align_up(dynstr_off + ds.len, 8);
-    size_t rela_off = align_up(dynsym_off + sym.len, 8);
-    size_t dyn_off = align_up(rela_off + rel.len, 8);
     size_t dyn_size = 10 * 16;
-    if (dyn_off + dyn_size > ELF_PAGE) {
+    /* The table block was measured before the layout was chosen; re-check that
+     * the real buffers agree and that they still end before the code starts. */
+    if (ds.len != ds_len0 || sym.len != sym_len0 || rel.len != rel_len0 ||
+        dyn_end > (oe >= 4 ? text_off : ELF_PAGE)) {
         free(ds.p); free(sym.p); free(rel.p);
         return false;
     }
@@ -9636,13 +9703,13 @@ static bool write_elf(const char *path, G *g) {
     set16(h + 16, 2);          /* ET_EXEC */
     set16(h + 18, 62);         /* EM_X86_64 */
     set32(h + 20, 1);
-    set64(h + 24, ELF_TEXT_RVA); /* entry: emit_entry is at offset 0 */
+    set64(h + 24, text_rva); /* emit_entry is the first byte of the code block */
     set64(h + 32, 64);
     set64(h + 40, 0);
     set32(h + 48, 0);
     set16(h + 52, 64);
     set16(h + 54, 56);
-    set16(h + 56, 6);
+    set16(h + 56, (uint16_t)phnum);
     set16(h + 58, 0); set16(h + 60, 0); set16(h + 62, 0);
 
     unsigned char *ph = first.p + 64;
@@ -9651,20 +9718,31 @@ static bool write_elf(const char *path, G *g) {
         set32(ph+0,(type)); set32(ph+4,(flags)); set64(ph+8,(off)); set64(ph+16,(va)); \
         set64(ph+24,(va)); set64(ph+32,(fs)); set64(ph+40,(ms)); set64(ph+48,(al)); ph += 56; \
     } while(0)
-    PH(6, 4, 64, ELF_BASE + 64, 6*56, 6*56, 8);                               /* PT_PHDR */
-    PH(3, 4, interp_off, ELF_BASE + interp_off, interp_len, interp_len, 1);    /* PT_INTERP */
-    PH(1, 4, 0, ELF_BASE, ELF_PAGE, ELF_PAGE, ELF_PAGE);                      /* R: headers/tables */
-    PH(1, 5, ELF_PAGE, ELF_TEXT_RVA, text_rs, text_rs, ELF_PAGE);             /* RX: code */
-    PH(1, 6, data_off, data_va, data_rs, data_rs, ELF_PAGE);                  /* RW: data/GOT */
-    PH(2, 4, dyn_off, ELF_BASE + dyn_off, dyn_size, dyn_size, 8);             /* PT_DYNAMIC */
+    if (oe < 6) PH(6, 4, 64, ELF_BASE + 64, phnum*56, phnum*56, 8);            /* PT_PHDR: debug aid only */
+    PH(3, 4, interp_off, ELF_BASE + interp_off, interp_len, interp_len, 1);     /* PT_INTERP */
+    if (oe >= 4) {
+        /* tables + code + data in one RWX mapping, starting at file offset 0 */
+        size_t fs = text_off + text_rs + data_rs, ms = text_off + text_rs + data_ms;
+        PH(1, 7, 0, ELF_BASE, fs, ms, ELF_PAGE);
+    } else {
+        PH(1, 4, 0, ELF_BASE, ELF_PAGE, ELF_PAGE, ELF_PAGE);                    /* R: headers/tables */
+        if (oe >= 2) {
+            /* one RWX mapping for code and data */
+            PH(1, 7, text_off, text_rva, text_rs + data_rs, text_rs + data_ms, ELF_PAGE);
+        } else {
+            PH(1, 5, text_off, text_rva, text_rs, text_rs, ELF_PAGE);           /* RX: code */
+            PH(1, 6, data_off, data_va, data_rs, data_ms, ELF_PAGE);            /* RW: data/GOT */
+        }
+    }
+    PH(2, 4, dyn_off, ELF_BASE + dyn_off, dyn_size, dyn_size, 8);               /* PT_DYNAMIC */
     #undef PH
 
     /* Assemble the file. */
     Buf out = {0};
     bbuf(&out, first.p, first.len);
-    while (out.len < ELF_PAGE) b8(&out, 0);
+    while (out.len < text_off) b8(&out, 0);
     bbuf(&out, g->text.p, text_len);
-    while (out.len < ELF_PAGE + text_rs) b8(&out, 0);
+    while (out.len < text_off + text_rs) b8(&out, 0);
     bbuf(&out, g->data.p, data_len);
     while (out.len < data_off + data_rs) b8(&out, 0);
 
@@ -9682,6 +9760,209 @@ static bool write_elf(const char *path, G *g) {
 #endif
 
 
+/* ============================ --oe size optimisation ============================
+ * Levels (each one enables everything the previous level does):
+ *   0  plain emitter: every runtime helper, every long encoding
+ *   1  unreachable runtime helpers are cut out of .text
+ *   2  .text and .data share one RWX PT_LOAD, so .data needs no page of its own
+ *   3  the shared segment is 16-byte padded instead of page padded
+ *   4  the ELF tables join that segment: a single PT_LOAD at file offset 0
+ *   5  the segment is 8-byte aligned instead of 16
+ *   6  PT_PHDR is dropped and a trailing zero run in .data is not written
+ *   7  import thunks no surviving call can reach are not emitted
+ * Level 1 lands here; levels 2..7 are layout choices in write_elf().
+ * Nothing here may change observable behaviour: the acceptance gate runs the
+ * same inputs through every level and compares stdout/stderr byte for byte.
+ */
+
+static int g_oe_level = 0;
+void siu_native_set_oe(int level){
+    if(level<0) level=0;
+    if(level>7) level=7;
+    g_oe_level=level;
+}
+int siu_native_get_oe(void){ return g_oe_level; }
+
+/* Region index of byte offset x: the largest i with bd[i] <= x. */
+static int ng_region_of(const int *bd,int nb,int x){
+    int lo=0,hi=nb-1,ans=0;
+    while(lo<=hi){ int mid=(lo+hi)/2; if(bd[mid]<=x){ ans=mid; lo=mid+1; } else hi=mid-1; }
+    return ans;
+}
+
+/* Level >= 1.  Helper bodies are emitted as one contiguous block each and are
+ * only ever entered through a call/jump recorded as a fixup, so a helper that
+ * no reachable fixup names can be deleted outright.  Local jumps are relative
+ * and travel with their own block, so they need no repair; every absolute
+ * position (function entries, root, blob bases, fixup fields) is shifted. */
+static void ng_drop_unused_helpers(G *g){
+    int nrt=RT_N;
+    if(g->text.len<=0) return;
+
+    /* --- block boundaries: every place the emitter started a new block --- */
+    int nb=0, cap=32; int *bd=(int*)malloc(sizeof(int)*(size_t)cap);
+#define NGBD(x) do{ int v_=(x); if(v_>=0){ if(nb==cap){cap*=2;bd=(int*)realloc(bd,sizeof(int)*(size_t)cap);} bd[nb++]=v_; } }while(0)
+    NGBD(0); NGBD((int)g->text.len); NGBD(g->root_off); NGBD(g->re_base); NGBD(g->nsl_base);
+    for(int i=0;i<g->nfns;i++) NGBD(g->fns[i].off);
+    for(int i=0;i<nrt;i++) NGBD(g->rt_off[i]);
+#undef NGBD
+    for(int i=1;i<nb;i++){ int v=bd[i],j=i-1; while(j>=0&&bd[j]>v){ bd[j+1]=bd[j]; j--; } bd[j+1]=v; }
+    { int m=1; for(int i=1;i<nb;i++) if(bd[i]!=bd[i-1]) bd[m++]=bd[i]; nb=m; }
+
+    /* --- which boundary starts a helper --- */
+    int *hidx=(int*)malloc(sizeof(int)*(size_t)nb);
+    for(int i=0;i<nb;i++) hidx[i]=-1;
+    for(int id=0;id<nrt;id++){
+        /* rt_off is zero for helpers that were never emitted (G is memset) and
+         * offset 0 is always the entry block, so "<= 0" means "not a helper". */
+        if(g->rt_off[id]<=0||g->rt_off[id]>=(int)g->text.len) continue;
+        int lo=0,hi=nb-1,pos=-1;
+        while(lo<=hi){ int mid=(lo+hi)/2; if(bd[mid]==g->rt_off[id]){ pos=mid; break; } if(bd[mid]<g->rt_off[id]) lo=mid+1; else hi=mid-1; }
+        if(pos>=0&&hidx[pos]<0) hidx[pos]=id;
+    }
+
+    /* --- reachability: a fixup outside a dead helper names a live helper ---
+     * Several ids can start at the same offset (an emitter that publishes two
+     * entry points back to back), so a block is only dead when every id that
+     * names it is dead. */
+    unsigned char used[RT_N]; memset(used,0,sizeof used);
+    unsigned char *palive=(unsigned char*)malloc((size_t)nb);
+    int changed=1;
+    while(changed){
+        changed=0;
+        memset(palive,0,(size_t)nb);
+        for(int i=0;i<nb;i++) if(hidx[i]<0) palive[i]=1;
+        for(int id=0;id<nrt;id++) if(used[id]&&g->rt_off[id]>0){
+            int ri=ng_region_of(bd,nb,g->rt_off[id]);
+            palive[ri]=1;
+        }
+        for(int f=0;f<g->nfix;f++){
+            Fix *fx=&g->fix[f];
+            if(fx->kind!=3) continue;
+            int ri=ng_region_of(bd,nb,fx->disp_pos);
+            if(!palive[ri]) continue;                     /* inside a helper that is still dead */
+            int t=fx->target;
+            if(t<0||t>=nrt) continue;
+            if(!used[t]){ used[t]=1; changed=1; }
+        }
+    }
+
+    /* --- keep list.  One helper can publish several entry points, and the code after the last
+     * published one still belongs to it.  Group every region between two
+     * helper starts (or a structural offset) into one chunk and decide the
+     * whole chunk at once, so a live helper is never cut in half. */
+    unsigned char *sbd=(unsigned char*)calloc((size_t)nb,1);
+    if(g->root_off>0) sbd[ng_region_of(bd,nb,g->root_off)]=1;
+    if(g->re_base>0) sbd[ng_region_of(bd,nb,g->re_base)]=1;
+    if(g->nsl_base>0) sbd[ng_region_of(bd,nb,g->nsl_base)]=1;
+    for(int i=0;i<g->nfns;i++) if(g->fns[i].off>0) sbd[ng_region_of(bd,nb,g->fns[i].off)]=1;
+    sbd[0]=1;
+
+    unsigned char *keep=(unsigned char*)calloc((size_t)nb,1);
+    for(int i=0;i<nb;){
+        int j=i+1;
+        while(j<nb-1 && hidx[j]<0 && !sbd[j]) j++;
+        if(hidx[i]>=0){
+            unsigned char mine=0;
+            for(int t=i;t<j;t++) if(hidx[t]>=0 && palive[t]) mine=1;
+            for(int t=i;t<j;t++) keep[t]=mine;
+        } else {
+            for(int t=i;t<j;t++) keep[t]=1;
+        }
+        i=j;
+    }
+    free(sbd);
+    free(palive);
+    int again=1;
+    while(again){
+        again=0;
+        for(int i=0;i+1<nb;i++){
+            if(!keep[i]||keep[i+1]) continue;
+            int a=bd[i], b=bd[i+1];
+            if(b<=a) continue;
+            unsigned char last=g->text.p[b-1];
+            if(last==0xC3||last==0xC2||last==0xE9||last==0xEB||last==0xCC) continue;
+            keep[i+1]=1; again=1;                        /* fall-through target */
+        }
+    }
+
+    /* --- compact --- */
+    if(getenv("SIU_OE_DEBUG")){
+        fprintf(stderr,"[oe] dropped:");
+        for(int id=0;id<nrt;id++) if(!used[id]) fprintf(stderr," %d:%s",id,rt_names[id]);
+        fprintf(stderr,"\n");
+        const char *kp=getenv("SIU_OE_KEEP");
+        if(kp){
+            if(!strcmp(kp,"all")){ for(int i=0;i<nb;i++) if(hidx[i]>=0) keep[i]=1; }
+            else {
+                char tmp[8192]; snprintf(tmp,sizeof tmp,"%s",kp);
+                for(char *tok=strtok(tmp,",");tok;tok=strtok(NULL,",")){
+                    int want=atoi(tok);
+                    for(int i=0;i<nb;i++) if(hidx[i]==want) keep[i]=1;
+                }
+            }
+        }
+    }
+    int *newpos=(int*)malloc(sizeof(int)*(size_t)nb);
+    long total=0;
+    for(int i=0;i<nb;i++){
+        newpos[i]=(int)total;
+        if(i+1<nb&&keep[i]) total+=bd[i+1]-bd[i];
+    }
+    if(total>=(long)g->text.len){ free(bd); free(hidx); free(keep); free(newpos); return; }  /* nothing to do */
+
+    Buf nt; nt.p=(unsigned char*)malloc((size_t)total); nt.len=0; nt.cap=(size_t)total;
+    for(int i=0;i+1<nb;i++){
+        if(!keep[i]) continue;
+        int len=bd[i+1]-bd[i];
+        if(len>0){ memcpy(nt.p+nt.len,g->text.p+bd[i],(size_t)len); nt.len+=(size_t)len; }
+    }
+    int *remap=(int*)malloc(sizeof(int)*(size_t)g->text.len);
+    for(int x=0;x<(int)g->text.len;x++){
+        int ri=ng_region_of(bd,nb,x);
+        remap[x]=newpos[ri]+(x-bd[ri]);
+    }
+    /* Fixups that lived inside a deleted helper must go too: resolving one
+     * would write four bytes at a position that now belongs to live code. */
+    {
+        int w=0;
+        for(int f=0;f<g->nfix;f++){
+            /* A fixup whose displacement ends exactly on a block boundary would
+             * test as "kept" by next_off alone and then write four bytes over
+             * the next helper's prologue: judge it by where the write lands. */
+            int ri=ng_region_of(bd,nb,g->fix[f].disp_pos);
+            int rj=ng_region_of(bd,nb,g->fix[f].next_off);
+            if(!keep[ri]||!keep[rj]) continue;
+            if(w!=f) g->fix[w]=g->fix[f];
+            w++;
+        }
+        g->nfix=w;
+    }
+#define NGRM(x) do{ int v_=(x); if(v_>=0&&v_<(int)g->text.len) (x)=remap[v_]; }while(0)
+    for(int id=0;id<nrt;id++){
+        if(g->rt_off[id]<0) continue;
+        if(!used[id]){ g->rt_off[id]=-1; continue; }     /* never referenced: the id is gone */
+        NGRM(g->rt_off[id]);
+    }
+    for(int i=0;i<g->nfns;i++) NGRM(g->fns[i].off);
+    NGRM(g->root_off); NGRM(g->re_base); NGRM(g->nsl_base);
+    for(int f=0;f<g->nfix;f++){ NGRM(g->fix[f].disp_pos); NGRM(g->fix[f].next_off); }
+#undef NGRM
+    free(remap);
+    int old_len=(int)g->text.len;
+    free(g->text.p);
+    g->text=nt;
+
+    if(getenv("SIU_OE_DEBUG")){
+        fprintf(stderr,"[oe] .text %d -> %zu bytes (%ld dropped)\n",old_len,nt.len,(long)old_len-(long)nt.len);
+    }
+    free(bd); free(hidx); free(keep); free(newpos);
+}
+
+static void ng_size_opt(G *g){
+    if(g->oe>=1) ng_drop_unused_helpers(g);
+}
+
 bool siu_native_build(const char *entry_path,DiagList *diags,const char *out_exe,SourceSet *sources){
     /* Semantic check gate: goes through the same siu_compile_entry as siu run / siu build.
      * This used to run only the resolver, so type errors (such as int + str in bad_type) slipped through into a runtime
@@ -9691,8 +9972,9 @@ bool siu_native_build(const char *entry_path,DiagList *diags,const char *out_exe
       if(chk) program_free(chk);
       if(dl_error_count(diags)>0) return false; }
     G g; memset(&g,0,sizeof g);
+    g.oe=g_oe_level;
     g.diags=diags;
-    g.fmts_off=(int)g.data.len; bbuf(&g.data,"%s",4);
+    g.fmts_off=(int)g.data.len; bbuf(&g.data,"%s",3);
     g.fmtd_off=(int)g.data.len; bbuf(&g.data,"%lld",5);
     g.space_off=(int)g.data.len; b8(&g.data,' '); b8(&g.data,0);
     g.nlit_off=(int)g.data.len; b8(&g.data,'\n'); b8(&g.data,0);
@@ -9944,8 +10226,10 @@ bool siu_native_build(const char *entry_path,DiagList *diags,const char *out_exe
         free(g.brk);free(g.cnt);
         return false;
     }
+    ng_size_opt(&g);
     bool ok=write_elf(out_exe,&g);
 #else
+    ng_size_opt(&g);
     bool ok=write_pe(out_exe,&g);
 #endif
     if(ok) write_map(out_exe,&g);

@@ -235,6 +235,8 @@ static void print_usage(FILE *out) {
         "  --source-root=DIR           locate sources when running a .sgi image\n"
         "  --max-steps=N               VM instruction step limit, 0 = unlimited\n"
         "  --trace                     print locals on a runtime error\n"
+        "  --oe=0..7                   size optimisation for --pc=nat/elf, default 0\n"
+        "                              0 keeps the plain emitter, 7 is the smallest image\n"
         "  -o <base>                   output base name (.sgi/.exe/.elf suffix optional)\n"
         "                              a bare name lands in dists\\<source stem>\\dist (created for you)\n");
 }
@@ -244,7 +246,7 @@ static void print_usage_for(const char *cmd, FILE *out) {
         fprintf(out, "Usage: siu <file.siu | file.sgi> [program args...]\n"
                      "Options: --json --no-warn --max-errors=N --source-root=DIR --max-steps=N --trace --color=...\n");
     } else if (strcmp(cmd, "build") == 0) {
-        fprintf(out, "Usage: siu <file.siu> -o <base> [--pc=exe|nat|elf|sgi]\n"
+        fprintf(out, "Usage: siu <file.siu> -o <base> [--pc=exe|nat|elf|sgi] [--oe=0..7]\n"
                      "Options: --json --no-warn --max-errors=N --color=...\n");
     } else if (strcmp(cmd, "check") == 0) {
         fprintf(out, "Usage: siu <file.siu> -check\n"
@@ -846,6 +848,20 @@ static int cmd_build(int argc, char **argv, Opts *o, SourceSet *sources) {
             emit_cli_error(SIU_E0701, "build --emit accepts only sgi|exe|nat|elf|both",
                            "write siu a.siu -o dist/a --pc=sgi", "build", o, sources);
             return EXIT_USAGE;
+        }
+        if (strncmp(a, "--oe", 4) == 0 && (a[4] == '=' || a[4] == '\0')) {
+            const char *v = a[4] == '=' ? a + 5 : "7";
+            int lvl = -1;
+            if (v[0] >= '0' && v[0] <= '7' && v[1] == '\0') lvl = v[0] - '0';
+            if (lvl < 0) {
+                char msg[128];
+                snprintf(msg, sizeof(msg), "Invalid size optimisation level '%s'", v);
+                emit_cli_error(SIU_E0701, msg, "use --oe=0 .. --oe=7 (0 leaves the emitter alone)",
+                               "build", o, sources);
+                return EXIT_USAGE;
+            }
+            siu_native_set_oe(lvl);
+            continue;
         }
         if (strcmp(a, "--json") == 0 || strcmp(a, "--no-warn") == 0 ||
             strcmp(a, "--trace") == 0 || strncmp(a, "--color=", 8) == 0 ||

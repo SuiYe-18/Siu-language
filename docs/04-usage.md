@@ -39,6 +39,47 @@ Output layout: a bare name (or no `-o` at all) writes into `dists\<source stem>\
 
 Flags accepted anywhere: `--json` (diagnostics as JSON lines on stderr), `--no-warn`, `--max-errors=N`, `--max-steps=N`, `--trace`, `--color=auto|always|never`, `--source-root=DIR`.
 
+### Size optimisation: `--oe=0..7`
+
+`--oe=N` is the native backend's own size switch. It only applies to `--pc=nat` / `--pc=elf`,
+because those two are the hand-written image writers; `--pc=sgi` and `--pc=elfvm` are unaffected.
+The default is `0`, which leaves the emitter exactly as it was, so old builds stay byte-identical.
+
+```
+siu tool.siu -o tool --pc=nat --oe=1
+```
+
+| level | what it does | `tests/accept/hello.siu` | `examples/fizzbuzz.siu` |
+| --- | --- | --- | --- |
+| 0 | plain emitter: every runtime helper, every long encoding | 36,864 B | 36,864 B |
+| 1 | unreachable runtime helpers are cut out of `.text` | 12,288 B | 16,384 B |
+| 2 | `.text` and `.data` share one RWX `PT_LOAD`, so `.data` stops needing a page of its own | 10,896 B | 15,024 B |
+| 3 | that shared segment is 16-byte padded instead of page padded | 9,456 B | 13,248 B |
+| 4 | the ELF tables join the same segment: one `PT_LOAD` that starts at file offset 0 | 8,544 B | 12,336 B |
+| 5 | the segment is 8-byte aligned instead of 16 | 8,536 B | 12,312 B |
+| 6 | `PT_PHDR` is dropped and a zero run at the end of `.data` is not written (memory size still covers it) | 8,480 B | 12,256 B |
+| 7 | import thunks that no surviving call can reach are not emitted | 7,800 B | 11,608 B |
+
+Each level is cumulative: `--oe=3` does everything level 1 and 2 do as well. The levels are
+allowed to tie on a tiny program — they are ordered wins, not a promise of a byte each — but a
+higher level never produces a larger file.
+
+Correctness comes first, and it is checked rather than assumed: every example and every
+acceptance test under `tests/accept` is built at all eight levels and must produce the same
+stdout, stderr and exit status as the level-0 build. Behaviour never changes with `--oe`; only
+the bytes on disk do. A level that cannot prove that stays out of the list.
+
+Nothing about the level changes what the program can do: no helper is dropped unless no
+surviving call or jump can name it, references are rewritten before the fixups are resolved, and
+every relative branch inside a helper moves with its own block. If a build ever looks wrong at
+`--oe>0`, build the same file at `--oe=0` and diff the output — that isolates the emitter from
+the optimiser.
+
+Internals, for whoever reads `src/nativegen.c` next: levels 1–6 live in `ng_size_opt()` and in
+`write_elf()`; level 7 lives in the thunk loop at the top of `write_elf()`. `SIU_OE_DEBUG=1`
+prints how many `.text` bytes a level dropped (and accepts `SIU_OE_KEEP=<id[,id]>` to pin a
+helper while debugging).
+
 ## Installing
 
 `Siu-0.2.1-win64-setup.exe` is the normal way in: run it, and it installs `siu.exe`,

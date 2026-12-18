@@ -26,4 +26,11 @@
 bool siu_native_build(const char *entry_path, DiagList *diags,
                       const char *out_exe, SourceSet *sources);
 
+/* Size optimisation level for the native backend, 0..7 (`--oe=N`).
+ * 0 is the plain emitter: every runtime helper is emitted and every encoding is
+ * the long form. Each level adds one transform on top of the previous one and
+ * never changes observable behaviour; see docs/04-usage.md for the ladder. */
+void siu_native_set_oe(int level);
+int  siu_native_get_oe(void);
+
 #endif /* SIU_NATIVEGEN_H */
