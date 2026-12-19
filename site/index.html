@@ -1,0 +1,1519 @@
+<!doctype html>
+<html lang="en-US" data-lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Siu — one source file, one exe</title>
+<link rel="icon" href="assets/siu-logo.png">
+<meta name="description" content="Siu is a small compiled language. One .siu file in, one standalone exe out. No linker, no runtime to install.">
+<meta name="theme-color" content="#08100C">
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Sans+SC:wght@300;400;500;700&family=Noto+Serif+SC:wght@600;700;900&family=JetBrains+Mono:wght@400;500;700&display=swap">
+<style>
+:root{
+  --bg:#08100C;
+  --bg2:#0B1611;
+  --panel:#0D1A14;
+  --panel2:#101E17;
+  --line:#1A2C24;
+  --line2:#26402F;
+  --txt:#E7EFE9;
+  --dim:#8CA196;
+  --dim2:#5C7166;
+  --acc:#6BE3A4;
+  --acc-d:#2E8B62;
+  --paper:#EFF3EE;
+  --ink:#0A1510;
+  --ink2:#3D5048;
+  --serif:"Noto Serif SC","Songti SC",Georgia,serif;
+  --sans:"Inter","Segoe UI","Noto Sans SC","Microsoft YaHei","PingFang SC",sans-serif;
+  --mono:"JetBrains Mono","Cascadia Mono",Consolas,monospace;
+}
+*{box-sizing:border-box;}
+html{scroll-behavior:smooth;}
+body{
+  margin:0;color:var(--txt);font-family:var(--sans);font-size:16px;line-height:1.75;
+  -webkit-font-smoothing:antialiased;
+  background:#0A120E;
+}
+body::before{
+  content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:radial-gradient(780px 400px at 50% -10%, rgba(107,227,164,.075), transparent 68%);
+}
+a{color:inherit;text-decoration:none;}
+button{font:inherit;}
+img{max-width:100%;}
+.wrap{max-width:1220px;margin:0 auto;padding:0 32px;position:relative;z-index:1;}
+.mono{font-family:var(--mono);}
+code{font-family:var(--mono);font-size:.88em;color:var(--acc);background:rgba(107,227,164,.10);padding:1px 6px;border:1px solid rgba(107,227,164,.16);}
+em{font-style:normal;color:var(--acc);}
+
+/* ---------- rail (drawing edge) ---------- */
+.rail{position:fixed;left:0;top:0;bottom:0;width:20px;z-index:20;border-right:1px solid var(--line);
+  background-image:repeating-linear-gradient(to bottom, var(--line2) 0 1px, transparent 1px 26px);
+  opacity:.85;}
+@media (max-width:1280px){.rail{display:none;}}
+
+/* ---------- header ---------- */
+header.site{position:sticky;top:0;z-index:30;background:rgba(10,18,14,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);}
+.bar{display:flex;align-items:center;gap:26px;height:70px;max-width:1220px;margin:0 auto;padding:0 32px;position:relative;z-index:1;}
+.brand{display:flex;align-items:center;gap:11px;flex:0 0 auto;}
+.brand img{width:34px;height:34px;display:block;filter:brightness(1.55) saturate(1.1);}
+.brand .wm{font-family:var(--serif);font-weight:900;font-size:25px;letter-spacing:-.5px;line-height:1;}
+.brand .ver{font-family:var(--mono);font-size:9px;letter-spacing:1.2px;color:var(--acc);border:1px solid rgba(107,227,164,.3);padding:2px 5px;margin-left:3px;}
+.tabs{display:flex;align-items:center;gap:1px;overflow-x:auto;}
+.tabs a{position:relative;font-family:var(--mono);font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:var(--dim);padding:8px 12px;white-space:nowrap;transition:color .15s;}
+.tabs a:hover{color:var(--txt);}
+.tabs a.on{color:var(--acc);}
+.tabs a.on::after{content:"";position:absolute;left:12px;right:12px;bottom:0;height:1px;background:var(--acc);}
+.tail{margin-left:auto;display:flex;align-items:center;gap:12px;flex:0 0 auto;}
+.tg{font-family:var(--mono);font-size:9.5px;letter-spacing:1.4px;color:var(--dim2);white-space:nowrap;}
+.tg b{color:var(--dim);font-weight:500;}
+.lang{display:inline-flex;align-items:center;background:transparent;border:1px solid var(--line2);color:var(--dim);cursor:pointer;
+  font-family:var(--mono);font-size:10px;letter-spacing:1px;padding:5px 8px;gap:3px;}
+.lang:hover{border-color:var(--acc);color:var(--txt);}
+.lang i{font-style:normal;padding:1px 2px;}
+.lang .sep{opacity:.4;}
+html[data-lang="zh"] .lang .zh{background:var(--acc);color:var(--ink);}
+html[data-lang="en"] .lang .en{background:var(--acc);color:var(--ink);}
+
+/* ---------- views ---------- */
+.view{display:none;}
+.view.on{display:block;}
+
+/* ---------- hero ---------- */
+.hero{padding:52px 0 0;border-bottom:1px solid var(--line);}
+.hero-in{display:grid;grid-template-columns:minmax(0,1.06fr) minmax(0,.94fr);gap:56px;align-items:start;padding-bottom:44px;}
+.eyebrow{font-family:var(--mono);font-size:10.5px;letter-spacing:2.6px;color:var(--acc-d);text-transform:uppercase;margin:0 0 18px;display:flex;align-items:center;gap:10px;}
+.eyebrow::before{content:"";width:26px;height:1px;background:var(--acc-d);}
+.hero h1{
+  font-family:var(--serif);font-weight:900;font-size:clamp(38px,4.6vw,66px);line-height:1.14;letter-spacing:-1.6px;
+  margin:0 0 20px;text-wrap:balance;
+}
+.hero h1 em{border-bottom:6px solid rgba(107,227,164,.28);margin-left:.26em;}
+[data-lang="en"] .hero h1{font-size:clamp(34px,4.2vw,58px);letter-spacing:-1.2px;line-height:1.1;}
+.lede{max-width:31em;color:var(--dim);font-size:16px;line-height:1.85;margin:0 0 24px;}
+.lede b{color:var(--txt);font-weight:500;}
+.acts{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:26px;}
+.bt{display:inline-flex;align-items:center;gap:9px;font-family:var(--mono);font-size:11.5px;letter-spacing:1.4px;text-transform:uppercase;
+  padding:13px 22px;border:1px solid var(--acc);background:var(--acc);color:var(--ink);cursor:pointer;transition:.15s;}
+.bt:hover{background:transparent;color:var(--acc);}
+.bt.gh{background:transparent;color:var(--txt);border-color:var(--line2);}
+.bt.gh:hover{border-color:var(--acc);color:var(--acc);}
+.bt i{font-style:normal;font-size:13px;}
+.facts{list-style:none;margin:0;padding:0;border-top:1px solid var(--line);max-width:34em;}
+.facts li{display:block;position:relative;padding:11px 0 11px 34px;border-bottom:1px solid var(--line);font-size:14.5px;color:var(--dim);line-height:1.7;}
+.facts li::before{content:attr(data-n);position:absolute;left:0;top:14px;font-family:var(--mono);font-size:10px;color:var(--acc-d);}
+.facts li b{color:var(--txt);font-weight:500;}
+.facts li.warn{color:#C8B58A;}
+.facts li.warn b{color:#E5D0A0;}
+
+/* ---------- build console ---------- */
+.console{border:1px solid var(--line2);background:linear-gradient(180deg,#0C1913,#0A130F);}
+.cbar{display:flex;align-items:center;gap:7px;padding:11px 14px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.014);}
+.cbar .d{width:8px;height:8px;border-radius:50%;background:#2C4739;}
+.cbar .d:nth-child(2){background:#375441;}
+.cbar .d:nth-child(3){background:#436B52;}
+.cbar .t{margin-left:8px;font-family:var(--mono);font-size:10px;letter-spacing:1.4px;color:var(--dim2);}
+.cbody{padding:18px 16px 8px;font-family:var(--mono);font-size:12.5px;line-height:2.15;}
+.cbody .p{color:var(--acc);}
+.cbody .cmd{color:var(--txt);}
+.cbody .cm{color:var(--dim2);}
+.cbody .row{display:flex;justify-content:space-between;gap:14px;}
+.cbody .row span:last-child{color:var(--dim2);font-size:11px;white-space:nowrap;}
+.cfoot{display:flex;gap:18px;flex-wrap:wrap;padding:12px 16px;border-top:1px solid var(--line);font-family:var(--mono);font-size:10px;letter-spacing:1.2px;color:var(--dim2);}
+.cfoot b{color:var(--acc);font-weight:400;}
+.cap{margin-top:10px;display:flex;justify-content:space-between;font-family:var(--mono);font-size:9.5px;letter-spacing:1.2px;color:var(--dim2);}
+.cap b{color:var(--dim);font-weight:400;}
+
+/* ---------- stats tape ---------- */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line);background:rgba(255,255,255,.012);}
+.stats div{padding:16px 20px;border-right:1px solid var(--line);}
+.stats div:last-child{border-right:0;}
+.stats .n{font-family:var(--mono);font-size:26px;font-weight:700;color:var(--txt);line-height:1.1;}
+.stats .l{font-family:var(--mono);font-size:9.5px;letter-spacing:1.8px;color:var(--dim2);margin-top:4px;}
+
+/* ---------- section ---------- */
+.sec{padding:44px 0;border-bottom:1px solid var(--line);}
+.sec.alt{background:rgba(255,255,255,.012);}
+.shead{display:grid;grid-template-columns:auto 1fr;gap:22px;align-items:start;margin-bottom:22px;}
+.snum{font-family:var(--mono);font-size:11px;letter-spacing:2px;color:var(--acc-d);padding-top:9px;}
+.shead h2{font-family:var(--serif);font-weight:700;font-size:clamp(24px,2.4vw,34px);letter-spacing:-.6px;margin:0;line-height:1.25;}
+.shead p{margin:9px 0 0;color:var(--dim);font-size:14.5px;max-width:52em;}
+
+/* ---------- cards ---------- */
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);border:1px solid var(--line);}
+.g2{display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:var(--line);border:1px solid var(--line);}
+.card{background:var(--bg2);padding:20px 22px;transition:background .16s;display:block;}
+.card:hover{background:var(--panel2);}
+.card .no{font-family:var(--mono);font-size:10px;letter-spacing:1.6px;color:var(--acc-d);display:block;margin-bottom:16px;}
+.card h3{margin:0 0 10px;font-size:17px;font-weight:500;letter-spacing:-.2px;}
+.card p{margin:0;color:var(--dim);font-size:13.8px;line-height:1.8;}
+.card .go{margin-top:18px;display:inline-block;font-family:var(--mono);font-size:10px;letter-spacing:1.6px;color:var(--acc);opacity:0;transition:opacity .16s;}
+.card:hover .go{opacity:1;}
+.card .big{font-family:var(--mono);font-size:30px;font-weight:700;color:var(--txt);display:block;line-height:1;margin-bottom:14px;}
+
+/* ---------- wide strip ---------- */
+.strip{border:1px solid var(--line2);background:linear-gradient(90deg, rgba(107,227,164,.055), transparent 60%);padding:26px 28px;display:flex;align-items:center;gap:28px;flex-wrap:wrap;}
+.strip .k{font-family:var(--mono);font-size:10px;letter-spacing:2px;color:var(--acc);}
+.strip h3{margin:8px 0 6px;font-size:19px;font-weight:500;letter-spacing:-.2px;}
+.strip p{margin:0;color:var(--dim);font-size:13.5px;}
+.strip .r{margin-left:auto;}
+
+/* ---------- page head ---------- */
+.phead{padding:42px 0 28px;border-bottom:1px solid var(--line);}
+.phead .eyebrow{margin-bottom:16px;}
+.phead h1{font-family:var(--serif);font-weight:900;font-size:clamp(30px,3.6vw,50px);line-height:1.2;letter-spacing:-1.2px;margin:0 0 16px;}
+.phead p{margin:0;color:var(--dim);max-width:54em;font-size:15px;line-height:1.85;}
+
+/* ---------- code block ---------- */
+pre{margin:0;padding:18px 20px;background:#060C09;border:1px solid var(--line2);overflow-x:auto;
+  font-family:var(--mono);font-size:12.5px;line-height:2;color:#D7E5DB;}
+pre .c{color:#4E6659;}
+pre .k{color:var(--acc);}
+
+/* ---------- kv blocks ---------- */
+.doc-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:var(--line);border:1px solid var(--line);}
+.block{background:var(--bg2);padding:24px;}
+.block h3{margin:0 0 4px;font-size:15px;font-weight:500;}
+.block .sub{font-family:var(--mono);font-size:10px;letter-spacing:1.4px;color:var(--dim2);margin:0 0 16px;}
+.kv{list-style:none;margin:0;padding:0;}
+.kv li{display:flex;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13.4px;color:var(--dim);line-height:1.75;}
+.kv li:last-child{border-bottom:0;}
+.kv code{flex:0 0 auto;align-self:flex-start;margin-top:2px;}
+
+/* ---------- note line ---------- */
+.note{margin:24px 0 0;padding:14px 16px;border-left:2px solid var(--acc-d);background:rgba(107,227,164,.035);font-size:13.4px;color:var(--dim);line-height:1.85;}
+.note b{color:var(--txt);font-weight:500;}
+.note a{color:var(--acc);}
+
+/* ---------- sheets (inverted paper) ---------- */
+.sheet{background:var(--paper);color:var(--ink);border:1px solid #D3DCD4;overflow-x:auto;}
+table{width:100%;border-collapse:collapse;font-size:13.4px;}
+thead th{text-align:left;padding:13px 16px;font-family:var(--mono);font-size:9.5px;letter-spacing:1.6px;text-transform:uppercase;
+  color:#5A6E64;border-bottom:1px solid #C9D3CB;font-weight:500;background:#E7ECE6;}
+tbody td{padding:16px;border-bottom:1px solid #DCE3DD;vertical-align:top;color:#33463C;line-height:1.7;}
+tbody tr:last-child td{border-bottom:0;}
+tbody tr:hover td{background:#E9EFE8;}
+td.f span{display:block;font-family:var(--mono);font-size:9.5px;letter-spacing:1.4px;text-transform:uppercase;color:#78897E;margin-bottom:4px;}
+td.f b{font-family:var(--mono);font-size:12.5px;color:var(--ink);font-weight:500;}
+td.s{font-family:var(--mono);font-size:12px;color:#4B5F55;white-space:nowrap;}
+.btn{display:inline-block;font-family:var(--mono);font-size:10px;letter-spacing:1.4px;text-transform:uppercase;padding:8px 14px;
+  border:1px solid var(--ink);color:var(--ink);background:transparent;transition:.15s;white-space:nowrap;}
+.btn:hover{background:var(--ink);color:var(--paper);}
+.btn.dim{border-color:#BFCAC2;color:#8B9B91;cursor:not-allowed;}
+.btn.acc{background:var(--ink);color:var(--paper);}
+
+/* ---------- try ---------- */
+.try-grid{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,.88fr);gap:36px;align-items:start;}
+.sample-tabs{display:flex;gap:1px;background:var(--line);border:1px solid var(--line);border-bottom:0;}
+.sample-tabs button{background:var(--bg2);border:0;color:var(--dim);cursor:pointer;padding:11px 16px;
+  font-family:var(--mono);font-size:11px;letter-spacing:.6px;}
+.sample-tabs button:hover{color:var(--txt);}
+.sample-tabs button.on{background:var(--panel2);color:var(--acc);box-shadow:inset 0 2px 0 var(--acc);}
+.editor{border:1px solid var(--line2);background:#060C09;}
+.editor-bar{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap;}
+.editor-bar .dot{width:8px;height:8px;border-radius:50%;background:var(--acc-d);}
+.editor-bar .name{font-family:var(--mono);font-size:11px;color:var(--dim);}
+.editor-bar .actions{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;}
+.mini{background:transparent;border:1px solid var(--line2);color:var(--dim);cursor:pointer;padding:5px 10px;
+  font-family:var(--mono);font-size:10px;letter-spacing:1px;transition:.14s;}
+.mini:hover{border-color:var(--acc);color:var(--acc);}
+.mini.run{border-color:var(--acc);color:var(--acc);}
+.mini.run:hover{background:var(--acc);color:var(--ink);}
+.mini.on{border-color:var(--acc);color:var(--ink);background:var(--acc);}
+#try-code{display:block;width:100%;border:0;outline:0;resize:none;background:transparent;color:#D7E5DB;
+  font-family:var(--mono);font-size:13px;line-height:1.95;padding:16px;min-height:132px;tab-size:2;}
+#try-code::selection{background:rgba(107,227,164,.24);}
+.term{margin-top:1px;border:1px solid var(--line2);border-top:0;background:#050A07;display:none;}
+.term.on{display:block;}
+.tbar{display:flex;align-items:center;gap:12px;padding:8px 14px;border-bottom:1px solid var(--line);}
+.tbar .tag{font-family:var(--mono);font-size:9px;letter-spacing:2px;color:var(--acc);}
+.tbar .meta{margin-left:auto;font-family:var(--mono);font-size:9.5px;color:var(--dim2);}
+#term-out{margin:0;padding:14px 16px;min-height:52px;max-height:340px;overflow:auto;white-space:pre-wrap;
+  font-family:var(--mono);font-size:12.5px;line-height:1.9;color:#CFE0D4;}
+#term-out .err{color:#E88F7B;}
+#term-out .dim{color:var(--dim2);}
+.capbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:10px;padding:10px 12px;border:1px solid #3A2C22;background:#17100C;}
+.capmsg{font-size:12.5px;color:#D8BFA3;}
+.capbtn{font-family:var(--mono);font-size:10px;letter-spacing:1px;color:var(--acc);border-bottom:1px solid rgba(107,227,164,.4);}
+.xplain{display:none;margin-top:14px;border:1px solid var(--line2);background:var(--panel);}
+.xplain.on{display:block;}
+.xhead{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line);}
+.xhead .tag{font-family:var(--mono);font-size:9px;letter-spacing:2px;color:var(--acc);}
+.xhead .xnote{margin-left:auto;font-family:var(--mono);font-size:9.5px;color:var(--dim2);}
+.xrow{display:grid;grid-template-columns:56px 1fr;gap:14px;padding:14px;border-bottom:1px solid var(--line);}
+.xrow:last-child{border-bottom:0;}
+.xrow .ln{font-family:var(--mono);font-size:10px;color:var(--acc-d);padding-top:3px;}
+.xrow code{display:block;white-space:pre-wrap;background:transparent;border:0;padding:0;color:#C9DCCF;font-size:11.5px;line-height:1.8;}
+.xrow p{margin:8px 0 0;font-size:13px;color:var(--dim);line-height:1.8;}
+.xrow b{color:var(--txt);font-weight:500;}
+
+/* ---------- steps ---------- */
+.steps{list-style:none;margin:0;padding:0;counter-reset:s;}
+.steps li{position:relative;padding:0 0 22px 40px;border-left:1px solid var(--line);margin-left:11px;counter-increment:s;}
+.steps li:last-child{border-left-color:transparent;padding-bottom:0;}
+.steps li::before{content:counter(s,decimal-leading-zero);position:absolute;left:-11px;top:-2px;width:22px;height:22px;
+  background:var(--bg);border:1px solid var(--line2);color:var(--acc);font-family:var(--mono);font-size:9px;
+  display:flex;align-items:center;justify-content:center;}
+.steps h4{margin:0 0 5px;font-size:14px;font-weight:500;}
+.steps p{margin:0;color:var(--dim);font-size:13px;}
+.steps p code{white-space:nowrap;font-size:11.5px;}
+
+/* ---------- changelog ---------- */
+.log{list-style:none;margin:0;padding:0;}
+.log li{display:grid;grid-template-columns:110px 1fr;gap:26px;padding:18px 0;border-bottom:1px solid var(--line);}
+.log li:last-child{border-bottom:0;}
+.log time{font-family:var(--mono);font-size:10.5px;letter-spacing:1.4px;color:var(--acc-d);padding-top:5px;}
+.log h4{margin:0 0 8px;font-size:16.5px;font-weight:500;letter-spacing:-.2px;}
+.log p{margin:0;color:var(--dim);font-size:13.8px;line-height:1.85;max-width:60em;}
+
+/* ---------- snapshots ---------- */
+.snap{display:flex;align-items:center;gap:26px;flex-wrap:wrap;border:1px solid var(--line2);background:var(--panel);padding:28px;}
+.snap .st{font-family:var(--mono);font-size:9.5px;letter-spacing:2px;color:var(--dim2);}
+.snap h3{margin:9px 0 7px;font-size:18px;font-weight:500;}
+.snap p{margin:0;color:var(--dim);font-size:13.5px;max-width:52em;}
+.pill{font-family:var(--mono);font-size:9.5px;letter-spacing:1.6px;padding:7px 13px;border:1px solid var(--line2);color:var(--dim2);}
+.pill.no{color:#C8B58A;border-color:#3E3524;}
+.snap .r{margin-left:auto;}
+
+/* ---------- footer ---------- */
+footer{border-top:1px solid var(--line);background:#060C09;padding:38px 0 22px;}
+.fgrid{display:grid;grid-template-columns:1.7fr 1fr 1fr;gap:44px;}
+.fbrand{display:flex;align-items:center;gap:11px;margin:0 0 14px;}
+.fbrand img{width:28px;height:28px;filter:brightness(1.55) saturate(1.1);}
+.fbrand span{font-family:var(--serif);font-weight:900;font-size:21px;}
+.fnote{margin:0;color:var(--dim2);font-size:13px;line-height:1.9;max-width:34em;}
+.fnote b{color:var(--dim);font-weight:500;}
+footer h5{margin:0 0 14px;font-family:var(--mono);font-size:9.5px;letter-spacing:1.8px;text-transform:uppercase;color:var(--dim2);font-weight:400;}
+footer ul{list-style:none;margin:0;padding:0;}
+footer li{margin-bottom:9px;}
+footer li a{font-size:13.5px;color:var(--dim);transition:color .15s;}
+footer li a:hover{color:var(--acc);}
+.fbot{display:flex;gap:24px;flex-wrap:wrap;margin-top:30px;padding-top:18px;border-top:1px solid var(--line);
+  font-family:var(--mono);font-size:9.5px;letter-spacing:1.4px;color:var(--dim2);}
+.fbot span:last-child{margin-left:auto;}
+
+/* ---------- responsive ---------- */
+@media (max-width:940px){
+  .hero-in{grid-template-columns:1fr;gap:40px;padding-bottom:52px;}
+  .try-grid{grid-template-columns:1fr;gap:34px;}
+  .hero{padding-top:54px;}
+}
+@media (max-width:900px){
+  .wrap,.bar{padding:0 22px;}
+  .g3,.g2,.doc-grid{grid-template-columns:1fr;}
+  .stats{grid-template-columns:1fr 1fr;}
+  .stats div:nth-child(2){border-right:0;}
+  .stats div:nth-child(3){border-top:1px solid var(--line);}
+  .stats div:nth-child(4){border-top:1px solid var(--line);border-right:0;}
+  .fgrid{grid-template-columns:1fr;gap:30px;}
+  .log li{grid-template-columns:1fr;gap:8px;}
+  .tabs{order:3;width:100%;margin:0;padding-bottom:6px;}
+  .bar{flex-wrap:wrap;height:auto;padding-top:12px;padding-bottom:0;gap:14px;}
+  .tail{margin-left:auto;}
+  .sec{padding:52px 0;}
+  .phead{padding:46px 0 30px;}
+  .strip .r{margin-left:0;}
+  .snap .r{margin-left:0;}
+  .fbot span:last-child{margin-left:0;}
+}
+</style>
+</head>
+<body>
+<div class="rail" aria-hidden="true"></div>
+
+<header class="site">
+  <div class="bar">
+    <a class="brand" href="#/">
+      <img src="assets/siu-logo.png" alt="Siu">
+      <span class="wm">Siu</span>
+      <span class="ver">0.2.1</span>
+    </a>
+    <nav class="tabs">
+      <a href="#/" data-page="home" data-zh="主页" data-en="Home">主页</a>
+      <a href="#/docs" data-page="docs" data-zh="文档" data-en="Docs">文档</a>
+      <a href="#/download" data-page="download" data-zh="下载" data-en="Download">下载</a>
+      <a href="#/try" data-page="try" data-zh="试用" data-en="Try">试用</a>
+      <a href="#/changelog" data-page="changelog" data-zh="版本更新" data-en="Changelog">版本更新</a>
+      <a href="#/snapshots" data-page="snapshots" data-zh="快照包" data-en="Snapshots">快照包</a>
+    </nav>
+    <div class="tail">
+      <span class="tg">WIN64 <b>X64</b></span>
+      <button class="lang" id="langBtn" type="button" aria-label="Switch language">
+        <i class="zh">中</i><i class="sep">/</i><i class="en">EN</i>
+      </button>
+    </div>
+  </div>
+</header>
+
+<!-- ============================================================ HOME ============================================================ -->
+<div class="view" id="page-home">
+
+  <section class="hero">
+    <div class="wrap hero-in">
+      <div class="hl">
+        <p class="eyebrow">SIU LANGUAGE / 0.2.1</p>
+        <h1 data-zh-html="一个源文件<br>一个 exe <em>零依赖</em>" data-en-html="One source file<br>one exe <em>zero deps</em>">一个源文件<br>一个 exe <em>零依赖</em></h1>
+        <p class="lede" data-zh="编译到字节码或原生 x64，PE 和 ELF 自己写，不调用 ld，装完就一个目录，跑起来不依赖别的运行时。" data-en="Compiles to bytecode or native x64, writes the PE and ELF itself without ld, installs into one directory, and runs with no external runtime.">编译到字节码或原生 x64，PE 和 ELF 自己写，不调用 ld，装完就一个目录，跑起来不依赖别的运行时。</p>
+        <div class="acts">
+          <a class="bt" href="#/try"><span data-zh="去试用" data-en="Try it">去试用</span><i>→</i></a>
+          <a class="bt gh" href="#/download"><span data-zh="下载" data-en="Download">下载</span><i>↓</i></a>
+        </div>
+        <ul class="facts">
+          <li data-n="01" data-zh-html="两种后端：字节码 VM，和直接出 x64 的原生 PE。" data-en-html="Two backends: a bytecode VM, and native x64 PE.">两种后端：字节码 VM，和直接出 x64 的原生 PE。</li>
+          <li data-n="02" data-zh-html="安装到 <b>%LOCALAPPDATA%\Siu</b>，可选加 PATH，带卸载器。" data-en-html="Installs to <b>%LOCALAPPDATA%\Siu</b>, optional PATH entry, ships an uninstaller.">安装到 <b>%LOCALAPPDATA%\Siu</b>，可选加 PATH，带卸载器。</li>
+          <li class="warn" data-n="03" data-zh="0.x 阶段，语法和 ABI 还会变，别拿它管你丢不起的文件。" data-en="0.x stage: syntax and ABI will still move, so don't point it at files you can't lose.">0.x 阶段，语法和 ABI 还会变，别拿它管你丢不起的文件。</li>
+          <li data-n="04" data-zh="Windows x64 与 Linux x64 都提供构建，源码 LGPL-3.0。" data-en="Builds for Windows x64 and Linux x64. Source under LGPL-3.0.">Windows x64 与 Linux x64 都提供构建，源码 LGPL-3.0。</li>
+        </ul>
+      </div>
+
+      <div class="hr">
+        <div class="console">
+          <div class="cbar"><span class="d"></span><span class="d"></span><span class="d"></span><span class="t">siu — win64 · bash</span></div>
+          <div class="cbody">
+            <div class="row"><span><span class="p">$</span> <span class="cmd">siu snake.siu</span></span><span class="cm">run</span></div>
+            <div class="row"><span><span class="p">$</span> <span class="cmd">siu snake.siu -o snake</span></span><span class="cm">bytecode</span></div>
+            <div class="row"><span><span class="p">$</span> <span class="cmd">siu snake.siu -o snake --pc=nat</span></span><span class="cm">x64</span></div>
+            <div class="row"><span><span class="p">$</span> <span class="cmd">siu snake.siu -o snake --pc=exe</span></span><span class="cm">embedded</span></div>
+            <div class="row"><span><span class="p">$</span> <span class="cmd">siu snake.siu -check</span></span><span class="cm">no output</span></div>
+          </div>
+          <div class="cfoot"><span>LINKER <b>NONE</b></span><span>RUNTIME <b>EMBEDDED</b></span><span>DEPS <b>0</b></span></div>
+        </div>
+        <div class="cap"><span>BY <b>SUIYE_TR</b></span><span>LGPL-3.0</span></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="stats">
+    <div><div class="n">21</div><div class="l">MODULES</div></div>
+    <div><div class="n">189</div><div class="l">FUNCTIONS</div></div>
+    <div><div class="n">0</div><div class="l">RUNTIME DEPS</div></div>
+    <div><div class="n">2</div><div class="l">PLATFORMS</div></div>
+  </div>
+
+  <section class="sec">
+    <div class="wrap">
+      <div class="shead" style="margin-bottom:16px;">
+        <div class="snum" style="padding-top:0;">01 / START</div>
+      </div>
+      <div class="g3">
+        <a class="card" href="#/docs">
+          <span class="no">A — COMMANDS</span>
+          <h3 data-zh="文档" data-en="Docs">文档</h3>
+          <p data-zh="参数表、四个输出形态、诊断码和标准库。" data-en="Flags, four output modes, diagnostic codes, stdlib.">参数表、四个输出形态、诊断码和标准库。</p>
+          <span class="go" data-zh="打开 →" data-en="OPEN →">打开 →</span>
+        </a>
+        <a class="card" href="#/download">
+          <span class="no">B — FILES</span>
+          <h3 data-zh="下载" data-en="Download">下载</h3>
+          <p data-zh="安装器、免安装包、运行时镜像、两套 MinGW 工具链。" data-en="Installer, portable zip, runtime image, two MinGW toolchains.">安装器、免安装包、运行时镜像、两套 MinGW 工具链。</p>
+          <span class="go" data-zh="打开 →" data-en="OPEN →">打开 →</span>
+        </a>
+        <a class="card" href="#/try">
+          <span class="no">C — TRY</span>
+          <h3 data-zh="试用" data-en="Try">试用</h3>
+          <p data-zh="示例在页面里直接跑，用的是内置的解释器子集；模块和编 exe 要在本地。" data-en="Samples run in the page against a built-in interpreter subset; modules and exe builds need the local toolchain.">示例在页面里直接跑，用的是内置的解释器子集；模块和编 exe 要在本地。</p>
+          <span class="go" data-zh="打开 →" data-en="OPEN →">打开 →</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec alt">
+    <div class="wrap">
+      <div class="strip">
+        <div>
+          <div class="k">VS CODE / 0.3.0</div>
+          <h3 data-zh="编辑器里直接跑、检查、编 exe" data-en="Run, check and build from the editor">编辑器里直接跑、检查、编 exe</h3>
+          <p data-zh="五个命令：运行当前文件、检查语法、编译成 exe、查看输出、切换编译器；保存时错误直接标在行上，标准库函数有补全。" data-en="Five commands: run the current file, check syntax, build an exe, show output, pick a compiler. Errors are underlined as you save, and stdlib functions autocomplete.">五个命令：运行当前文件、检查语法、编译成 exe、查看输出、切换编译器；保存时错误直接标在行上，标准库函数有补全。</p>
+          <p style="margin-top:12px;"><code>code --install-extension suiye-tr.siu-language</code></p>
+        </div>
+        <div class="r">
+          <a class="bt" href="https://marketplace.visualstudio.com/items?itemName=suiye-tr.siu-language" target="_blank" rel="noopener">Marketplace <i>↗</i></a>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ============================================================ DOCS ============================================================ -->
+<div class="view" id="page-docs">
+  <div class="phead">
+    <div class="wrap">
+      <p class="eyebrow">REFERENCE / 0.2.1</p>
+      <h1 data-zh="命令行参考" data-en="CLI reference">命令行参考</h1>
+      <p data-zh="命令是文件优先的，第一个参数永远是源文件；-o 给产物名，--pc 选输出形态，不给就是字节码。" data-en="Commands are file-first: the first argument is always the source file. -o names the output, --pc picks the form, omit it for bytecode.">命令是文件优先的，第一个参数永远是源文件；-o 给产物名，--pc 选输出形态，不给就是字节码。</p>
+    </div>
+  </div>
+
+  <section class="sec">
+    <div class="wrap">
+      <pre><span class="c"># run</span>
+siu file.siu
+
+<span class="c"># build</span>
+siu file.siu -o file            <span class="c"># bytecode container</span>
+siu file.siu -o file <span class="k">--pc</span>=exe   <span class="c"># self-contained PE</span>
+siu file.siu -o file <span class="k">--pc</span>=nat   <span class="c"># native machine code</span>
+siu file.siu -o file <span class="k">--pc</span>=sgi   <span class="c"># compressed container</span>
+
+<span class="c"># inspect only</span>
+siu file.siu <span class="k">-check</span>            <span class="c"># type check, no output</span>
+siu file.siu <span class="k">-check --json</span>     <span class="c"># JSONL diagnostics on stderr</span>
+siu file.siu <span class="k">-tokens</span>           <span class="c"># dump tokens</span>
+siu <span class="k">-stdlib</span>                  <span class="c"># list modules and functions</span>
+siu <span class="k">-explain</span> E0501           <span class="c"># one diagnostic</span>
+siu <span class="k">-explain --list</span>          <span class="c"># all diagnostics</span></pre>
+
+      <div class="doc-grid" style="margin-top:16px;">
+        <div class="block">
+          <h3 data-zh="输出形态" data-en="Output modes">输出形态</h3>
+          <p class="sub">--pc</p>
+          <ul class="kv">
+            <li><code>default</code><span data-zh="字节码容器，单文件，带源码包。" data-en="Bytecode container, one file, source bundle included.">字节码容器，单文件，带源码包。</span></li>
+            <li><code>exe</code><span data-zh="自包含 PE32+，运行时整个嵌进去。" data-en="Self-contained PE32+, runtime embedded.">自包含 PE32+，运行时整个嵌进去。</span></li>
+            <li><code>nat</code><span data-zh="直接生成 x64 指令，不经过解释器。" data-en="Direct x64 machine code, no interpreter.">直接生成 x64 指令，不经过解释器。</span></li>
+            <li><code>sgi</code><span data-zh="LZ 压缩 + 白化的二进制容器。" data-en="LZ-compressed, whitened binary container.">LZ 压缩 + 白化的二进制容器。</span></li>
+          </ul>
+        </div>
+        <div class="block">
+          <h3 data-zh="退出码" data-en="Exit codes">退出码</h3>
+          <p class="sub" data-zh="脚本里能直接判" data-en="Usable directly in scripts">脚本里能直接判</p>
+          <ul class="kv">
+            <li><code>0</code><span data-zh="成功。" data-en="Success.">成功。</span></li>
+            <li><code>65</code><span data-zh="编译错误：词法、语法、类型。" data-en="Compile error: lexer, parser, type check.">编译错误：词法、语法、类型。</span></li>
+            <li><code>70</code><span data-zh="运行时错误：类型、越界、未捕获。" data-en="Runtime error: type, bounds, uncaught.">运行时错误：类型、越界、未捕获。</span></li>
+            <li><code>74</code><span data-zh="IO：找不到镜像、写不出产物。" data-en="IO: missing image, cannot write output.">IO：找不到镜像、写不出产物。</span></li>
+          </ul>
+        </div>
+        <div class="block">
+          <h3 data-zh="诊断码" data-en="Diagnostics">诊断码</h3>
+          <p class="sub" data-zh="每条错都有编号" data-en="Every error has an ID">每条错都有编号</p>
+          <ul class="kv">
+            <li><code>-explain</code><span data-zh="解释一条，说明触发条件和改法。" data-en="Explain one code, its trigger and fix.">解释一条，说明触发条件和改法。</span></li>
+            <li><code>--json</code><span data-zh="JSONL 诊断输出，给编辑器和 CI 用。" data-en="JSONL diagnostics for editors and CI.">JSONL 诊断输出，给编辑器和 CI 用。</span></li>
+            <li><code>SIU-E0101</code><span data-zh="标识符问题，例如非 ASCII 名字。" data-en="Identifier issue, e.g. non-ASCII name.">标识符问题，例如非 ASCII 名字。</span></li>
+            <li><code>SIU-E0405</code><span data-zh="模块函数在当前后端不可用。" data-en="Module function unavailable on this backend.">模块函数在当前后端不可用。</span></li>
+          </ul>
+        </div>
+        <div class="block">
+          <h3 data-zh="标准库" data-en="Standard library">标准库</h3>
+          <p class="sub" data-zh="按模块分组" data-en="Grouped by module">按模块分组</p>
+          <ul class="kv">
+            <li><code>-stdlib</code><span data-zh="打印模块、函数和签名。" data-en="Print modules, functions and signatures.">打印模块、函数和签名。</span></li>
+            <li><code>21</code><span data-zh="模块数。" data-en="Modules.">模块数。</span></li>
+            <li><code>189</code><span data-zh="模块函数数，另有 12 个全局。" data-en="Module functions, plus 12 globals.">模块函数数，另有 12 个全局。</span></li>
+            <li><code>import</code><span data-zh="模块靠相对路径引入，没有 registry。" data-en="Modules load by relative path. No registry.">模块靠相对路径引入，没有 registry。</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec alt">
+    <div class="wrap">
+      <div class="shead">
+        <div class="snum">02 / SHAPE</div>
+        <div><h2 data-zh="语法规模" data-en="Grammar size">语法规模</h2></div>
+      </div>
+      <div class="g3">
+        <div class="card"><span class="big">19</span><h3 data-zh="关键字" data-en="Keywords">关键字</h3><p data-zh="let fn if else while for in return break continue import export as true false nil and or not" data-en="let fn if else while for in return break continue import export as true false nil and or not">let fn if else while for in return break continue import export as true false nil and or not</p></div>
+        <div class="card"><span class="big">24</span><h3 data-zh="语句 / 表达式形态" data-en="Statement / expression forms">语句 / 表达式形态</h3><p data-zh="赋值、调用、索引、条件、循环等形态的合计。" data-en="Assignment, call, index, condition, loop and the rest, counted.">赋值、调用、索引、条件、循环等形态的合计。</p></div>
+        <div class="card"><span class="big">2</span><h3 data-zh="主要后端" data-en="Main backends">主要后端</h3><p data-zh="字节码 VM，以及直接出 x64 的原生 PE。没有 linker。" data-en="Bytecode VM, and native x64 PE. No linker.">字节码 VM，以及直接出 x64 的原生 PE。没有 linker。</p></div>
+      </div>
+
+      <p class="note"><b data-zh="平台：" data-en="Platform: ">平台：</b><span data-zh="Windows x64 与 Linux x64；PE 是手拼的，移植不是改个宏，Linux 侧直接出 ELF。" data-en="Windows x64 and Linux x64; the PE is assembled by hand, so porting is not a macro change, and on Linux it emits ELF directly.">Windows x64 与 Linux x64；PE 是手拼的，移植不是改个宏，Linux 侧直接出 ELF。</span></p>
+    </div>
+  </section>
+</div>
+
+<!-- ============================================================ DOWNLOAD ============================================================ -->
+<div class="view" id="page-download">
+  <div class="phead">
+    <div class="wrap">
+      <p class="eyebrow">DOWNLOAD / 0.2.1</p>
+      <h1 data-zh="安装器与裸文件" data-en="Installer and bare files">安装器与裸文件</h1>
+      <p data-zh="安装器一次装齐编译器和镜像，自带卸载；只想换其中一个文件，下面也有裸文件。" data-en="The installer brings the compiler and image together, with an uninstaller. If you only need one file, the bare files are below.">安装器一次装齐编译器和镜像，自带卸载；只想换其中一个文件，下面也有裸文件。</p>
+    </div>
+  </div>
+
+  <section class="sec">
+    <div class="wrap">
+      <div class="sheet">
+        <table>
+          <thead><tr><th style="width:32%" data-zh="文件" data-en="File">文件</th><th style="width:13%" data-zh="大小" data-en="Size">大小</th><th data-zh="放哪 / 干什么" data-en="Where / what">放哪 / 干什么</th><th style="width:120px;"></th></tr></thead>
+          <tbody>
+            <tr>
+              <td class="f"><span data-zh="编译器" data-en="Compiler">编译器</span><b>siu.exe</b></td>
+              <td class="s">1,001,593 B</td>
+              <td data-zh="解压即用，不写注册表。放哪都行，同目录要有 run-time\。目前随安装器一起提供。" data-en="Unzip and run. No registry. Anywhere works, as long as run-time\ sits beside it. Currently shipped inside the installer.">解压即用，不写注册表。放哪都行，同目录要有 run-time\。目前随安装器一起提供。</td>
+              <td><span class="btn dim" data-zh="随安装器" data-en="In installer">随安装器</span></td>
+            </tr>
+            <tr>
+              <td class="f"><span data-zh="安装器" data-en="Installer">安装器</span><b>Siu-0.2.1-win64-setup.exe</b></td>
+              <td class="s">2,560,762 B</td>
+              <td data-zh="Inno Setup 向导，装进 %LOCALAPPDATA%\Siu，默认加入用户 PATH，不需要管理员。" data-en="Inno Setup wizard. Installs to %LOCALAPPDATA%\Siu, adds the user PATH, no admin.">Inno Setup 向导，装进 %LOCALAPPDATA%\Siu，默认加入用户 PATH，不需要管理员。</td>
+              <td><a class="btn acc" href="https://github.com/SuiYe-18/Siu-language/releases/download/v0.2.1/Siu-0.2.1-win64-setup.exe" data-zh="下载 ↓" data-en="Download ↓">下载 ↓</a></td>
+            </tr>
+            <tr>
+              <td class="f"><span data-zh="免安装包" data-en="No-installer zip">免安装包</span><b>Siu-0.2.1-win64.zip</b></td>
+              <td class="s">695,605 B</td>
+              <td data-zh="不想装安装器就走这条：解压后跑 install.cmd。装出来和安装器一样，PATH 要自己加。" data-en="If you would rather not run an installer: unzip, then run install.cmd. Same payload as the installer; adding it to PATH is on you.">不想装安装器就走这条：解压后跑 install.cmd。装出来和安装器一样，PATH 要自己加。</td>
+              <td><a class="btn" href="https://github.com/SuiYe-18/Siu-language/releases/download/v0.2.1/Siu-0.2.1-win64.zip" data-zh="下载 ↓" data-en="Download ↓">下载 ↓</a></td>
+            </tr>
+            <tr>
+              <td class="f"><span data-zh="运行时镜像" data-en="Runtime image">运行时镜像</span><b>exepc_runtime.bin</b></td>
+              <td class="s">419,778 B</td>
+              <td data-zh="编译器同目录的 run-time\ 下。编译 exe 时整个嵌进产物。" data-en="Under run-time\ beside the compiler. Embedded into exe output.">编译器同目录的 run-time\ 下。编译 exe 时整个嵌进产物。</td>
+              <td><span class="btn dim" data-zh="随安装器" data-en="With installer">随安装器</span></td>
+            </tr>
+            <tr>
+              <td class="f"><span data-zh="工具链 64 位" data-en="Toolchain 64-bit">工具链 64 位</span><b>siu-toolchain-win64.zip</b></td>
+              <td class="s">169,616,271 B</td>
+              <td data-zh="可选，只有要重编编译器才用得上。解到 {app}\toolchain\mingw64；走安装器的话，把 zip 放在安装器同目录，再勾组件页那一项。" data-en="Optional, only needed to rebuild the compiler. Extract into {app}\toolchain\mingw64, or drop the zip next to the installer and tick the matching component.">可选，只有要重编编译器才用得上。解到 {app}\toolchain\mingw64；走安装器的话，把 zip 放在安装器同目录，再勾组件页那一项。</td>
+              <td><a class="btn" href="https://github.com/SuiYe-18/Siu-language/releases/download/v0.2.1/siu-toolchain-win64.zip" data-zh="下载 ↓" data-en="Download ↓">下载 ↓</a></td>
+            </tr>
+            <tr>
+              <td class="f"><span data-zh="工具链 32 位" data-en="Toolchain 32-bit">工具链 32 位</span><b>siu-toolchain-win32.zip</b></td>
+              <td class="s">118,983,840 B</td>
+              <td data-zh="可选。装到 {app}\toolchain\mingw32，那一层目录名不能改，gcc 靠它定位 include 和库。C++ 产物要 -static 链接，这个包里没有 libstdc++-6.dll。" data-en="Optional. Goes to {app}\toolchain\mingw32; that folder name must stay as is, gcc uses it to find headers and libraries. C++ output needs -static here, the bundle has no libstdc++-6.dll.">可选。装到 {app}\toolchain\mingw32，那一层目录名不能改，gcc 靠它定位 include 和库。C++ 产物要 -static 链接，这个包里没有 libstdc++-6.dll。</td>
+              <td><a class="btn" href="https://github.com/SuiYe-18/Siu-language/releases/download/v0.2.1/siu-toolchain-win32.zip" data-zh="下载 ↓" data-en="Download ↓">下载 ↓</a></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="sheet" style="margin-top:18px;">
+        <table>
+          <thead><tr><th style="width:32%" data-zh="文件" data-en="File">文件</th><th style="width:13%" data-zh="大小" data-en="Size">大小</th><th data-zh="放哪 / 干什么" data-en="Where / what">放哪 / 干什么</th><th style="width:120px;"></th></tr></thead>
+          <tbody>
+            <tr>
+              <td class="f"><span data-zh="Linux 包" data-en="Linux package">Linux 包</span><b>Siu-0.2.1-linux-x64.tar.gz</b></td>
+              <td class="s">551,931 B</td>
+              <td data-zh="解包后跑 ./install.sh，装到 ~/.local/bin。里面有 siu 和 siu-rt 两个 ELF；x86-64 + glibc，不需要别的运行时。" data-en="Unpack, then run ./install.sh; it installs to ~/.local/bin. Two ELF files inside, siu and siu-rt. x86-64 + glibc, no other runtime needed.">解包后跑 ./install.sh，装到 ~/.local/bin。里面有 siu 和 siu-rt 两个 ELF；x86-64 + glibc，不需要别的运行时。</td>
+              <td><a class="btn" href="https://github.com/SuiYe-18/Siu-language/releases/download/v0.2.1/Siu-0.2.1-linux-x64.tar.gz" data-zh="下载 ↓" data-en="Download ↓">下载 ↓</a></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p class="note"><b data-zh="Linux 两种产物：" data-en="Two Linux outputs: ">Linux 两种产物：</b><span data-zh="--pc=elf 直接出原生 ELF，约 36 KB，只依赖 libc/libm；--pc=elfvm 等于 Windows 的 --pc=exe，约 370 KB，自包含，也是目前唯一能跑 net 的产物；包放在 GitHub Releases（v0.2.1），551,931 B，sha256 b6355c8d…9835，源码在同仓库。" data-en="--pc=elf emits a native ELF of about 36 KB that only needs libc/libm; --pc=elfvm is the Linux equal of --pc=exe, about 370 KB, self-contained, and the only output that can run net today. The package lives on GitHub Releases (v0.2.1): 551,931 B, sha256 b6355c8d…9835, source in the same repository.">--pc=elf 直接出原生 ELF，约 36 KB，只依赖 libc/libm；--pc=elfvm 等于 Windows 的 --pc=exe，约 370 KB，自包含，也是目前唯一能跑 net 的产物；包放在 GitHub Releases（v0.2.1），551,931 B，sha256 b6355c8d…9835，源码在同仓库。</span></p>
+
+      <p class="note"><b data-zh="Windows 0.2.1 发布状态：" data-en="Windows 0.2.1 release status: ">Windows 0.2.1 发布状态：</b><span data-zh="安装器已发布，放在 GitHub Releases（v0.2.1），2,560,762 B，sha256 103fa26e…7368；编译器 siu.exe 就在安装器里，装完落在 %LOCALAPPDATA%\Siu；两个 MinGW 工具链是可选任务（默认不勾），zip 在同一个 release 里，要用就先下到安装器同目录——裁剪过，只留 gcc/g++ 真正引用到的文件。" data-en="The installer is out on GitHub Releases (v0.2.1), 2,560,762 B, sha256 103fa26e…7368. siu.exe ships inside it and lands in %LOCALAPPDATA%\Siu. The two MinGW toolchains are optional tasks (unticked by default); their zips live in the same release, so download one next to the installer if you want it. Both are trimmed down to what gcc/g++ actually reference.">安装器已发布，放在 GitHub Releases（v0.2.1），2,560,762 B，sha256 103fa26e…7368；编译器 siu.exe 就在安装器里，装完落在 %LOCALAPPDATA%\Siu；两个 MinGW 工具链是可选任务（默认不勾），zip 在同一个 release 里，要用就先下到安装器同目录——裁剪过，只留 gcc/g++ 真正引用到的文件。</span></p>
+
+      <div class="strip" style="margin-top:26px;">
+        <div>
+          <div class="k">VS CODE / 0.3.0</div>
+          <h3 data-zh="编辑器里直接跑、检查、编 exe" data-en="Run, check and build from the editor">编辑器里直接跑、检查、编 exe</h3>
+          <p data-zh="五个命令：运行当前文件、检查语法、编译成 exe、查看输出、切换编译器；保存时错误直接标在行上，标准库函数有补全。" data-en="Five commands: run the current file, check syntax, build an exe, show output, pick a compiler. Errors are underlined as you save, and stdlib functions autocomplete.">五个命令：运行当前文件、检查语法、编译成 exe、查看输出、切换编译器；保存时错误直接标在行上，标准库函数有补全。</p>
+          <p style="margin-top:12px;"><code>code --install-extension suiye-tr.siu-language</code></p>
+        </div>
+        <div class="r">
+          <a class="bt" href="https://marketplace.visualstudio.com/items?itemName=suiye-tr.siu-language" target="_blank" rel="noopener">Marketplace <i>↗</i></a>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ============================================================ TRY ============================================================ -->
+<div class="view" id="page-try">
+  <div class="phead">
+    <div class="wrap">
+      <p class="eyebrow">TRY / IN BROWSER</p>
+      <h1 data-zh="在浏览器里跑 Siu" data-en="Run Siu in the browser">在浏览器里跑 Siu</h1>
+      <p data-zh="页面里内置了解释器子集，点「运行」就能跑这段代码；文件、进程、图形这类模块要装本地二进制，编 exe 也得在本地。" data-en="A subset interpreter ships with this page, so Run executes this code; file, process and graphics modules need the native binary, and building an exe happens locally too.">页面里内置了解释器子集，点「运行」就能跑这段代码；文件、进程、图形这类模块要装本地二进制，编 exe 也得在本地。</p>
+    </div>
+  </div>
+
+  <section class="sec">
+    <div class="wrap try-grid">
+      <div>
+        <div class="sample-tabs">
+          <button class="on" data-sample="hello">hello.siu</button>
+          <button data-sample="fizz">fizzbuzz.siu</button>
+          <button data-sample="json">json.siu</button>
+        </div>
+        <div class="editor">
+          <div class="editor-bar">
+            <span class="dot"></span>
+            <span class="name" id="editor-name">hello.siu</span>
+            <div class="actions">
+              <button class="mini run" id="runBtn" type="button" data-zh="运行" data-en="Run">运行</button>
+              <button class="mini" id="explainBtn" type="button" data-zh="注解" data-en="Notes">注解</button>
+              <button class="mini" id="copyCode" type="button" data-zh="复制代码" data-en="Copy code">复制代码</button>
+              <button class="mini" id="copyCmd" type="button" data-zh="复制命令" data-en="Copy command">复制命令</button>
+            </div>
+          </div>
+          <textarea id="try-code" spellcheck="false">println("Hello from Siu.")
+println("This is a .siu file, not a toy demo.")</textarea>
+        </div>
+        <div class="term" id="term">
+          <div class="tbar"><span class="tag">OUTPUT</span><span class="meta" id="term-meta"></span></div>
+          <pre id="term-out"></pre>
+        </div>
+        <div class="xplain" id="xplain"></div>
+        <p class="note" id="copy-note"><b data-zh="提示：" data-en="Note: ">提示：</b><span data-zh=".siu 是单个文件，没有工程目录和依赖清单；装了编译器之后，复制走就能跑。" data-en="A .siu is one file with no project directory and no dependency manifest; once the compiler is installed it runs wherever you copy it.">.siu 是单个文件，没有工程目录和依赖清单；装了编译器之后，复制走就能跑。</span></p>
+      </div>
+
+      <div>
+        <div class="shead" style="margin-bottom:20px;">
+          <div class="snum">LOCAL</div>
+          <div><h2 data-zh="在本地跑" data-en="Run locally">在本地跑</h2></div>
+        </div>
+        <ol class="steps">
+          <li><h4 data-zh="保存为 .siu" data-en="Save as .siu">保存为 .siu</h4><p data-zh="文件名随意，扩展名用 .siu。" data-en="Any name works, as long as the extension is .siu.">文件名随意，扩展名用 .siu。</p></li>
+          <li><h4 data-zh="直接运行" data-en="Run it">直接运行</h4><p><code>siu hello.siu</code></p></li>
+          <li><h4 data-zh="或编成 exe" data-en="Or build an exe">或编成 exe</h4><p><code>siu hello.siu -o hello --pc=exe</code></p></li>
+        </ol>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ============================================================ CHANGELOG ============================================================ -->
+<div class="view" id="page-changelog">
+  <div class="phead">
+    <div class="wrap">
+      <p class="eyebrow">CHANGELOG / 0.2.1</p>
+      <h1 data-zh="版本记录" data-en="Release notes">版本记录</h1>
+      <p data-zh="按时间倒序，只列用户能看到的改动。" data-en="Newest first. Only changes you can see.">按时间倒序，只列用户能看到的改动。</p>
+    </div>
+  </div>
+  <section class="sec">
+    <div class="wrap">
+      <ul class="log">
+        <li><time>2026-12</time><div><h4 data-zh="VS Code 扩展 0.3.0" data-en="VS Code extension 0.3.0">VS Code 扩展 0.3.0</h4><p data-zh="编辑器里直接运行、检查、编 exe，五个命令配合保存即诊断，标准库函数带签名补全；升级执行 code --install-extension suiye-tr.siu-language 即可。" data-en="Run, check and build exe inside the editor: five commands, diagnose-on-save and signature completion for stdlib functions. Upgrade with code --install-extension suiye-tr.siu-language.">编辑器里直接运行、检查、编 exe，五个命令配合保存即诊断，标准库函数带签名补全；升级执行 code --install-extension suiye-tr.siu-language 即可。</p></div></li>
+        <li><time>2026-12</time><div><h4 data-zh="Windows 0.2.1 公开下载" data-en="Windows 0.2.1 goes public">Windows 0.2.1 公开下载</h4><p data-zh="安装器、免安装 zip 和两个精简 MinGW 工具链一起放进 GitHub Releases（v0.2.1），安装与卸载图标统一换成官方标识；工具链裁掉无关依赖，64 位 591 MB 降到 162 MB，32 位 450 MB 降到 114 MB。" data-en="Installer, no-installer zip and the two trimmed MinGW toolchains are on GitHub Releases (v0.2.1); the installer now wears the official Siu mark for setup and uninstall, and the toolchains were cut to what gcc needs, 591 MB to 162 MB for 64-bit and 450 MB to 114 MB for 32-bit.">安装器、免安装 zip 和两个精简 MinGW 工具链一起放进 GitHub Releases（v0.2.1），安装与卸载图标统一换成官方标识；工具链裁掉无关依赖，64 位 591 MB 降到 162 MB，32 位 450 MB 降到 114 MB。</p></div></li>
+        <li><time>2026-12</time><div><h4>0.2.1 — VS Code 扩展上架 / 示例重建</h4><p data-zh="Siu Language 0.2.1 已发布到 VS Code Marketplace；examples 重做成 12 个可运行示例，23 个固定验收输入移到 tests/accept。" data-en="Siu Language 0.2.1 is live on the VS Code Marketplace; examples were rebuilt into 12 runnable samples, and 23 fixed acceptance inputs moved to tests/accept.">Siu Language 0.2.1 已发布到 VS Code Marketplace；examples 重做成 12 个可运行示例，23 个固定验收输入移到 tests/accept。</p></div></li>
+        <li><time>2026-12</time><div><h4 data-zh="原生 JSON / str / fmt / list / fs 收口" data-en="Native JSON / str / fmt / list / fs">原生 JSON / str / fmt / list / fs 收口</h4><p data-zh="原生 json.parse 补上空白跳过；str、fmt、list、fs 一批函数补齐，并与解释器逐行对拍一致。" data-en="Native json.parse now skips whitespace; a batch of str, fmt, list and fs functions was added and compared line by line with the interpreter.">原生 json.parse 补上空白跳过；str、fmt、list、fs 一批函数补齐，并与解释器逐行对拍一致。</p></div></li>
+        <li><time>2026-12</time><div><h4 data-zh="安装器（0.2.0）" data-en="Installer (0.2.0)">安装器（0.2.0）</h4><p data-zh="Inno Setup 向导，按用户安装到 %LOCALAPPDATA%\Siu，可选加入 PATH，自带卸载器。" data-en="Inno Setup wizard. Per-user install at %LOCALAPPDATA%\Siu, optional PATH, built-in uninstaller.">Inno Setup 向导，按用户安装到 %LOCALAPPDATA%\Siu，可选加入 PATH，自带卸载器。</p></div></li>
+        <li><time>2026-12</time><div><h4 data-zh="REPL 与容器解码" data-en="REPL and container dump">REPL 与容器解码</h4><p data-zh="siu -repl 按行编译；siu -dump image.sgi 校验 CRC、解 LZ、打印 header 和指令表。" data-en="siu -repl compiles by line; siu -dump image.sgi checks CRC, unpacks LZ, and prints the header and instruction table.">siu -repl 按行编译；siu -dump image.sgi 校验 CRC、解 LZ、打印 header 和指令表。</p></div></li>
+      </ul>
+      <p class="note"><b data-zh="完整记录：" data-en="Full log: ">完整记录：</b><a href="https://github.com/SuiYe-18/Siu-language" target="_blank" rel="noopener">GitHub / SuiYe-18 / Siu-language ↗</a></p>
+    </div>
+  </section>
+</div>
+
+<!-- ============================================================ SNAPSHOTS ============================================================ -->
+<div class="view" id="page-snapshots">
+  <div class="phead">
+    <div class="wrap">
+      <p class="eyebrow">SNAPSHOTS / CI</p>
+      <h1 data-zh="快照包" data-en="Snapshots">快照包</h1>
+      <p data-zh="快照是每次 CI 通过的临时构建，随时可能失效，不保证兼容。" data-en="Snapshots are temporary builds from passing CI runs, can vanish at any time, and carry no compatibility promise.">快照是每次 CI 通过的临时构建，随时可能失效，不保证兼容。</p>
+    </div>
+  </div>
+  <section class="sec">
+    <div class="wrap">
+      <div class="snap">
+        <div>
+          <div class="st">CHANNEL / SNAPSHOT</div>
+          <h3 data-zh="暂无公开快照" data-en="No public snapshots yet">暂无公开快照</h3>
+          <p data-zh="CI 已接通，每次通过的构建先进 GitHub Actions artifacts，稳定后才进 Release；目前没有公开可下载的快照。" data-en="CI is wired: passing builds land in GitHub Actions artifacts first and only stable ones move to Releases, so nothing is publicly downloadable yet.">CI 已接通，每次通过的构建先进 GitHub Actions artifacts，稳定后才进 Release；目前没有公开可下载的快照。</p>
+        </div>
+        <div class="r"><span class="pill no" data-zh="未开放" data-en="NOT OPEN">未开放</span></div>
+      </div>
+
+      <div class="g2" style="margin-top:18px;">
+        <div class="block">
+          <h3 data-zh="版本怎么读" data-en="How to read versions">版本怎么读</h3>
+          <p class="sub" data-zh="主版本 . 次版本 . 快照" data-en="major . minor . snapshot">主版本 . 次版本 . 快照</p>
+          <ul class="kv">
+            <li><code>0.2.1</code><span data-zh="当前公开版本。" data-en="Current public version.">当前公开版本。</span></li>
+            <li><code>0.2.x</code><span data-zh="同一代，只修 bug 或补小功能。" data-en="Same generation, fixes and small additions only.">同一代，只修 bug 或补小功能。</span></li>
+            <li><code>0.9.99</code><span data-zh="快照号满后进位，下一版是 0.10.100。" data-en="When the snapshot number fills, it carries: next is 0.10.100.">快照号满后进位，下一版是 0.10.100。</span></li>
+          </ul>
+        </div>
+        <div class="block">
+          <h3 data-zh="快照规则" data-en="Snapshot rules">快照规则</h3>
+          <p class="sub" data-zh="简单，直接" data-en="Simple and direct">简单，直接</p>
+          <ul class="kv">
+            <li><code>CI</code><span data-zh="构建通过才产出快照。" data-en="Only a passing build produces a snapshot.">构建通过才产出快照。</span></li>
+            <li><code>ART</code><span data-zh="先放 Actions artifacts，不直接进 Release。" data-en="Artifacts first, not straight to Releases.">先放 Actions artifacts，不直接进 Release。</span></li>
+            <li><code>NO</code><span data-zh="不承诺兼容，不承诺长期保存。" data-en="No compatibility, no long-term storage.">不承诺兼容，不承诺长期保存。</span></li>
+          </ul>
+        </div>
+      </div>
+      <p class="note"><b data-zh="稳定版：" data-en="Stable builds: ">稳定版：</b><a href="https://github.com/SuiYe-18/Siu-language/releases" target="_blank" rel="noopener">GitHub Releases ↗</a></p>
+    </div>
+  </section>
+</div>
+
+<footer>
+  <div class="wrap">
+    <div class="fgrid">
+      <div>
+        <p class="fbrand"><img src="assets/siu-logo.png" alt=""><span>Siu</span></p>
+        <p class="fnote" data-zh="写小工具用的编译型语言，装在单个目录里，不依赖外部运行时。" data-en="A compiled language for small tools, installed into one directory with no external runtime.">写小工具用的编译型语言，装在单个目录里，不依赖外部运行时。</p>
+        <p class="fnote" style="margin-top:8px;">By <b>SuiYe_TR</b> · LGPL-3.0</p>
+      </div>
+      <div>
+        <h5 data-zh="页面" data-en="Pages">页面</h5>
+        <ul>
+          <li><a href="#/" data-zh="主页" data-en="Home">主页</a></li>
+          <li><a href="#/docs" data-zh="文档" data-en="Docs">文档</a></li>
+          <li><a href="#/download" data-zh="下载" data-en="Download">下载</a></li>
+          <li><a href="#/try" data-zh="试用" data-en="Try">试用</a></li>
+        </ul>
+      </div>
+      <div>
+        <h5 data-zh="更多" data-en="Else">更多</h5>
+        <ul>
+          <li><a href="#/changelog" data-zh="版本更新" data-en="Changelog">版本更新</a></li>
+          <li><a href="#/snapshots" data-zh="快照包" data-en="Snapshots">快照包</a></li>
+          <li><a href="https://marketplace.visualstudio.com/items?itemName=suiye-tr.siu-language" target="_blank" rel="noopener">VS Code ↗</a></li>
+          <li><a href="https://github.com/SuiYe-18/Siu-language" target="_blank" rel="noopener">GitHub ↗</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="fbot">
+      <span>© 2026 SIU</span>
+      <span data-zh="手写页面 / 无统计" data-en="hand-written / no analytics">手写页面 / 无统计</span>
+      <span>last build 2026-12-19</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+/* ---------- language ---------- */
+var LANG_KEY = "siu.lang";
+function applyLang(lang){
+  if (lang !== "en" && lang !== "zh") lang = "zh";
+  document.documentElement.setAttribute("data-lang", lang);
+  document.documentElement.setAttribute("lang", lang === "zh" ? "zh-CN" : "en-US");
+  document.querySelectorAll("[data-zh]").forEach(function(el){
+    el.textContent = lang === "zh" ? el.getAttribute("data-zh") : el.getAttribute("data-en");
+  });
+  document.querySelectorAll("[data-zh-html]").forEach(function(el){
+    el.innerHTML = lang === "zh" ? el.getAttribute("data-zh-html") : el.getAttribute("data-en-html");
+  });
+  try { localStorage.setItem(LANG_KEY, lang); } catch(e) {}
+  renderExplain();
+}
+var initialLang = "en";
+try { initialLang = localStorage.getItem(LANG_KEY) || "en"; } catch(e) {}
+applyLang(initialLang);
+document.getElementById("langBtn").addEventListener("click", function(){
+  applyLang(document.documentElement.getAttribute("data-lang") === "zh" ? "en" : "zh");
+});
+
+/* ---------- routes ---------- */
+var PAGES = ["home","docs","download","try","changelog","snapshots"];
+function showPage(name){
+  if (PAGES.indexOf(name) < 0) name = "home";
+  PAGES.forEach(function(p){
+    var el = document.getElementById("page-" + p);
+    if (el) el.classList.toggle("on", p === name);
+  });
+  document.querySelectorAll(".tabs a").forEach(function(a){
+    a.classList.toggle("on", a.getAttribute("data-page") === name);
+  });
+  window.scrollTo(0, 0);
+  if (name === "try") setTimeout(function(){ fitEditor(true); }, 0);
+}
+function route(){
+  var h = location.hash.replace(/^#\/?/, "").replace(/\/$/, "");
+  showPage(h || "home");
+}
+window.addEventListener("hashchange", route);
+route();
+
+/* ---------- try samples ---------- */
+var SAMPLES = {
+  hello: {name:"hello.siu", code:'println("Hello from Siu.")\nprintln("This is a .siu file, not a toy demo.")'},
+  fizz: {name:"fizzbuzz.siu", code:'fn label(n) {\n  if n % 15 == 0 { return "FizzBuzz" }\n  if n % 3 == 0 { return "Fizz" }\n  if n % 5 == 0 { return "Buzz" }\n  return str(n)\n}\n\nlet i = 1\nwhile i <= 15 {\n  println(label(i))\n  i = i + 1\n}'},
+  json: {name:"json.siu", code:'import json\n\nlet text = "{\\"name\\":\\"Siu\\",\\"small\\":true}"\nlet obj = json.parse(text)\nprintln(obj["name"])\nprintln(str(obj["small"]))'}
+};
+/* ---------- Siu in-browser interpreter (subset) ---------- */
+var SiuJS = (function(){
+  var KW = {let:1, fn:1, if:1, else:1, while:1, return:1, import:1, as:1, true:1, false:1, null:1, nil:1};
+  function err(line, msg){ return {__siu:true, line:line, msg:msg}; }
+
+  function lex(src){
+    var toks = [], i = 0, line = 1, n = src.length;
+    function push(t, v){ toks.push({t:t, v:v, line:line}); }
+    while (i < n) {
+      var c = src[i];
+      if (c === "\n") { line++; i++; continue; }
+      if (c === " " || c === "\t" || c === "\r") { i++; continue; }
+      if (c === "/" && src[i+1] === "/") { while (i < n && src[i] !== "\n") i++; continue; }
+      if (c >= "0" && c <= "9") {
+        var s0 = i;
+        while (i < n && src[i] >= "0" && src[i] <= "9") i++;
+        if (src[i] === "." && src[i+1] >= "0" && src[i+1] <= "9") {
+          i++; while (i < n && src[i] >= "0" && src[i] <= "9") i++;
+        }
+        push("num", parseFloat(src.slice(s0, i)));
+        continue;
+      }
+      if (c === '"') {
+        i++; var buf = "";
+        while (i < n && src[i] !== '"') {
+          if (src[i] === "\\") {
+            var e = src[i+1];
+            if (e === "n") buf += "\n";
+            else if (e === "t") buf += "\t";
+            else if (e === "r") buf += "\r";
+            else if (e === '"') buf += '"';
+            else if (e === "\\") buf += "\\";
+            else buf += e;
+            i += 2; continue;
+          }
+          if (src[i] === "\n") line++;
+          buf += src[i]; i++;
+        }
+        if (i >= n) throw err(line, "unterminated string");
+        i++; push("str", buf); continue;
+      }
+      if (/[A-Za-z_]/.test(c) || c.charCodeAt(0) > 127) {
+        var s1 = i;
+        while (i < n && (/[A-Za-z0-9_]/.test(src[i]) || src.charCodeAt(i) > 127)) i++;
+        var w = src.slice(s1, i);
+        push(KW[w] ? "kw" : "id", w);
+        continue;
+      }
+      var two = src.substr(i, 2);
+      if (two === "==" || two === "!=" || two === "<=" || two === ">=" || two === "&&" || two === "||" || two === "..") { push("op", two); i += 2; continue; }
+      if ("+-*/%<>!=".indexOf(c) >= 0) { push("op", c); i++; continue; }
+      if ("(){}[],.:".indexOf(c) >= 0) { push("p", c); i++; continue; }
+      throw err(line, "unexpected character '" + c + "'");
+    }
+    toks.push({t:"eof", v:"", line:line});
+    return toks;
+  }
+
+  function parse(toks){
+    var p = 0;
+    function peek(k){ return toks[p + (k || 0)]; }
+    function isP(v){ var t = peek(); return t.t === "p" && t.v === v; }
+    function isOp(v){ var t = peek(); return t.t === "op" && t.v === v; }
+    function isKw(v){ var t = peek(); return t.t === "kw" && t.v === v; }
+    function fail(msg){
+      var t = peek();
+      throw err(t.line, msg + ", got '" + (t.t === "eof" ? "EOF" : t.v) + "'");
+    }
+    function eatP(v){ if (isP(v)) { p++; return true; } return false; }
+    function expectP(v){ if (!eatP(v)) fail("expected '" + v + "'"); }
+    function expectId(){
+      var t = peek();
+      if (t.t !== "id" && t.t !== "kw") fail("expected name");
+      p++; return t.v;
+    }
+
+    function parseProgram(){
+      var body = [];
+      while (peek().t !== "eof") body.push(parseStmt());
+      return body;
+    }
+    function parseBlock(){
+      expectP("{");
+      var body = [];
+      while (!isP("}") && peek().t !== "eof") body.push(parseStmt());
+      expectP("}");
+      return body;
+    }
+    function parseParams(){
+      expectP("(");
+      var ps = [];
+      if (!isP(")")) {
+        ps.push(expectId());
+        while (eatP(",")) ps.push(expectId());
+      }
+      expectP(")");
+      return ps;
+    }
+    function parseStmt(){
+      var t = peek();
+      if (t.t === "kw") {
+        if (t.v === "let") {
+          p++; var name = expectId();
+          if (!isOp("=")) fail("expected '=' after let " + name);
+          p++; var e = parseExpr();
+          return {k:"let", name:name, e:e, line:t.line};
+        }
+        if (t.v === "if") {
+          p++; var cond = parseExpr();
+          var body = parseBlock(), alt = null;
+          if (isKw("else")) {
+            p++;
+            alt = isKw("if") ? [parseStmt()] : parseBlock();
+          }
+          return {k:"if", cond:cond, body:body, alt:alt, line:t.line};
+        }
+        if (t.v === "while") {
+          p++; var c2 = parseExpr();
+          return {k:"while", cond:c2, body:parseBlock(), line:t.line};
+        }
+        if (t.v === "return") {
+          p++;
+          var r = null;
+          if (!isP("}") && peek().t !== "eof") r = parseExpr();
+          return {k:"return", e:r, line:t.line};
+        }
+        if (t.v === "import") {
+          p++; var mod = expectId(), alias = mod;
+          if (isKw("as")) { p++; alias = expectId(); }
+          return {k:"import", mod:mod, alias:alias, line:t.line};
+        }
+        if (t.v === "fn" && peek(1).t === "id") {
+          p++; var fname = expectId();
+          var fparams = parseParams();
+          var fbody = parseBlock();
+          return {k:"fndecl", name:fname, params:fparams, body:fbody, line:t.line};
+        }
+      }
+      if (t.t === "p" && t.v === "{") return {k:"block", body:parseBlock(), line:t.line};
+      var ex = parseExpr();
+      if (isOp("=")) { p++; return {k:"assign", tgt:ex, e:parseExpr(), line:t.line}; }
+      return {k:"expr", e:ex, line:t.line};
+    }
+
+    function parseExpr(){ return parseOr(); }
+    function parseOr(){
+      var a = parseAnd();
+      while (isOp("||")) { p++; a = {k:"bin", op:"||", a:a, b:parseAnd(), line:a.line}; }
+      return a;
+    }
+    function parseAnd(){
+      var a = parseEq();
+      while (isOp("&&")) { p++; a = {k:"bin", op:"&&", a:a, b:parseEq(), line:a.line}; }
+      return a;
+    }
+    function parseEq(){
+      var a = parseRel();
+      while (isOp("==") || isOp("!=")) { var op = peek().v; p++; a = {k:"bin", op:op, a:a, b:parseRel(), line:a.line}; }
+      return a;
+    }
+    function parseRel(){
+      var a = parseAdd();
+      while (isOp("<") || isOp("<=") || isOp(">") || isOp(">=")) { var op = peek().v; p++; a = {k:"bin", op:op, a:a, b:parseAdd(), line:a.line}; }
+      return a;
+    }
+    function parseAdd(){
+      var a = parseMul();
+      while (isOp("+") || isOp("-") || isOp("..")) { var op = peek().v; p++; a = {k:"bin", op:op, a:a, b:parseMul(), line:a.line}; }
+      return a;
+    }
+    function parseMul(){
+      var a = parseUnary();
+      while (isOp("*") || isOp("/") || isOp("%")) { var op = peek().v; p++; a = {k:"bin", op:op, a:a, b:parseUnary(), line:a.line}; }
+      return a;
+    }
+    function parseUnary(){
+      if (isOp("!") || isOp("-")) { var op = peek().v; p++; return {k:"un", op:op, e:parseUnary(), line:peek().line}; }
+      return parsePostfix();
+    }
+    function parsePostfix(){
+      var e = parseAtom();
+      for (;;) {
+        if (isP("(")) {
+          p++; var args = [];
+          if (!isP(")")) { args.push(parseExpr()); while (eatP(",")) args.push(parseExpr()); }
+          expectP(")");
+          e = {k:"call", f:e, args:args, line:e.line};
+          continue;
+        }
+        if (isP("[")) { p++; var idx = parseExpr(); expectP("]"); e = {k:"index", o:e, i:idx, line:e.line}; continue; }
+        if (isP(".")) { p++; var nm = expectId(); e = {k:"member", o:e, n:nm, line:e.line}; continue; }
+        break;
+      }
+      return e;
+    }
+    function parseAtom(){
+      var t = peek();
+      if (t.t === "num" || t.t === "str") { p++; return {k:"lit", v:t.v, line:t.line}; }
+      if (t.t === "kw") {
+        if (t.v === "true") { p++; return {k:"lit", v:true, line:t.line}; }
+        if (t.v === "false") { p++; return {k:"lit", v:false, line:t.line}; }
+        if (t.v === "null" || t.v === "nil") { p++; return {k:"lit", v:null, line:t.line}; }
+        if (t.v === "fn") {
+          p++; var ps = parseParams(); var body = parseBlock();
+          return {k:"fnlit", params:ps, body:body, line:t.line};
+        }
+        fail("unexpected keyword");
+      }
+      if (t.t === "id") { p++; return {k:"var", name:t.v, line:t.line}; }
+      if (t.t === "p") {
+        if (t.v === "(") { p++; var e = parseExpr(); expectP(")"); return e; }
+        if (t.v === "[") {
+          p++; var items = [];
+          if (!isP("]")) { items.push(parseExpr()); while (eatP(",")) items.push(parseExpr()); }
+          expectP("]");
+          return {k:"list", items:items, line:t.line};
+        }
+        if (t.v === "{") {
+          p++; var props = [];
+          if (!isP("}")) {
+            for (;;) {
+              var key = expectId();
+              expectP(":");
+              props.push({k:key, v:parseExpr()});
+              if (!eatP(",")) break;
+            }
+          }
+          expectP("}");
+          return {k:"obj", props:props, line:t.line};
+        }
+      }
+      fail("unexpected token");
+    }
+
+    var ast = parseProgram();
+    return ast;
+  }
+
+  function Env(parent){ this.vars = Object.create(null); this.parent = parent; }
+  Env.prototype.get = function(n, line){
+    var e = this;
+    while (e) { if (n in e.vars) return e.vars[n]; e = e.parent; }
+    throw err(line, "undefined name '" + n + "'");
+  };
+  Env.prototype.set = function(n, v, line){
+    var e = this;
+    while (e) { if (n in e.vars) { e.vars[n] = v; return; } e = e.parent; }
+    throw err(line, "assignment to undefined name '" + n + "'");
+  };
+  Env.prototype.def = function(n, v){ this.vars[n] = v; };
+
+  var STEPS = 0, STEP_MAX = 4000000;
+  function bump(line){ if (++STEPS > STEP_MAX) throw err(line, "stopped after " + STEP_MAX + " steps (runaway loop?)"); }
+
+  function truthy(v){ return !(v === false || v === null || v === undefined || v === 0 || v === ""); }
+
+  function item(v){
+    if (typeof v === "string") return '"' + v + '"';
+    if (v === null || v === undefined) return "null";
+    return toStr(v);
+  }
+  function toStr(v){
+    if (v === null || v === undefined) return "null";
+    if (typeof v === "string") return v;
+    if (typeof v === "number") return String(v);
+    if (typeof v === "boolean") return v ? "true" : "false";
+    if (Array.isArray(v)) return "[" + v.map(item).join(", ") + "]";
+    if (v && (v.__fn || v.__native)) return "<fn>";
+    if (v && v.__module) return "<module>";
+    if (typeof v === "object") {
+      var parts = [];
+      for (var k in v) if (Object.prototype.hasOwnProperty.call(v, k)) parts.push(k + ": " + item(v[k]));
+      return "{" + parts.join(", ") + "}";
+    }
+    return String(v);
+  }
+  function mkNative(fn, name){ return {__native:true, fn:fn, name:name}; }
+  function mkModule(name, m, nativeOnly){ return {__module:true, name:name, m:m, __nativeOnly:!!nativeOnly}; }
+  function missing(mod, name, isNative){
+    return mkNative(function(a, line){
+      throw {__siu:true, kind:"cap", mod:mod, name:name, native:!!isNative, line:line || 0,
+        msg:"'" + mod + "." + name + "' is not available in the browser build"};
+    }, name);
+  }
+
+  function callFn(fn, args, line){
+    if (fn && fn.__native) return fn.fn(args, line);
+    if (!fn || !fn.__fn) throw err(line, "not a function");
+    var e = new Env(fn.env);
+    for (var i = 0; i < fn.params.length; i++) e.def(fn.params[i], i < args.length ? args[i] : null);
+    try { execStmts(fn.body, e); }
+    catch (x) { if (x && x.__ret) return x.v; throw x; }
+    return null;
+  }
+
+  function getMember(base, name, line){
+    if (base && base.__module) {
+      if (name in base.m) return base.m[name];
+      return missing(base.name, name, base.__nativeOnly);
+    }
+    if (base === null || base === undefined) throw err(line, "cannot read '" + name + "' of null");
+    if (typeof base === "object") return (name in base) ? base[name] : null;
+    if (typeof base === "string" && name === "length") return base.length;
+    throw err(line, "cannot read '" + name + "'");
+  }
+  function getIndex(base, idx, line){
+    if (Array.isArray(base)) {
+      var i = typeof idx === "number" ? idx : parseInt(idx, 10);
+      return (i >= 0 && i < base.length) ? base[i] : null;
+    }
+    if (typeof base === "string") return base[idx] === undefined ? null : base[idx];
+    if (base && typeof base === "object") return (idx in base) ? base[idx] : null;
+    throw err(line, "cannot index this value");
+  }
+  function setIndex(base, idx, v, line){
+    if (Array.isArray(base)) { base[(typeof idx === "number" ? idx : parseInt(idx, 10))] = v; return; }
+    if (base && typeof base === "object") { base[idx] = v; return; }
+    throw err(line, "cannot assign into this value");
+  }
+
+  function binop(op, a, b, line){
+    switch (op) {
+      case "..": return toStr(a) + toStr(b);
+      case "+":
+        if (typeof a === "string" || typeof b === "string") return toStr(a) + toStr(b);
+        return a + b;
+      case "-": return a - b;
+      case "*": return a * b;
+      case "/": return a / b;
+      case "%": return a % b;
+      case "==": return a === b || (typeof a === typeof b && a === b) || (a == b && !(a === null || b === null));
+      case "!=": return !binop("==", a, b, line);
+      case "<": return a < b;
+      case "<=": return a <= b;
+      case ">": return a > b;
+      case ">=": return a >= b;
+      case "&&": return truthy(a) ? b : a;
+      case "||": return truthy(a) ? a : b;
+    }
+    throw err(line, "unknown operator '" + op + "'");
+  }
+
+  function ev(node, env){
+    if (!node) return null;
+    switch (node.k) {
+      case "lit": return node.v;
+      case "var": return env.get(node.name, node.line);
+      case "list": return node.items.map(function(x){ return ev(x, env); });
+      case "obj":
+        var o = {};
+        node.props.forEach(function(pr){ o[pr.k] = ev(pr.v, env); });
+        return o;
+      case "fnlit": return {__fn:true, params:node.params, body:node.body, env:env};
+      case "un":
+        var v = ev(node.e, env);
+        return node.op === "!" ? !truthy(v) : -v;
+      case "bin": return binop(node.op, ev(node.a, env), ev(node.b, env), node.line);
+      case "call":
+        var f = ev(node.f, env);
+        var args = node.args.map(function(x){ return ev(x, env); });
+        return callFn(f, args, node.line);
+      case "index": return getIndex(ev(node.o, env), ev(node.i, env), node.line);
+      case "member": return getMember(ev(node.o, env), node.n, node.line);
+    }
+    throw err(node.line, "cannot evaluate this expression");
+  }
+
+  function execStmts(list, env){
+    for (var i = 0; i < list.length; i++) exec(list[i], env);
+  }
+  function exec(node, env){
+    bump(node.line);
+    switch (node.k) {
+      case "let": env.def(node.name, ev(node.e, env)); return;
+      case "assign":
+        var v = ev(node.e, env);
+        if (node.tgt.k === "var") { env.set(node.tgt.name, v, node.line); return; }
+        if (node.tgt.k === "index") { setIndex(ev(node.tgt.o, env), ev(node.tgt.i, env), v, node.line); return; }
+        if (node.tgt.k === "member") {
+          var base = ev(node.tgt.o, env);
+          if (base && typeof base === "object") { base[node.tgt.n] = v; return; }
+          throw err(node.line, "cannot assign field");
+        }
+        throw err(node.line, "invalid assignment target");
+      case "if":
+        if (truthy(ev(node.cond, env))) execStmts(node.body, env);
+        else if (node.alt) execStmts(node.alt, env);
+        return;
+      case "while":
+        while (truthy(ev(node.cond, env))) { bump(node.line); execStmts(node.body, env); }
+        return;
+      case "return": throw {__ret:true, v: node.e ? ev(node.e, env) : null};
+      case "block": execStmts(node.body, new Env(env)); return;
+      case "expr": ev(node.e, env); return;
+      case "fndecl": env.def(node.name, {__fn:true, params:node.params, body:node.body, env:env}); return;
+      case "import":
+        if (!MODULES[node.mod]) throw err(node.line, "unknown module '" + node.mod + "'");
+        env.def(node.alias, MODULES[node.mod]); return;
+    }
+    throw err(node.line, "cannot execute this statement");
+  }
+
+  var MODULES = {};
+  function setup(ctx){
+    var out = ctx.out;
+    function num(v, line, what){
+      if (typeof v !== "number") throw err(line, what + " expects a number, got " + toStr(v));
+      return v;
+    }
+    function callBack(f, args, line){
+      if (!f || (!f.__fn && !f.__native)) throw err(line, "callback is not a function");
+      return callFn(f, args, line);
+    }
+
+    MODULES.json = mkModule("json", {
+      parse: mkNative(function(a, line){
+        var s = toStr(a[0]);
+        try { return JSON.parse(s); }
+        catch (e) { throw err(line, "json.parse: " + e.message); }
+      }, "json.parse"),
+      stringify: mkNative(function(a){ return JSON.stringify(a[0]); }, "json.stringify"),
+      pretty: mkNative(function(a){ return JSON.stringify(a[0], null, 2); }, "json.pretty")
+    });
+
+    MODULES.fmt = mkModule("fmt", {
+      fixed: mkNative(function(a, line){ return num(a[0], line, "fmt.fixed").toFixed(a[1] == null ? 2 : a[1]); }, "fmt.fixed"),
+      hex: mkNative(function(a, line){ return (num(a[0], line, "fmt.hex") >>> 0).toString(16).toUpperCase(); }, "fmt.hex"),
+      oct: mkNative(function(a, line){ return (num(a[0], line, "fmt.oct") >>> 0).toString(8); }, "fmt.oct"),
+      bin: mkNative(function(a, line){ return (num(a[0], line, "fmt.bin") >>> 0).toString(2); }, "fmt.bin")
+    });
+
+    MODULES.str = mkModule("str", {
+      trim: mkNative(function(a){ return toStr(a[0]).trim(); }),
+      upper: mkNative(function(a){ return toStr(a[0]).toUpperCase(); }),
+      lower: mkNative(function(a){ return toStr(a[0]).toLowerCase(); }),
+      repeat: mkNative(function(a){ return toStr(a[0]).repeat(Math.max(0, a[1] | 0)); }),
+      substring: mkNative(function(a){ return toStr(a[0]).slice(a[1] | 0, a[2] == null ? undefined : a[2] | 0); }),
+      pad_start: mkNative(function(a){
+        var s = toStr(a[0]), w = a[1] | 0, pad = a[2] == null ? " " : toStr(a[2]);
+        while (s.length < w) s = pad + s;
+        return s;
+      }),
+      chars: mkNative(function(a){ return Array.from(toStr(a[0])); }),
+      ord: mkNative(function(a){ var s = toStr(a[0]); return s.length ? s.codePointAt(0) : 0; }),
+      parse_int: mkNative(function(a){
+        var s = toStr(a[0]).trim(), m = /^[+-]?\d+/.exec(s);
+        return m ? parseInt(m[0], 10) : 0;
+      }),
+      contains: mkNative(function(a){ return toStr(a[0]).indexOf(toStr(a[1])) >= 0; }),
+      split: mkNative(function(a){ return toStr(a[0]).split(toStr(a[1])); }),
+      replace: mkNative(function(a){ return toStr(a[0]).split(toStr(a[1])).join(toStr(a[2])); }),
+      join: mkNative(function(a){ return (a[0] || []).map(toStr).join(a[1] == null ? "" : toStr(a[1])); })
+    });
+
+    MODULES.list = mkModule("list", {
+      sort: mkNative(function(a){
+        var xs = (a[0] || []).slice();
+        xs.sort(function(x, y){
+          if (typeof x === "number" && typeof y === "number") return x - y;
+          return String(x) < String(y) ? -1 : (String(x) > String(y) ? 1 : 0);
+        });
+        return xs;
+      }),
+      all: mkNative(function(a, line){
+        var xs = a[0] || [];
+        for (var i = 0; i < xs.length; i++) if (!truthy(callBack(a[1], [xs[i]], line))) return false;
+        return true;
+      }),
+      any: mkNative(function(a, line){
+        var xs = a[0] || [];
+        for (var i = 0; i < xs.length; i++) if (truthy(callBack(a[1], [xs[i]], line))) return true;
+        return false;
+      }),
+      each: mkNative(function(a, line){
+        var xs = a[0] || [];
+        for (var i = 0; i < xs.length; i++) callBack(a[1], [xs[i]], line);
+        return null;
+      }),
+      map: mkNative(function(a, line){
+        var xs = a[0] || [];
+        return xs.map(function(v){ return callBack(a[1], [v], line); });
+      }),
+      sum: mkNative(function(a){
+        return (a[0] || []).reduce(function(s, v){ return s + (typeof v === "number" ? v : 0); }, 0);
+      }),
+      length: mkNative(function(a){ return (a[0] || []).length; }),
+      push: mkNative(function(a){ (a[0] || []).push(a[1]); return a[0]; }),
+      join: mkNative(function(a){ return (a[0] || []).map(toStr).join(a[1] == null ? "" : toStr(a[1])); })
+    });
+
+    MODULES.math = mkModule("math", {
+      abs: mkNative(function(a){ return Math.abs(a[0]); }),
+      min: mkNative(function(a){ return Math.min(a[0], a[1]); }),
+      max: mkNative(function(a){ return Math.max(a[0], a[1]); }),
+      floor: mkNative(function(a){ return Math.floor(a[0]); }),
+      ceil: mkNative(function(a){ return Math.ceil(a[0]); }),
+      round: mkNative(function(a){ return Math.round(a[0]); }),
+      sqrt: mkNative(function(a){ return Math.sqrt(a[0]); }),
+      pow: mkNative(function(a){ return Math.pow(a[0], a[1]); })
+    });
+
+    ctx.globals = {
+      print: mkNative(function(a){ out.push(a.map(toStr).join("")); }),
+      println: mkNative(function(a){ out.push(a.map(toStr).join("")); out.push("\n"); }),
+      str: mkNative(function(a){ return toStr(a[0]); }),
+      int: mkNative(function(a){
+        if (typeof a[0] === "number") return Math.trunc(a[0]);
+        var m = /^[+-]?\d+/.exec(toStr(a[0]).trim());
+        return m ? parseInt(m[0], 10) : 0;
+      }),
+      float: mkNative(function(a){ return typeof a[0] === "number" ? a[0] : parseFloat(toStr(a[0])); }),
+      len: mkNative(function(a){
+        if (typeof a[0] === "string") return Array.from(a[0]).length;
+        if (Array.isArray(a[0])) return a[0].length;
+        return 0;
+      })
+    };
+  }
+
+  var nativeOnly = ["fs", "os", "io", "game", "rand", "env", "time", "process", "audio"];
+  nativeOnly.forEach(function(n){ MODULES[n] = mkModule(n, {}, true); });
+
+  function run(src){
+    STEPS = 0;
+    var out = [];
+    var ctx = {out:out};
+    try {
+      setup(ctx);
+      var ast = parse(lex(src));
+      var g = new Env(null);
+      for (var k in ctx.globals) g.def(k, ctx.globals[k]);
+      execStmts(ast, g);
+      return {ok:true, out:out.join("")};
+    } catch (e) {
+      if (e && e.__siu) return {ok:false, out:out.join(""), line:e.line, msg:e.msg, kind:e.kind, mod:e.mod, name:e.name, native:e.native};
+      return {ok:false, out:out.join(""), line:0, msg:(e && e.message) ? e.message : String(e)};
+    }
+  }
+
+  return {run:run};
+})();
+
+var EXPLAIN = {
+  hello: [
+    {ln:"01", code:'println("Hello from Siu.")', zh:'<b>println</b> 是内建函数，不用 import。字符串用双引号，输出末尾自动换行。', en:'<b>println</b> is built in — no import. Strings take double quotes, and a newline is added for you.'},
+    {ln:"02", code:'println("This is a .siu file, not a toy demo.")', zh:'同样一行调用。整个程序只有两行：没有 main、没有头文件、没有分号。', en:'Same call again. The whole program is two lines: no main, no headers, no semicolons.'}
+  ],
+  fizz: [
+    {ln:"01–06", code:'fn label(n) {\n  if n % 15 == 0 { return "FizzBuzz" }\n  …\n}', zh:'函数用 <b>fn</b> 定义，不写返回类型。判断顺序<b>不能反</b>：先 15、再 3、再 5，否则 15 会先被 3 拦下变成 "Fizz"。', en:'Functions use <b>fn</b> and declare no return type. The order matters: 15 first, then 3, then 5 — otherwise 15 gets caught by 3 and prints "Fizz".'},
+    {ln:"05", code:'return str(n)', zh:'<b>str()</b> 把数字转成字符串。Siu 不做隐式转换，数字要和文字拼接必须显式转。', en:'<b>str()</b> converts a number to a string. Siu does no implicit conversion — mixing numbers into text needs an explicit call.'},
+    {ln:"08–12", code:'let i = 1\nwhile i <= 15 {\n  println(label(i))\n  i = i + 1\n}', zh:'Siu 没有 <b>for</b>，循环只用 <b>while</b>；也没有 <b>++</b>，自增写成 <b>i = i + 1</b>。', en:'There is no <b>for</b> — loops are <b>while</b>. There is no <b>++</b> either: you write <b>i = i + 1</b>.'}
+  ],
+  json: [
+    {ln:"01", code:'import json', zh:'模块<b>按需引入</b>。没有 import 的模块不会进最终产物，这是产物小的一半原因。', en:'Modules are pulled in <b>on demand</b>. What you never import never reaches the executable — half the reason the output stays small.'},
+    {ln:"03", code:'let text = "{\\"name\\":\\"Siu\\",\\"small\\":true}"', zh:'行内 JSON 字符串，内层双引号写成 <b>\\"</b> 转义。', en:'An inline JSON string; inner quotes are escaped as <b>\\"</b>.'},
+    {ln:"04", code:'let obj = json.parse(text)', zh:'返回对象，用 <b>obj["key"]</b> 取值。解析失败返回空值，不中断程序。', en:'Returns an object; index it with <b>obj["key"]</b>. A parse failure yields an empty value instead of aborting.'},
+    {ln:"06", code:'println(str(obj["small"]))', zh:'布尔值也要 <b>str()</b> 才能打印，这里的 true 出来就是字符串 "true"。', en:'Booleans need <b>str()</b> to print too — here true comes out as the string "true".'}
+  ]
+};
+var explainOn = false, curSample = "hello";
+function ngEsc(s){
+  return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+function renderExplain(){
+  var panel = document.getElementById("xplain"), btn = document.getElementById("explainBtn");
+  if (!panel || !btn) return;
+  var lang = document.documentElement.getAttribute("data-lang") === "en" ? "en" : "zh";
+  panel.classList.toggle("on", explainOn);
+  btn.classList.toggle("on", explainOn);
+  btn.textContent = explainOn ? (lang === "en" ? "Hide notes" : "收起注解") : (lang === "en" ? "Notes" : "注解");
+  if (!explainOn || !EXPLAIN) return;
+  var rows = EXPLAIN[curSample] || [];
+  var html = '<div class="xhead"><span class="tag">' + (lang === "en" ? "EXPLAINED" : "逐段解释") +
+             '</span><span class="xnote">' + rows.length + (lang === "en" ? " blocks" : " 段") + '</span></div>';
+  rows.forEach(function(r){
+    html += '<div class="xrow"><span class="ln">' + r.ln + '</span><div><code>' + ngEsc(r.code) + '</code><p>' + r[lang] + '</p></div></div>';
+  });
+  panel.innerHTML = html;
+}
+function syncNote(name){
+  var el = document.querySelector("#copy-note span");
+  if (!el) return;
+  var zh = "复制到本地，直接 siu " + name + "；单文件不用安装器也能跑。";
+  var en = "Copy it locally and run siu " + name + "; a single file needs no installer.";
+  el.setAttribute("data-zh", zh);
+  el.setAttribute("data-en", en);
+  el.textContent = document.documentElement.getAttribute("data-lang") === "en" ? en : zh;
+}
+function runCode(){
+  var term = document.getElementById("term");
+  var outEl = document.getElementById("term-out");
+  var meta = document.getElementById("term-meta");
+  if (!term || !outEl) return;
+  var lang = document.documentElement.getAttribute("data-lang") === "en" ? "en" : "zh";
+  var t0 = (window.performance && window.performance.now) ? window.performance.now() : Date.now();
+  var r = SiuJS.run(tryCode.value);
+  var t1 = (window.performance && window.performance.now) ? window.performance.now() : Date.now();
+
+  explainOn = false;
+  renderExplain();
+  term.classList.add("on");
+  outEl.textContent = r.out || "";
+
+  if (!r.ok) {
+    if (r.out) outEl.textContent += "\n";
+    var sp = document.createElement("span");
+    sp.className = "err";
+    sp.textContent = "error[SIU]: line " + (r.line || 0) + ": " + r.msg;
+    outEl.appendChild(sp);
+
+    if (r.kind === "cap") {
+      var bar = document.createElement("div");
+      bar.className = "capbar";
+      var p = document.createElement("span");
+      p.className = "capmsg";
+      p.textContent = lang === "en"
+        ? "This needs " + r.mod + "." + r.name + "; only the native binary ships it. Install Siu and run it locally."
+        : "这段用到 " + r.mod + "." + r.name + "，浏览器里的解释器没有它——本地版有。";
+      var a = document.createElement("a");
+      a.className = "capbtn";
+      a.href = "#/download";
+      a.textContent = lang === "en" ? "Get Siu ↗" : "去下载 Siu ↗";
+      bar.appendChild(p);
+      bar.appendChild(a);
+      outEl.appendChild(bar);
+    }
+  } else if (!r.out) {
+    var d = document.createElement("span");
+    d.className = "dim";
+    d.textContent = lang === "en" ? "(no output)" : "（没有输出）";
+    outEl.appendChild(d);
+  }
+
+  var lines = r.out ? r.out.replace(/\n+$/, "").split("\n").length : 0;
+  meta.textContent = (r.ok ? lines + (lang === "en" ? " lines · " : " 行输出 · ") : "") + Math.max(1, Math.round(t1 - t0)) + " ms";
+}
+var tryCode = document.getElementById("try-code");
+function fitEditor(force){
+  if (!tryCode || !tryCode.offsetParent) return;
+  var cur = tryCode.offsetHeight;
+  tryCode.style.height = "auto";
+  var need = Math.min(520, Math.max(140, tryCode.scrollHeight + 6));
+  tryCode.style.height = ((force || need > cur) ? need : cur) + "px";
+}
+var editorName = document.getElementById("editor-name");
+function setSample(id){
+  var s = SAMPLES[id];
+  if (!s) return;
+  tryCode.value = s.code;
+  editorName.textContent = s.name;
+  curSample = id;
+  renderExplain();
+  fitEditor(true);
+  syncNote(s.name);
+  var term = document.getElementById("term");
+  if (term) {
+    term.classList.remove("on");
+    var to = document.getElementById("term-out");
+    if (to) to.textContent = "";
+  }
+  document.querySelectorAll(".sample-tabs button").forEach(function(b){
+    b.classList.toggle("on", b.getAttribute("data-sample") === id);
+  });
+}
+document.querySelectorAll(".sample-tabs button").forEach(function(b){
+  b.addEventListener("click", function(){ setSample(b.getAttribute("data-sample")); });
+});
+function copyText(text, noteId){
+  var note = document.getElementById(noteId);
+  var done = function(){
+    if (!note) return;
+    var old = note.innerHTML;
+    note.innerHTML = '<b>COPIED</b> / <span data-zh="已复制" data-en="copied">已复制</span>';
+    setTimeout(function(){ note.innerHTML = old; applyLang(document.documentElement.getAttribute("data-lang")); }, 1500);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, function(){});
+  } else {
+    var ta = document.createElement("textarea");
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); done(); } catch(e) {}
+    document.body.removeChild(ta);
+  }
+}
+document.getElementById("runBtn").addEventListener("click", runCode);
+tryCode.addEventListener("input", function(){ fitEditor(false); });
+document.getElementById("explainBtn").addEventListener("click", function(){ explainOn = !explainOn; renderExplain(); });
+document.getElementById("copyCode").addEventListener("click", function(){ copyText(tryCode.value, "copy-note"); });
+document.getElementById("copyCmd").addEventListener("click", function(){ copyText("siu " + editorName.textContent, "copy-note"); });
+</script>
+</body>
+</html>
